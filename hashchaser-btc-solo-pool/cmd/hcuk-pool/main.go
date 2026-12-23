@@ -1,0 +1,54 @@
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/bitcoin"
+	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/config"
+	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/storage"
+	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/stratum"
+	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/web"
+)
+
+func main() {
+	cfg := config.LoadFromEnv()
+	log.Printf("[hcuk-pool] HashChaser BTC Solo Pool v1.0.0-beta.1 starting (network=%s, web=:%d, rpc=%s:%d)",
+		cfg.Network, cfg.WebPort, cfg.BitcoinRPCHost, cfg.BitcoinRPCPort)
+
+	db, err := storage.Open(cfg.DataDir)
+	if err != nil {
+		log.Fatalf("open sqlite db: %v", err)
+	}
+	defer db.Close()
+
+	rpc := bitcoin.NewRPCClient(cfg.BitcoinRPCHost, cfg.BitcoinRPCPort, cfg.BitcoinRPCUser, cfg.BitcoinRPCPass)
+	engine, err := stratum.NewPoolEngine(cfg, db, rpc)
+	if err != nil {
+		log.Fatalf("init pool engine: %v", err)
+	}
+	if err := engine.Start(); err != nil {
+		log.Fatalf("start pool engine: %v", err)
+	}
+	defer engine.Stop()
+
+	webSrv := web.NewServer(cfg, db, engine)
+	go func() {
+		if err := webSrv.Start(); err != nil {
+			log.Printf("[web] server error: %v", err)
+		}
+	}()
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	sig := <-sigCh
+	log.Printf("[hcuk-pool] received %v, shutting down cleanly...", sig)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = webSrv.Stop(ctx)
+}

@@ -3,7 +3,7 @@ ui-screenshots/
 docs/screenshots/
 
 # Build output & local runtime data
-hcuk-pool
+/hcuk-pool
 *.db
 *.db-wal
 *.db-shm
