@@ -498,6 +498,7 @@ async function loadSettings() {
   document.getElementById('setElecRate').value = s.electricity_rate || 0.225;
   document.getElementById('setZMQ').checked = s.zmq_enabled;
   document.getElementById('setDonationAddr').value = s.donation_address || '';
+  document.getElementById('setDonationLightning').value = s.donation_lightning || 'chasingtheblocks@mannabitcoin.com';
 
   const pBadge = document.getElementById('privStatusBadge');
   pBadge.textContent = d.privacy_locked ? 'ON' : 'OFF';

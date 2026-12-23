@@ -165,6 +165,10 @@ func (d *DB) LoadSettings() (config.PoolSettings, error) {
 	}
 	// Always enforce locked tag
 	def.LockedTag = bitcoin.LockedCoinbaseTag
+	if def.DonationLightning == "" {
+		// Settings saved before the Lightning address existed: fill in the hcukOS default.
+		def.DonationLightning = config.DefaultSettings().DonationLightning
+	}
 	return def, nil
 }
 

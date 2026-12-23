@@ -545,6 +545,12 @@
             <p class="muted" style="font-size:12.5px;line-height:1.5;margin-bottom:10px">
               HashChaser BTC Solo Pool is free &amp; open-source forever (0% default solo fee). If it helps your home mining, a coffee is always appreciated, never required.
             </p>
+            <div class="dim" style="font-size:11px;margin-bottom:4px">Lightning address</div>
+            <div style="display:flex;gap:8px;margin-bottom:10px">
+              <input type="text" id="setDonationLightning" readonly style="flex:1" class="mono" />
+              <button class="btn sm" onclick="copyText(document.getElementById('setDonationLightning').value)">Copy</button>
+            </div>
+            <div class="dim" style="font-size:11px;margin-bottom:4px">Bitcoin address (on-chain)</div>
             <div style="display:flex;gap:8px">
               <input type="text" id="setDonationAddr" readonly style="flex:1" class="mono" />
               <button class="btn sm" onclick="copyText(document.getElementById('setDonationAddr').value)">Copy</button>

@@ -63,9 +63,10 @@ hcuk-umbrel-pool/
 
 ## Support · Buy Me a Coffee
 
-The pool is free and open-source (0% default solo fee). If it helps your home mining, you can support HashChaserUK at the same Bitcoin address shown in the hcukOS miners' donation QR:
+The pool is free and open-source (0% default solo fee). If it helps your home mining, you can support HashChaserUK with the same Buy Me a Coffee setup as the hcukOS miners:
 
-`bc1q7n70rumyv6lvu8avpml0c3uggvssfu52egum3q`
+- **Lightning address:** `chasingtheblocks@mannabitcoin.com`
+- **Bitcoin address (on-chain, the hcukOS donation QR):** `bc1q7n70rumyv6lvu8avpml0c3uggvssfu52egum3q`
 
 ---
 

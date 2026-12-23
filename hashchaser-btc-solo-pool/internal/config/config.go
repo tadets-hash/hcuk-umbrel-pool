@@ -52,6 +52,7 @@ type PoolSettings struct {
 	DashboardView    string  `json:"dashboard_view"`    // "orbit" or "minimalist"
 	DefaultOrbitIcon string  `json:"default_orbit_icon"` // "asteroids", "satellites", "comets", "stars"
 	DonationAddress  string  `json:"donation_address"`
+	DonationLightning string `json:"donation_lightning"` // hcukOS Buy Me a Coffee Lightning address
 	BTCPriceGBP      float64 `json:"btc_price_gbp"`
 }
 
@@ -77,6 +78,7 @@ func DefaultSettings() PoolSettings {
 		DashboardView:      "orbit",
 		DefaultOrbitIcon:   "satellites",
 		DonationAddress:    "bc1q7n70rumyv6lvu8avpml0c3uggvssfu52egum3q",
+		DonationLightning:  "chasingtheblocks@mannabitcoin.com",
 		BTCPriceGBP:        68420.0,
 	}
 }
