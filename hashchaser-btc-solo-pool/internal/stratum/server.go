@@ -250,6 +250,8 @@ func isValidFamilyMode(m string) bool {
 // ApplySettings persists settings and opens/closes Stratum port listeners dynamically.
 func (e *PoolEngine) ApplySettings(s config.PoolSettings) error {
 	s.LockedTag = bitcoin.LockedCoinbaseTag
+	s.PortModes = config.NormalizePortModes(s.PortModes)
+	prev := e.Settings()
 	// Validate coinbase tag length against 100-byte limit (assume 4-byte height worst-case)
 	if _, _, _, err := bitcoin.CoinbaseTagBytes(999999, s.CustomTag); err != nil {
 		return err
@@ -260,8 +262,8 @@ func (e *PoolEngine) ApplySettings(s config.PoolSettings) error {
 
 	e.mu.Lock()
 	e.settings = s
-	specs := e.PortSpecs()
 	e.mu.Unlock()
+	specs := e.PortSpecs()
 
 	for _, spec := range specs {
 		wantOpen := false
@@ -286,7 +288,43 @@ func (e *PoolEngine) ApplySettings(s config.PoolSettings) error {
 			e.ensurePortClosed(spec.Name)
 		}
 	}
+	prevRoles := config.NormalizePortModes(prev.PortModes)
+	rolesChanged := false
+	for _, n := range config.PortNames {
+		if prevRoles[n] != s.PortModes[n] {
+			rolesChanged = true
+		}
+	}
+	if rolesChanged || prev.FamilyMode != s.FamilyMode || prev.FamilyFeePct != s.FamilyFeePct ||
+		prev.FamilyFeeAddress != s.FamilyFeeAddress || prev.FamilyFinderBonus != s.FamilyFinderBonus ||
+		prev.FamilyPPLNSWindow != s.FamilyPPLNSWindow || prev.CustomTag != s.CustomTag {
+		e.pushJobsToAll()
+	}
 	return nil
+}
+
+// pushJobsToAll sends a fresh (non-clean) job to every authorised session so payout/tag changes apply live.
+func (e *PoolEngine) pushJobsToAll() {
+	tpl, _, _, _ := e.TemplateState()
+	if tpl == nil {
+		return
+	}
+	e.mu.RLock()
+	sv1List := make([]*sv1Session, 0, len(e.sessions))
+	for _, s := range e.sessions {
+		sv1List = append(sv1List, s)
+	}
+	sv2List := make([]*sv2Session, 0, len(e.sv2Sess))
+	for _, s := range e.sv2Sess {
+		sv2List = append(sv2List, s)
+	}
+	e.mu.RUnlock()
+	for _, s := range sv1List {
+		s.pushJob(tpl, false)
+	}
+	for _, s := range sv2List {
+		s.pushJob(tpl, false)
+	}
 }
 
 func (e *PoolEngine) ensurePortOpen(spec PortSpec) error {
@@ -370,7 +408,7 @@ func (e *PoolEngine) acceptLoop(ctx context.Context, pl *portListener) {
 		}
 
 		// Trusted Family & Friends LAN-only gating
-		if pl.spec.IsFamily {
+		if e.PortIsFamily(pl.spec.Name) {
 			s := e.Settings()
 			if !s.FamilyExternalOpen {
 				host, _, _ := net.SplitHostPort(conn.RemoteAddr().String())
@@ -494,7 +532,7 @@ func (e *PoolEngine) RefreshTemplate() {
 
 // BuildPayoutOutputsForSession computes exact coinbase outputs for a worker on a given port.
 func (e *PoolEngine) BuildPayoutOutputsForSession(portSpec PortSpec, workerAddr string, tpl *bitcoin.BlockTemplate) ([]bitcoin.TxOutput, string, error) {
-	if !portSpec.IsFamily {
+	if !e.PortIsFamily(portSpec.Name) {
 		dec, err := bitcoin.DecodeAddress(workerAddr)
 		if err != nil {
 			return nil, "solo", err

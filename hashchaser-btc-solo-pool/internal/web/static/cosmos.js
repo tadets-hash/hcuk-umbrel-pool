@@ -1,4 +1,4 @@
-// HashChaser Cosmos 3D Block & Orbit Renderer (v1.0.0-beta.3)
+// HashChaser Cosmos 3D Block & Orbit Renderer (v1.0.0-beta.4)
 (function () {
   const stars = Array.from({ length: 150 }, () => ({
     x: Math.random(),
@@ -92,6 +92,13 @@
     const visuals = getVisuals(window.HCUK_CosmosState);
     if (!visuals.sharePulses) return;
     const pos = workerName ? workerPositions.get(workerName) : null;
+    // Only animate share beams for miners visible in the active port filter (no ghost beams from hidden ports).
+    const st = window.HCUK_CosmosState || {};
+    const filt = st.port_filter || 'all';
+    if (filt !== 'all') {
+      const visible = (st.miners || []).some(m => m.worker === workerName && m.port_name === filt);
+      if (!visible || (portName && portName !== filt)) return;
+    }
     shareBeams.push({
       worker: workerName || '',
       port: portName || 'Orbit',
@@ -245,7 +252,8 @@
       // Tilt around X (positive y = up in 3D, mapped to -y on screen)
       const y2 = y1 * cosX - z1 * sinX;
       const z2 = y1 * sinX + z1 * cosX;
-      const persp = camDist / (camDist - z2);
+      // Orthographic projection: planar faces map affinely, so affine-mapped face text stays pixel-locked.
+      const persp = 1;
       return {
         x: cx + x1 * scale * persp,
         y: cy - y2 * scale * persp,
@@ -713,13 +721,31 @@
     }
 
     // Orbiting miners (unified orbital direction)
-    const miners = (state.miners && state.miners.length > 0)
+    const portFiltered = !!(state.port_filter && state.port_filter !== 'all');
+    const haveMiners = !!(state.miners && state.miners.length > 0);
+    // Honest empty orbit when a specific port filter has 0 miners online (no fake placeholder orbs).
+    const miners = haveMiners
       ? state.miners
-      : [
+      : (portFiltered ? [] : [
           { worker: 'Awaiting miners', port_name: 'Orbit', ambient: true },
           { worker: 'Spark Ready', port_name: 'Spark', ambient: true },
           { worker: 'SV2 Ready', port_name: 'SV2', ambient: true }
-        ];
+        ]);
+
+    // Forget positions of miners no longer drawn, so old beams cannot start from hidden miners.
+    const drawnWorkers = new Set(miners.filter(m => !m.ambient && m.worker).map(m => m.worker));
+    for (const k of Array.from(workerPositions.keys())) {
+      if (!drawnWorkers.has(k)) workerPositions.delete(k);
+    }
+
+    if (!haveMiners && portFiltered && !isPure) {
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.85)';
+      ctx.font = '600 ' + (fullscreen ? 13 : 11) + 'px Inter, sans-serif';
+      ctx.fillText('No miners online on ' + state.port_filter, cx, cy + sz * 2.75);
+      ctx.restore();
+    }
 
     miners.forEach((m, idx) => {
       const ring = rings[idx % rings.length];
@@ -772,6 +798,10 @@
         continue;
       }
       const livePos = bm.worker ? workerPositions.get(bm.worker) : null;
+      if (portFiltered && !livePos) {
+        shareBeams.splice(i, 1);
+        continue;
+      }
       const sx0 = cx + (livePos ? livePos.nx : bm.ox) * sz;
       const sy0 = cy + (livePos ? livePos.ny : bm.oy) * sz;
       const angleToCenter = Math.atan2(sy0 - cy, sx0 - cx);
@@ -889,10 +919,11 @@
       ctx.fillStyle = '#FEF08A';
       ctx.font = '700 ' + Math.max(11, Math.round(sz * 0.155)) + 'px Orb, sans-serif';
       const label = (maturity.is_test ? '[TEST] ' : '') + 'BLOCK FOUND · ' + (maturity.confirmations || 0) + '/100 CONFIRMING';
-      ctx.fillText(label, cx, cy - sz * 1.88);
+      // Nudged higher so the banner clears the top orbiting miners.
+      ctx.fillText(label, cx, cy - sz * 2.62);
       ctx.fillStyle = '#CBD5E1';
       ctx.font = '600 ' + Math.max(10, Math.round(sz * 0.115)) + 'px Inter, sans-serif';
-      ctx.fillText('#' + Number(maturity.height || 0).toLocaleString() + ' · ' + (maturity.finder_worker || 'Miner') + ' · Shield Open Until Mature', cx, cy - sz * 1.62);
+      ctx.fillText('#' + Number(maturity.height || 0).toLocaleString() + ' · ' + (maturity.finder_worker || 'Miner') + ' · Shield Open Until Mature', cx, cy - sz * 2.36);
       ctx.restore();
     }
   }

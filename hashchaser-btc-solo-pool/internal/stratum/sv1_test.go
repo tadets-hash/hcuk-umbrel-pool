@@ -135,7 +135,7 @@ func TestSV1VarDiffStepUpGraceAcceptsInFlightShare(t *testing.T) {
 	// Simulate VarDiff ramp-up from 0.001 -> 5.0 (sets prevDiff grace, sends set_difficulty + non-clean notify)
 	vdCh := readMessagesAsync(sc, 2)
 	sess.mu.Lock()
-	sess.lastVarDiffAt = time.Now().UTC().Add(-60 * time.Second)
+	sess.lastVarDiffAt = time.Now().UTC().Add(-180 * time.Second) // beta.4: diff < 0.1 uses the gentle ESP32 profile (120 s cooldown)
 	sess.sharesSinceVD = 20000 // forces large diff step-up
 	sess.mu.Unlock()
 	sess.maybeAdjustVarDiff()

@@ -79,7 +79,7 @@ func NewScanner(cfg config.Config, getSettings func() config.PoolSettings, getMi
 		getMinerIPs: getMinerIPs,
 		triggerCh:   make(chan struct{}, 1),
 		httpClient: &http.Client{
-			Timeout: 600 * time.Millisecond,
+			Timeout: 500 * time.Millisecond,
 		},
 	}
 }
@@ -237,44 +237,95 @@ func (s *Scanner) runOnce(ctx context.Context) {
 	}
 }
 
-func (s *Scanner) probeIP(ctx context.Context, ipStr string) []Peer {
-	// 1. Try AxeOS / NerdOS / hcukOS / ForgeOS HTTP :80 /api/system/info
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+ipStr+"/api/system/info", nil)
-	if err == nil {
-		resp, err := s.httpClient.Do(req)
-		if err == nil {
-			body, readErr := io.ReadAll(io.LimitReader(resp.Body, 32*1024))
-			_ = resp.Body.Close()
-			if readErr == nil && resp.StatusCode == http.StatusOK && len(body) > 2 {
-				if peers := ParseAxeOSInfo(ipStr, body, s.localHosts, s.localPorts); len(peers) > 0 {
-					return peers
-				}
-				// If it answered valid AxeOS JSON (even if pointing only at us), no need to probe :4028.
-				if strings.Contains(string(body), "stratumURL") || strings.Contains(string(body), "ASICModel") {
-					return nil
-				}
-			}
-		}
+func (s *Scanner) httpGet(ctx context.Context, url string) ([]byte, int, bool) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, 0, false
 	}
+	resp, err := s.httpClient.Do(req)
+	if err != nil {
+		return nil, 0, false
+	}
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	_ = resp.Body.Close()
+	if readErr != nil {
+		return nil, resp.StatusCode, false
+	}
+	return body, resp.StatusCode, true
+}
 
-	// 2. Fallback: Try CGMiner JSON API on TCP :4028 (Avalon Nano 3S/Q, Antminer, VolcMiner, Scrypt rigs)
-	dialer := net.Dialer{Timeout: 500 * time.Millisecond}
+// cgminerPools queries TCP :4028 with the given payload and returns the raw reply.
+func (s *Scanner) cgminerPools(ctx context.Context, ipStr, payload string) []byte {
+	dialer := net.Dialer{Timeout: 400 * time.Millisecond}
 	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(ipStr, "4028"))
 	if err != nil {
 		return nil
 	}
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(500 * time.Millisecond))
-	if _, err := conn.Write([]byte(`{"command":"pools"}`)); err != nil {
+	_ = conn.SetDeadline(time.Now().Add(600 * time.Millisecond))
+	if _, err := conn.Write([]byte(payload)); err != nil {
 		return nil
 	}
-	raw, err := io.ReadAll(io.LimitReader(conn, 32*1024))
-	if err != nil || len(raw) < 2 {
-		return nil
+	raw, _ := io.ReadAll(io.LimitReader(conn, 64*1024))
+	return raw
+}
+
+func (s *Scanner) probeIP(ctx context.Context, ipStr string) []Peer {
+	// 1. AxeOS / NerdOS / hcukOS / ForgeOS / Lucky Miner HTTP :80 /api/system/info
+	if body, code, ok := s.httpGet(ctx, "http://"+ipStr+"/api/system/info"); ok {
+		if code == http.StatusOK && len(body) > 2 {
+			if peers := ParseAxeOSInfo(ipStr, body, s.localHosts, s.localPorts); len(peers) > 0 {
+				return peers
+			}
+			// If it answered valid AxeOS JSON (even if pointing only at us), no need to probe further.
+			if strings.Contains(string(body), "stratumURL") || strings.Contains(string(body), "ASICModel") {
+				return nil
+			}
+		}
 	}
-	// CGMiner sometimes appends trailing NUL bytes
-	raw = []byte(strings.TrimRight(string(raw), "\x00\r\n "))
-	return ParseCGMinerPools(ipStr, raw, s.localHosts, s.localPorts)
+
+	// 2. CGMiner / BMMiner API on TCP :4028 (Avalon, Antminer, WhatsMiner, VolcMiner, Scrypt rigs).
+	//    JSON request first, then plain-text "pools" fallback for firmware that only speaks text mode.
+	if raw := s.cgminerPools(ctx, ipStr, `{"command":"pools"}`); len(raw) > 2 {
+		if peers := ParseCGMinerPoolsAny(ipStr, raw, s.localHosts, s.localPorts); len(peers) > 0 {
+			return peers
+		}
+		trimmed := strings.TrimSpace(strings.TrimLeft(string(raw), "\x00"))
+		if strings.Contains(trimmed, "POOLS") || strings.Contains(trimmed, "POOL=") {
+			// It is a CGMiner-compatible device on our own pool (or idle): don't hammer its HTTP UI.
+			return nil
+		}
+	}
+	if raw := s.cgminerPools(ctx, ipStr, "pools"); len(raw) > 2 {
+		if peers := ParseCGMinerPoolsAny(ipStr, raw, s.localHosts, s.localPorts); len(peers) > 0 {
+			return peers
+		}
+		if strings.Contains(string(raw), "POOL=") {
+			return nil
+		}
+	}
+
+	// 3. Braiins OS+ / VNish / LuxOS: GET /api/v1/pools
+	if body, code, ok := s.httpGet(ctx, "http://"+ipStr+"/api/v1/pools"); ok && code == http.StatusOK && len(body) > 2 {
+		if peers := ParseGenericPoolsJSON(ipStr, body, "braiins", "Braiins/VNish/LuxOS", s.localHosts, s.localPorts); len(peers) > 0 {
+			return peers
+		}
+	}
+
+	// 4. Goldshell: GET /mcb/pools
+	if body, code, ok := s.httpGet(ctx, "http://"+ipStr+"/mcb/pools"); ok && code == http.StatusOK && len(body) > 2 {
+		if peers := ParseGenericPoolsJSON(ipStr, body, "goldshell", "Goldshell", s.localHosts, s.localPorts); len(peers) > 0 {
+			return peers
+		}
+	}
+
+	// 5. Antminer HTTP: GET /cgi-bin/pools.cgi (only when it answers without auth)
+	if body, code, ok := s.httpGet(ctx, "http://"+ipStr+"/cgi-bin/pools.cgi"); ok && code == http.StatusOK && len(body) > 2 {
+		if peers := ParseGenericPoolsJSON(ipStr, body, "antminer-http", "Antminer", s.localHosts, s.localPorts); len(peers) > 0 {
+			return peers
+		}
+	}
+	return nil
 }
 
 // IsRFC1918IPv4 returns true strictly for private RFC1918 IPv4 addresses.

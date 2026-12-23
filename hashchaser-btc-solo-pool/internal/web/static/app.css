@@ -412,3 +412,53 @@ input:focus, select:focus { border-color: var(--org); }
 .badge.b-test {
   background: rgba(234,179,8,.18); color: #FEF08A; border: 1px solid rgba(234,179,8,.5);
 }
+
+/* ===== beta.4: Coinbase tab, port role pills, fullscreen polish ===== */
+.port-ctl { display: flex; align-items: center; gap: 10px; }
+.rolepill { display: inline-flex; border: 1px solid var(--border); background: #0B0F18; border-radius: 999px; padding: 2px; }
+.rolepill button {
+  border: none; background: transparent; color: var(--muted); font-size: 11px; font-weight: 600;
+  padding: 3px 10px; border-radius: 999px; cursor: pointer;
+}
+.rolepill button.on[data-role="solo"] { background: rgba(247,147,26,.18); color: #FDBA4D; box-shadow: inset 0 0 0 1px rgba(247,147,26,.6); }
+.rolepill button.on[data-role="family"] { background: rgba(244,114,182,.18); color: #F9A8D4; box-shadow: inset 0 0 0 1px rgba(244,114,182,.6); }
+.badge.b-role-solo { background: rgba(247,147,26,.14); color: #FDBA4D; border: 1px solid rgba(247,147,26,.45); }
+.badge.b-role-family { background: rgba(244,114,182,.14); color: #F9A8D4; border: 1px solid rgba(244,114,182,.45); }
+.cb-kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
+.cb-kpis .card { padding: 10px 12px; background: #0B0F18; }
+.cb-kpis .k { font-size: 10.5px; color: var(--dim); letter-spacing: .4px; }
+.cb-kpis .v { font-size: 15px; font-weight: 700; margin-top: 4px; word-break: break-all; }
+@media (max-width: 1200px) { .cb-kpis { grid-template-columns: repeat(3, 1fr); } }
+.clients-table td { font-size: 12px; vertical-align: middle; }
+.btn.danger { border-color: rgba(239,68,68,.55); color: #FCA5A5; }
+.btn.danger:hover { background: rgba(239,68,68,.12); }
+.c-card.rec { box-shadow: 0 0 0 1px rgba(247,147,26,.6), 0 0 18px rgba(247,147,26,.12); }
+.c-card .rec-badge { font-size: 10px; }
+
+/* Fullscreen: ports banner sits top-left and never reaches the top-right Labels / Pure Space / Exit buttons */
+#fsOverlay .fs-banner {
+  left: 22px; right: auto; transform: none;
+  max-width: calc(100vw - 470px); display: flex; flex-wrap: wrap; gap: 4px 6px; justify-content: flex-start;
+}
+@media (max-width: 900px) {
+  #fsOverlay .fs-banner { max-width: calc(100vw - 44px); top: 60px; }
+}
+
+/* beta.4: keep the top nav on one line without horizontal scrolling now that the Coinbase tab and longer title exist */
+.tabs { min-width: 0; }
+.navr { flex-shrink: 0; }
+@media (max-width: 1800px) {
+  .tab { padding: 7px 6px; font-size: 12.5px; }
+  .nav { gap: 8px; padding: 0 12px; }
+  .navr { gap: 6px; }
+  .pill { padding: 6px 9px; }
+  .seg button { padding: 5px 8px; }
+}
+@media (max-width: 1500px) {
+  .pill.upt { display: none; }
+}
+@media (max-width: 1500px) {
+  .nav { flex-wrap: wrap; height: auto; padding-top: 8px; padding-bottom: 8px; }
+  .tabs { flex: 1 0 100%; order: 3; flex-wrap: wrap; justify-content: flex-start; }
+  .navr { margin-left: auto; }
+}

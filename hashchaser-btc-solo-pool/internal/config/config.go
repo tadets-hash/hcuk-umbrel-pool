@@ -3,9 +3,10 @@ package config
 import (
 	"os"
 	"strconv"
+	"strings"
 )
 
-const Version = "1.0.0-beta.3"
+const Version = "1.0.0-beta.4"
 
 type Config struct {
 	DataDir        string
@@ -70,6 +71,10 @@ type PoolSettings struct {
 	LanScanEnabled     bool   `json:"lan_scan_enabled"`     // default true
 	LanScanCIDR        string `json:"lan_scan_cidr"`        // "" = auto-detect /24 from connected miners
 	CosmosDistantGroup string `json:"cosmos_distant_group"` // "pool" (default) or "ticker"
+
+	// Per-port payout role (beta.4): port name -> "solo" | "family".
+	// Defaults: Spark/Orbit/Supernova/SV2 = solo, Family (:4337) = family.
+	PortModes map[string]string `json:"port_modes"`
 }
 
 func DefaultSettings() PoolSettings {
@@ -107,6 +112,32 @@ func DefaultSettings() PoolSettings {
 		LanScanCIDR:        "",
 		CosmosDistantGroup: "pool",
 	}
+}
+
+// PortNames lists the Stratum ports in UI order.
+var PortNames = []string{"Spark", "Orbit", "Supernova", "SV2", "Family"}
+
+// DefaultPortMode returns the beta.4 default role for a port name.
+func DefaultPortMode(name string) string {
+	if name == "Family" {
+		return "family"
+	}
+	return "solo"
+}
+
+// NormalizePortModes fills missing/invalid per-port roles with defaults and drops unknown ports.
+func NormalizePortModes(in map[string]string) map[string]string {
+	out := make(map[string]string, len(PortNames))
+	for _, n := range PortNames {
+		out[n] = DefaultPortMode(n)
+		if in != nil {
+			v := strings.ToLower(strings.TrimSpace(in[n]))
+			if v == "solo" || v == "family" {
+				out[n] = v
+			}
+		}
+	}
+	return out
 }
 
 func LoadFromEnv() Config {

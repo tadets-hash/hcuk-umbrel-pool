@@ -194,6 +194,7 @@ func (d *DB) LoadSettings() (config.PoolSettings, error) {
 	if def.CosmosDistantGroup == "" {
 		def.CosmosDistantGroup = baseDef.CosmosDistantGroup
 	}
+	def.PortModes = config.NormalizePortModes(def.PortModes)
 	return def, nil
 }
 
@@ -318,7 +319,7 @@ func (d *DB) RecordShare(in ShareInput) error {
 // GetFamilySharesPROP returns accepted shares on the Trusted Family & Friends pool since the last block found on it.
 func (d *DB) GetFamilySharesPROP() ([]bitcoin.MinerShareRecord, error) {
 	var lastBlockTS int64
-	_ = d.sql.QueryRow("SELECT COALESCE(MAX(found_at), 0) FROM blocks_found WHERE port_name = 'Family'").Scan(&lastBlockTS)
+	_ = d.sql.QueryRow("SELECT COALESCE(MAX(found_at), 0) FROM blocks_found WHERE port_name = 'Family' OR pool_mode IN ('prop', 'pplns', 'bonus')").Scan(&lastBlockTS)
 	rows, err := d.sql.Query(`
 		SELECT address, worker, SUM(assigned_diff), MAX(ts)
 		FROM shares

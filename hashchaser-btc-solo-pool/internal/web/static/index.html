@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HashChaser BTC Pool · Sortem Venor</title>
+  <title>HashChaserUK BTC Pool · Sortem Venor</title>
   <link rel="stylesheet" href="/app.css" />
 </head>
 <body>
@@ -11,7 +11,7 @@
     <div class="brand">
       <img src="/logo.png" alt="HashChaser" />
       <div>
-        <div class="t">HashChaser <span>BTC Pool</span> <span class="badge b-orbit" style="font-size:10px;vertical-align:middle;margin-left:4px">v1.0.0-beta.3</span></div>
+        <div class="t">HashChaserUK <span>BTC Pool</span> <span class="badge b-orbit" style="font-size:10px;vertical-align:middle;margin-left:4px">v1.0.0-beta.4</span></div>
         <div class="s">SORTEM VENOR</div>
       </div>
     </div>
@@ -21,6 +21,7 @@
       <button class="tab" data-page="blocks">Blocks &amp; Earnings</button>
       <button class="tab" data-page="fullscreen">Cosmos Fullscreen</button>
       <button class="tab" data-page="connect">Connect</button>
+      <button class="tab" data-page="coinbase">Coinbase</button>
       <button class="tab" data-page="settings">Settings</button>
     </nav>
     <div class="navr">
@@ -350,6 +351,20 @@
         <div class="muted" style="font-size:12px">Point any home miner at your pool in under a minute · Multi-wallet &amp; all 4 Bitcoin address formats supported</div>
       </div>
 
+      <div class="card" style="margin-bottom:14px" id="connectModeCard">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <div>
+            <div class="ct">Quick Miner Setup · Payout Mode</div>
+            <div class="muted" style="font-size:12px">Choose how a block reward is paid when a miner on the recommended port finds a block</div>
+          </div>
+          <div class="seg" id="connectModeToggle">
+            <button class="on" data-cmode="solo">Solo</button>
+            <button data-cmode="family">Family &amp; Friends</button>
+          </div>
+        </div>
+        <div id="connectModeExplain" style="margin-top:10px;font-size:12.5px;line-height:1.6"></div>
+      </div>
+
       <div class="connect-grid" id="connectCards"></div>
 
       <div class="card" style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
@@ -393,6 +408,82 @@
       </div>
     </section>
 
+
+    <!-- ==================== PAGE 7: COINBASE (beta.4) ==================== -->
+    <section class="page" id="page-coinbase">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px">
+        <div>
+          <div class="ct" style="font-size:13px;color:var(--text)">Coinbase · Live Payout Proof &amp; Stratum Clients</div>
+          <div class="muted" style="font-size:12px">Decoded live block-template coinbase: exactly what would be paid out if the selected miner finds the next block right now</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <div class="seg" id="cbPreviewToggle">
+            <button class="on" data-cbprev="live">Live Port Mode</button>
+            <button data-cbprev="solo">Solo Preview</button>
+            <button data-cbprev="family">Family &amp; Friends Split</button>
+          </div>
+          <button class="btn sm" onclick="loadCoinbaseTab()">↻ Refresh</button>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:14px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+          <div class="ct">Coinbase Inspector · choose a miner / port</div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <select id="cbTargetSelect" style="min-width:280px" onchange="onCbTargetChange()"></select>
+          </div>
+        </div>
+        <div class="cb-kpis" id="cbKpis"></div>
+      </div>
+
+      <div class="two-col" style="margin-bottom:14px">
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap">
+            <div class="ct" id="cbOutputsTitle">Live Coinbaser Payout Proof</div>
+            <span class="badge b-orbit" id="cbModeBadge">SOLO</span>
+          </div>
+          <div style="overflow-x:auto">
+          <table>
+            <thead><tr><th>#</th><th>Address / Worker</th><th>Label</th><th style="text-align:right">BTC</th><th style="text-align:right">Share</th></tr></thead>
+            <tbody id="cbOutputsBody"><tr><td colspan="5" class="muted" style="text-align:center;padding:18px">Loading live coinbase template…</td></tr></tbody>
+          </table>
+          </div>
+          <div class="dim" id="cbOutputsFoot" style="font-size:11.5px;margin-top:8px"></div>
+        </div>
+        <div class="card">
+          <div class="ct" style="margin-bottom:8px">Coinbase Signature &amp; Witness Commitment</div>
+          <div class="dim" style="font-size:11px;margin-bottom:4px">Signature text (locked + custom tag)</div>
+          <div class="hex-box" id="cbSigText" style="color:#FDBA4D;margin-bottom:8px">—</div>
+          <div class="dim" style="font-size:11px;margin-bottom:4px">scriptSig ASCII preview</div>
+          <div class="hex-box" id="cbScriptAscii" style="margin-bottom:8px">—</div>
+          <div class="dim" style="font-size:11px;margin-bottom:4px">OP_RETURN SegWit witness commitment</div>
+          <div class="hex-box mono" id="cbWitness" style="margin-bottom:8px">—</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+            <span class="dim" style="font-size:11px">Assembled coinbase transaction (hex, zero extranonce preview)</span>
+            <button class="btn sm" onclick="copyText(window._cbTabHex || '', this)">Copy</button>
+          </div>
+          <div class="hex-box" id="cbHex">—</div>
+          <div style="margin-top:10px"><button class="btn sm" onclick="openCoinbaseInspector()">Open Full Inspector Modal →</button></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap">
+          <div class="ct">Live Stratum Client List</div>
+          <span class="muted" id="cbClientsCount" style="font-size:12px">0 clients</span>
+        </div>
+        <div style="overflow-x:auto">
+        <table class="clients-table">
+          <thead><tr>
+            <th>Worker / Address</th><th>IP</th><th>Port</th><th>Hashrate</th><th>VDiff</th><th>Last Share</th>
+            <th>Acc / Rej</th><th>Last Reject Reason</th><th>User Agent</th><th></th>
+          </tr></thead>
+          <tbody id="cbClientsBody"><tr><td colspan="10" class="muted" style="text-align:center;padding:18px">No Stratum clients connected</td></tr></tbody>
+        </table>
+        </div>
+      </div>
+    </section>
+
     <!-- ==================== PAGE 6: SETTINGS & TRUSTED FAMILY & FRIENDS ==================== -->
     <section class="page" id="page-settings">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
@@ -411,20 +502,25 @@
             <div class="ct" style="margin-bottom:10px">Stratum Ports &amp; Tuning</div>
             <div class="port-row">
               <div><span class="mono org">:4331</span> <span class="badge b-spark">Spark</span> <span class="muted" style="font-size:12px">SV1 · ESP32 / low-diff</span></div>
-              <label class="switch"><input type="checkbox" id="setSpark"><span class="slider"></span></label>
+              <div class="port-ctl"><div class="rolepill" data-roleport="Spark"><button data-role="solo">Solo</button><button data-role="family">Family</button></div><label class="switch"><input type="checkbox" id="setSpark"><span class="slider"></span></label></div>
             </div>
             <div class="port-row">
               <div><span class="mono org">:4333</span> <span class="badge b-orbit">Orbit</span> <span class="muted" style="font-size:12px">SV1 · Home ASICs auto-VarDiff</span></div>
-              <label class="switch"><input type="checkbox" id="setOrbit"><span class="slider"></span></label>
+              <div class="port-ctl"><div class="rolepill" data-roleport="Orbit"><button data-role="solo">Solo</button><button data-role="family">Family</button></div><label class="switch"><input type="checkbox" id="setOrbit"><span class="slider"></span></label></div>
             </div>
             <div class="port-row">
               <div><span class="mono org">:4335</span> <span class="badge b-supernova">Supernova</span> <span class="muted" style="font-size:12px">SV1 · High-diff rentals (default OFF)</span></div>
-              <label class="switch"><input type="checkbox" id="setSupernova"><span class="slider"></span></label>
+              <div class="port-ctl"><div class="rolepill" data-roleport="Supernova"><button data-role="solo">Solo</button><button data-role="family">Family</button></div><label class="switch"><input type="checkbox" id="setSupernova"><span class="slider"></span></label></div>
             </div>
             <div class="port-row">
               <div><span class="mono org">:4336</span> <span class="badge b-sv2">Stratum V2</span> <span class="muted" style="font-size:12px">SV2 · auto-VarDiff</span></div>
-              <label class="switch"><input type="checkbox" id="setSV2"><span class="slider"></span></label>
+              <div class="port-ctl"><div class="rolepill" data-roleport="SV2"><button data-role="solo">Solo</button><button data-role="family">Family</button></div><label class="switch"><input type="checkbox" id="setSV2"><span class="slider"></span></label></div>
             </div>
+            <div class="port-row">
+              <div><span class="mono org">:4337</span> <span class="badge b-family">Family</span> <span class="muted" style="font-size:12px">SV1 · Trusted Family &amp; Friends (opens once a mode is selected below)</span></div>
+              <div class="port-ctl"><div class="rolepill" data-roleport="Family"><button data-role="solo">Solo</button><button data-role="family">Family</button></div></div>
+            </div>
+            <div class="dim" style="font-size:11px;margin-top:8px">Each port pays out as <b>Solo</b> (block finder takes the full reward) or <b>Family</b> (Trusted Family &amp; Friends split using the mode below). Family ports use smart User-Agent starting difficulty with the full VarDiff range, so ESP32/CYD miners and multi-TH ASICs can share one port. Changes apply live.</div>
             <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
               <span class="badge b-orbit">✓ Overt AsicBoost active</span>
               <span class="badge b-orbit">✓ TCP_NODELAY active</span>
@@ -675,7 +771,7 @@
           <div class="card">
             <div class="ct" style="margin-bottom:8px">Support · Buy Me a Coffee</div>
             <p class="muted" style="font-size:12.5px;line-height:1.5;margin-bottom:10px">
-              HashChaser BTC Pool is free &amp; open-source forever (0% default solo fee). If it helps your home mining, a coffee is always appreciated, never required.
+              HashChaserUK BTC Pool is free &amp; open-source forever (0% default solo fee). If it helps your home mining, a coffee is always appreciated, never required.
             </p>
             <div class="qr-grid">
               <div class="qr-card">
@@ -730,7 +826,7 @@
   </div>
 
   <footer class="foot">
-    <span>HashChaser BTC Pool · v1.0.0-beta.3</span>
+    <span>HashChaserUK BTC Pool · v1.0.0-beta.4</span>
     <span>Designed, directed, and hardware-tested by @HashChaserUK · Built with Grok Bot</span>
     <span class="orb">SORTEM VENOR</span>
   </footer>

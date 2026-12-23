@@ -1,4 +1,4 @@
-// HashChaser BTC Solo Pool v1.0.0 Frontend
+// HashChaserUK BTC Pool v1.0.0-beta.4 Frontend
 let currentPage = 'dashboard';
 let dashPort = 'all';
 let bsPort = 'all';
@@ -108,6 +108,15 @@ function switchPage(page) {
   if (page === 'blocks') loadBlocks();
   if (page === 'connect') renderConnectGuide();
   if (page === 'settings') loadSettings();
+  if (page === 'coinbase') loadCoinbaseTab();
+}
+function escHtml(v) {
+  return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function roleBadge(role) {
+  return role === 'family'
+    ? '<span class="badge b-role-family">Family</span>'
+    : '<span class="badge b-role-solo">Solo</span>';
 }
 
 // Nav tab handlers
@@ -247,6 +256,8 @@ async function loadDashboard() {
       difficulty: d.node.difficulty,
       best_share: k.pool_best_share,
       miners: d.miners || [],
+      port_filter: dashPort,
+      port_roles: d.port_roles || [],
       active_maturity: d.active_maturity || { active: false, count: 0 },
       lan_peers: d.lan_peers || [],
       visuals: {
@@ -270,8 +281,10 @@ async function loadDashboard() {
         const on = d.ports && d.ports[ps.name];
         const cnt = counts[ps.name] || 0;
         const col = on ? (pColors[ps.name] || '#F7931A') : '#64748B';
+        const role = ((d.port_roles || []).find(x => x.name === ps.name) || {}).role;
         return '<span class="fs-port-pill' + (on ? '' : ' off') + '">' +
           '<i class="fs-port-dot" style="background:' + col + '"></i>' +
+          (role === 'family' ? '👪 ' : '') +
           ps.name + ' :' + ps.port + (on ? (cnt > 0 ? ' (' + cnt + ')' : ' ON') : ' CLOSED') +
           '</span>';
       }).join('<span class="dim">·</span>');
@@ -604,9 +617,50 @@ function exportBlocksCSV(scope, quarter) {
 }
 
 // ==================== CONNECT GUIDE ====================
+let connectMode = 'solo';
+document.querySelectorAll('#connectModeToggle button').forEach(b => {
+  b.addEventListener('click', () => {
+    document.querySelectorAll('#connectModeToggle button').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    connectMode = b.dataset.cmode;
+    renderConnectGuide();
+  });
+});
+function currentPortRoles() {
+  const roles = Object.assign({}, defaultPortRoles);
+  ((lastDash && lastDash.port_roles) || []).forEach(r => { if (r.role) roles[r.name] = r.role; });
+  return roles;
+}
 function renderConnectGuide() {
   const host = window.location.hostname || 'umbrel.local';
   const ports = (lastDash && lastDash.ports) || {};
+  const roles = currentPortRoles();
+  const famPorts = ['Spark', 'Orbit', 'Supernova', 'SV2', 'Family'].filter(n => roles[n] === 'family');
+  const soloPorts = ['Spark', 'Orbit', 'Supernova', 'SV2', 'Family'].filter(n => roles[n] !== 'family');
+  const portNums = { Spark: 4331, Orbit: 4333, Supernova: 4335, SV2: 4336, Family: 4337 };
+  const recName = connectMode === 'family'
+    ? (famPorts.includes('Family') ? 'Family' : (famPorts[0] || 'Family'))
+    : (soloPorts.includes('Orbit') ? 'Orbit' : (soloPorts[0] || 'Orbit'));
+  const recPort = portNums[recName];
+  const recURL = (recName === 'SV2' ? 'stratum2+tcp://' : 'stratum+tcp://') + host + ':' + recPort;
+  const ex = document.getElementById('connectModeExplain');
+  if (ex) {
+    const copyRow = '<div style="display:flex;gap:6px;max-width:520px;margin-top:6px"><input type="text" readonly value="' + recURL + '" class="mono" style="width:100%;font-size:11.5px;padding:6px 8px" />' +
+      '<button class="btn sm" data-copy="' + recURL + '" onclick="copyText(this.dataset.copy, this)">Copy</button></div>';
+    if (connectMode === 'solo') {
+      ex.innerHTML = '<b class="org">Solo:</b> if your miner finds a block on a <b>Solo</b> port, <b>100% of the block reward + fees</b> is paid directly to the Bitcoin address you use as the Stratum username. ' +
+        'Recommended Solo port: <b>' + recName + ' :' + recPort + '</b>. Currently Solo: ' + (soloPorts.map(n => n + ' :' + portNums[n]).join(', ') || 'none') + '.' + copyRow;
+    } else {
+      const mode = ((lastDash && lastDash.settings) || {}).family_mode || '';
+      ex.innerHTML = '<b class="pink">Family &amp; Friends:</b> if any miner on a <b>Family</b> port finds a block, the reward is split <b>inside the coinbase transaction</b> between the trusted members, using the Family mode chosen in Settings ' +
+        '(<b>PROP</b>: by shares since the last Family block · <b>PPLNS</b>: by the last N shares · <b>Bonus</b>: finder bonus then equal split · <b>Solo</b>: finder takes all). ' +
+        'Each member mines with <b>their own</b> Bitcoin address as the username, so everyone is paid to their own wallet. ' +
+        'Recommended Family port: <b>' + recName + ' :' + recPort + '</b>' + (famPorts.length ? '' : ' <span style="color:var(--red)">(no port is currently set to Family — set one in Settings)</span>') +
+        '. Currently Family: ' + (famPorts.map(n => n + ' :' + portNums[n]).join(', ') || 'none') +
+        (mode ? '' : '. <span style="color:var(--red)">Port :4337 stays closed until a Family mode is selected in Settings.</span>') +
+        ' Check the exact split any time on the <a href="#" onclick="switchPage(\'coinbase\');return false" class="org">Coinbase</a> tab.' + copyRow;
+    }
+  }
   const cards = [
     { name: 'Spark', port: 4331, proto: 'SV1', cls: 'spark', best: 'ESP32, NerdMiners, CYDs', diff: 'Low VarDiff (KH/s–MH/s)' },
     { name: 'Orbit', port: 4333, proto: 'SV1', cls: 'orbit', best: 'Bitaxe, NerdQX, Nano 3S, Avalons', diff: 'Auto-VarDiff (TH/s home ASICs)' },
@@ -617,9 +671,11 @@ function renderConnectGuide() {
   document.getElementById('connectCards').innerHTML = cards.map(c => {
     const on = ports[c.name];
     const url = (c.proto === 'SV2' ? 'stratum2+tcp://' : 'stratum+tcp://') + host + ':' + c.port;
-    return '<div class="c-card ' + c.cls + '">' +
+    const role = roles[c.name] || (c.name === 'Family' ? 'family' : 'solo');
+    return '<div class="c-card ' + c.cls + (c.name === recName ? ' rec' : '') + '">' +
       '<div style="display:flex;justify-content:space-between;align-items:center">' +
         '<span class="orb" style="font-size:16px">' + c.name + '</span>' +
+        roleBadge(role) + (c.name === recName ? '<span class="badge b-orbit rec-badge">★ Recommended</span>' : '') +
         '<span class="badge ' + (on ? 'b-sv2' : 'b-off') + '">' + (on ? '● ON' : '○ CLOSED') + '</span>' +
       '</div>' +
       '<div class="orb" style="font-size:24px;margin:8px 0">:' + c.port + '</div>' +
@@ -710,7 +766,28 @@ async function loadSettings() {
 
   syncFamilyUI();
   updateTagCounter();
+  renderPortRolePills(s.port_modes || {});
 }
+
+const defaultPortRoles = { Spark: 'solo', Orbit: 'solo', Supernova: 'solo', SV2: 'solo', Family: 'family' };
+let portRoleSelection = Object.assign({}, defaultPortRoles);
+function renderPortRolePills(modes) {
+  portRoleSelection = Object.assign({}, defaultPortRoles);
+  Object.keys(defaultPortRoles).forEach(n => {
+    if (modes && (modes[n] === 'solo' || modes[n] === 'family')) portRoleSelection[n] = modes[n];
+  });
+  document.querySelectorAll('.rolepill[data-roleport]').forEach(p => {
+    const cur = portRoleSelection[p.dataset.roleport];
+    p.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.role === cur));
+  });
+}
+document.querySelectorAll('.rolepill[data-roleport] button').forEach(b => {
+  b.addEventListener('click', () => {
+    const pill = b.parentElement;
+    portRoleSelection[pill.dataset.roleport] = b.dataset.role;
+    pill.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+  });
+});
 
 function syncFamilyUI() {
   const mode = document.getElementById('setFamMode').value;
@@ -765,7 +842,8 @@ async function saveSettings() {
     cosmos_share_pulses: document.getElementById('setCosmosSharePulses').checked,
     lan_scan_enabled: document.getElementById('setLanScanEnabled').checked,
     cosmos_distant_group: document.getElementById('setCosmosDistantGroup').value,
-    lan_scan_cidr: document.getElementById('setLanScanCIDR').value.trim()
+    lan_scan_cidr: document.getElementById('setLanScanCIDR').value.trim(),
+    port_modes: Object.assign({}, portRoleSelection)
   });
   const r = await fetch('/api/settings', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1005,3 +1083,135 @@ async function resetShareHealth() {
     toast('Error resetting share counters: ' + e.message);
   }
 }
+
+
+// ==================== COINBASE TAB (beta.4) ====================
+let cbPreview = 'live';
+let cbTarget = '';
+let cbLastProof = null;
+document.querySelectorAll('#cbPreviewToggle button').forEach(b => {
+  b.addEventListener('click', () => {
+    document.querySelectorAll('#cbPreviewToggle button').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    cbPreview = b.dataset.cbprev;
+    loadCoinbaseTab();
+  });
+});
+function onCbTargetChange() {
+  cbTarget = document.getElementById('cbTargetSelect').value;
+  loadCoinbaseTab();
+}
+function fmtAge(sec) {
+  if (sec == null || sec < 0) return '—';
+  if (sec < 60) return sec + 's ago';
+  if (sec < 3600) return Math.floor(sec / 60) + 'm ' + (sec % 60) + 's ago';
+  return Math.floor(sec / 3600) + 'h ' + Math.floor((sec % 3600) / 60) + 'm ago';
+}
+function fmtVDiff(d) {
+  if (!d || d <= 0) return '0';
+  if (d < 1) return d.toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
+  return fmtDiff(d);
+}
+async function loadCoinbaseTab() {
+  try {
+    let url = '/api/coinbase/proof?preview=' + encodeURIComponent(cbPreview);
+    if (cbTarget.startsWith('s:')) url += '&session=' + encodeURIComponent(cbTarget.slice(2));
+    else if (cbTarget.startsWith('p:')) url += '&port=' + encodeURIComponent(cbTarget.slice(2));
+    const r = await fetch(url);
+    const d = await r.json();
+    cbLastProof = d;
+    const clients = d.clients || [];
+
+    // Target selector
+    const sel = document.getElementById('cbTargetSelect');
+    let opts = '<option value="">Auto (first connected miner)</option>';
+    clients.filter(c => c.authorized).forEach(c => {
+      opts += '<option value="s:' + escHtml(c.id) + '">' + escHtml(c.worker || '(no worker)') + ' · ' + escHtml(c.short_address) + ' · ' + escHtml(c.port_name) + ' :' + c.port + ' (' + (c.port_role === 'family' ? 'Family' : 'Solo') + ')</option>';
+    });
+    (d.port_roles || []).forEach(p => {
+      opts += '<option value="p:' + escHtml(p.name) + '">Port ' + escHtml(p.name) + ' :' + p.port + ' (' + (p.role === 'family' ? 'Family' : 'Solo') + (p.listening ? '' : ', closed') + ') · preview address</option>';
+    });
+    sel.innerHTML = opts;
+    if ([...sel.options].some(o => o.value === cbTarget)) sel.value = cbTarget; else { cbTarget = ''; sel.value = ''; }
+
+    const roleLbl = d.preview_role === 'family' ? 'Family & Friends' : 'Solo';
+    document.getElementById('cbKpis').innerHTML =
+      '<div class="card"><div class="k">TEMPLATE HEIGHT</div><div class="v mono org">#' + Number(d.height || 0).toLocaleString() + '</div></div>' +
+      '<div class="card"><div class="k">NETWORK DIFFICULTY</div><div class="v mono">' + fmtDiff(d.network_difficulty || 0) + '</div></div>' +
+      '<div class="card"><div class="k">BLOCK REWARD + FEES</div><div class="v mono org">' + escHtml(d.reward_btc) + ' BTC</div><div class="dim" style="font-size:10.5px">subsidy ' + escHtml(d.subsidy_btc) + ' · fees ' + escHtml(d.fees_btc) + '</div></div>' +
+      '<div class="card"><div class="k">SELECTED MINER</div><div class="v">' + escHtml(d.finder_worker || '—') + '</div><div class="mono dim" style="font-size:10.5px">' + escHtml(d.finder_short_address || '') + '</div></div>' +
+      '<div class="card"><div class="k">PORT</div><div class="v">' + escHtml(d.port_name || '') + ' :' + (d.port || '') + ' ' + roleBadge(d.live_port_role) + '</div></div>' +
+      '<div class="card"><div class="k">PREVIEW</div><div class="v">' + escHtml(roleLbl) + '</div><div class="dim" style="font-size:10.5px">mode ' + escHtml(String(d.pool_mode || 'solo').toUpperCase()) + (d.preview_role === 'family' && d.family_mode_setting ? ' · setting ' + escHtml(String(d.family_mode_setting).toUpperCase()) : '') + '</div></div>';
+
+    const badge = document.getElementById('cbModeBadge');
+    badge.textContent = d.preview_role === 'family' ? 'FAMILY · ' + String(d.pool_mode || '').toUpperCase() : 'SOLO';
+    badge.className = 'badge ' + (d.preview_role === 'family' ? 'b-role-family' : 'b-role-solo');
+    document.getElementById('cbOutputsTitle').textContent = 'Live Coinbaser Payout Proof · ' + roleLbl;
+
+    const outs = d.outputs || [];
+    document.getElementById('cbOutputsBody').innerHTML = outs.length ? outs.map(o =>
+      '<tr><td class="mono dim">' + (o.index + 1) + '</td>' +
+      '<td><span class="mono" style="font-size:11.5px">' + escHtml(o.address) + '</span>' + (o.worker ? '<br><b style="font-size:11.5px">' + escHtml(o.worker) + '</b>' : '') + '</td>' +
+      '<td style="font-size:11.5px">' + escHtml(o.label) + '</td>' +
+      '<td class="mono org" style="text-align:right">' + escHtml(o.btc) + '</td>' +
+      '<td class="mono" style="text-align:right">' + Number(o.share_pct || 0).toFixed(2) + '%</td></tr>').join('')
+      : '<tr><td colspan="5" class="muted" style="text-align:center;padding:18px">' + (d.template_available ? 'No payout outputs' : 'Waiting for Bitcoin Core block template…') + (d.build_error ? ' · ' + escHtml(d.build_error) : '') + '</td></tr>';
+    document.getElementById('cbOutputsFoot').textContent = outs.length
+      ? ('Total outputs: ' + d.total_output_btc + ' BTC ' + (d.outputs_match_reward ? '✓ equals template reward + fees' : '⚠ does not match template reward'))
+      : '';
+
+    document.getElementById('cbSigText').textContent = d.signature_text || '—';
+    document.getElementById('cbScriptAscii').textContent = (d.script_sig_ascii || '—') + '  (' + (d.script_sig_bytes || 0) + ' / 100 bytes)';
+    document.getElementById('cbWitness').textContent = d.has_witness_commitment ? (d.witness_commitment_tag + '  ·  full: ' + d.witness_commitment) : 'No witness commitment in template';
+    window._cbTabHex = d.coinbase_hex || '';
+    document.getElementById('cbHex').textContent = d.coinbase_hex || 'Waiting for block template…';
+
+    renderClientsTable(clients);
+  } catch (e) {
+    console.error('coinbase tab err', e);
+  }
+}
+function renderClientsTable(clients) {
+  const body = document.getElementById('cbClientsBody');
+  document.getElementById('cbClientsCount').textContent = clients.length + ' client' + (clients.length === 1 ? '' : 's') + ' connected';
+  if (!clients.length) {
+    body.innerHTML = '<tr><td colspan="10" class="muted" style="text-align:center;padding:18px">No Stratum clients connected</td></tr>';
+    return;
+  }
+  body.innerHTML = clients.map(c => {
+    const rej = (c.rejected || 0) + (c.stale || 0);
+    return '<tr>' +
+      '<td><b>' + escHtml(c.worker || (c.authorized ? '(no worker)' : 'connecting…')) + '</b><br><span class="mono dim" style="font-size:10.5px">' + escHtml(c.short_address || '') + '</span></td>' +
+      '<td class="mono">' + escHtml(c.remote_ip) + '</td>' +
+      '<td>' + portBadge(c.port_name) + ' <span class="mono dim">:' + c.port + '</span> ' + roleBadge(c.port_role) + '</td>' +
+      '<td class="mono">' + fmtHashrate(c.hashrate_hps) + '</td>' +
+      '<td class="mono">' + fmtVDiff(c.current_diff) + (c.low_hash_profile ? ' <span class="badge b-spark" title="Gentle ESP32/NerdMiner VarDiff profile">ESP32</span>' : '') + '</td>' +
+      '<td class="mono muted">' + fmtAge(c.last_share_age_s) + '</td>' +
+      '<td class="mono"><span class="grn">' + c.accepted + '</span> / <span style="color:var(--red)">' + rej + '</span> <span class="dim">(' + Number(c.reject_pct || 0).toFixed(1) + '%)</span></td>' +
+      '<td class="mono dim">' + escHtml(c.last_reject_reason || '—') + '</td>' +
+      '<td class="dim" style="font-size:11px">' + escHtml(c.user_agent || '—') + '</td>' +
+      '<td><button class="btn sm danger" data-kick="' + escHtml(c.id) + '" data-kickname="' + escHtml(c.worker || c.remote_ip) + '" onclick="kickClient(this.dataset.kick, this.dataset.kickname)">Kick</button></td>' +
+      '</tr>';
+  }).join('');
+}
+async function kickClient(id, name) {
+  if (!confirm('Disconnect Stratum client "' + name + '"? The miner will usually reconnect automatically.')) return;
+  let pw = '';
+  if (cbLastProof && cbLastProof.privacy_locked) {
+    pw = prompt('Password lock is enabled. Enter the pool password to kick this client:') || '';
+    if (!pw) return;
+  }
+  try {
+    const r = await fetch('/api/clients/kick', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id, password: pw }) });
+    const d = await r.json();
+    if (!r.ok || !d.ok) { toast(d.error || 'Kick failed'); return; }
+    toast('Disconnected ' + name);
+    if (cbTarget === 's:' + id) cbTarget = '';
+    loadCoinbaseTab();
+  } catch (e) {
+    toast('Kick error: ' + e.message);
+  }
+}
+setInterval(() => {
+  if (currentPage === 'coinbase') loadCoinbaseTab();
+}, 5000);

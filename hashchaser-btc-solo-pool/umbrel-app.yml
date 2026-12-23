@@ -1,13 +1,13 @@
 manifestVersion: 1
 id: hashchaser-btc-solo-pool
-name: HashChaser BTC Pool
+name: HashChaserUK BTC Pool
 tagline: Self-hosted Bitcoin solo & Trusted Family & Friends mining pool with Cosmos UI
 icon: https://raw.githubusercontent.com/tadets-hash/hcuk-umbrel-pool/main/assets/btc-pool-icon.png
 category: bitcoin
-version: "1.0.0-beta.3"
+version: "1.0.0-beta.4"
 port: 4330
 description: >-
-  HashChaser BTC Pool ("Sortem Venor") is a self-hosted Bitcoin solo and
+  HashChaserUK BTC Pool ("Sortem Venor") is a self-hosted Bitcoin solo and
   Trusted Family & Friends mining pool built for your Umbrel Bitcoin Node.
 
   Features:
@@ -26,15 +26,14 @@ repo: https://github.com/tadets-hash/hcuk-umbrel-pool
 support: https://github.com/tadets-hash/hcuk-umbrel-pool/issues
 gallery: []
 releaseNotes: >-
-  v1.0.0-beta.3 hardware-tested release: fixes SV1 VarDiff step-up hashrate under-crediting and tightens
-  VarDiff target to 10s/share so reported hashrates match live miner dashboards; switches Share Health to
-  live session / 24h metrics with a Reset Share Counters button; highlights 24H BEST from the first share;
-  upgrades the leaderboard to Top 100 All-Time Individual Shares (hcukOS style with worker uptime & Show More);
-  adds a smoothly rotating 3D centre block cube in Cosmos (with Rotating/Static toggle); keeps the Cosmos
-  forcefield open for the full 100-confirmation maturity window; adds a polite read-only RFC1918 LAN scanner
-  so other live home miners orbit their real external pool/ticker in Cosmos Fullscreen; adds gentle OLED
-  Burn-In Drift in Cosmos Fullscreen; adds offline scannable Buy Me a Coffee QR codes, 2-decimal Frozen GBP
-  formatting, a quick Lock Now button on Blocks & Earnings, and renames the display title to HashChaser BTC Pool.
+  v1.0.0-beta.4: adds a dedicated Coinbase tab with live coinbase payout proof (Solo and Trusted Family &
+  Friends split), a Coinbase Inspector to preview any connected miner or port, and a live Stratum client
+  list with Kick; adds per-port Solo | Family selectors for :4331-:4337 with smart User-Agent starting
+  difficulty on Family ports; adds a Solo | Family & Friends toggle on Connect; adds a gentler VarDiff
+  profile for ESP32 / NerdMiner devices; fixes filtered Cosmos share beams, empty-port placeholder orbs and
+  per-port Best Share; polishes Cosmos Fullscreen (orthographic 3D cube, higher confirming banner, ports
+  bar clear of Labels); expands the LAN miner scanner to CGMiner text mode, Goldshell, Braiins OS+ / VNish /
+  LuxOS and Antminer HTTP; renames the display title to HashChaserUK BTC Pool.
 dependencies:
   - bitcoin
 path: ""

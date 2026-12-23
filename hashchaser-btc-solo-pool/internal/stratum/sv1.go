@@ -73,6 +73,11 @@ type sv1Session struct {
 	recentShares    []shareWindowItem
 	lastVarDiffAt   time.Time
 	sharesSinceVD   int
+	suggestedDiff   float64
+	startDiffTuned  bool
+	lastReject      string
+	lastRejectAt    time.Time
+	kicked          bool
 }
 
 type sv1Request struct {
@@ -109,11 +114,17 @@ func (e *PoolEngine) handleSV1Conn(ctx context.Context, conn net.Conn, spec Port
 		delete(e.sessions, sess.id)
 		e.mu.Unlock()
 		if sess.authorized {
+			evName := "disconnected"
+			sess.mu.Lock()
+			if sess.kicked {
+				evName = "kicked"
+			}
+			sess.mu.Unlock()
 			e.db.RecordConnectionEvent(storage.ConnectionEvent{
 				Worker:    sess.worker,
 				Address:   sess.address,
 				PortName:  spec.Name,
-				Event:     "disconnected",
+				Event:     evName,
 				UserAgent: sess.userAgent,
 				RemoteIP:  sess.remoteIP,
 			})
@@ -175,7 +186,13 @@ func (s *sv1Session) handleRequest(req sv1Request) {
 		var params []float64
 		if json.Unmarshal(req.Params, &params) == nil && len(params) > 0 && params[0] > 0 {
 			s.mu.Lock()
-			d := math.Max(s.portSpec.MinDiff, math.Min(s.portSpec.MaxDiff, params[0]))
+			minD, maxD := s.engine.diffLimits(s.portSpec)
+			// ESP32 / NerdMiner class devices: honour any suggestion >= 0.001 (their own tuned start diff).
+			if IsLowHashUA(s.userAgent) && params[0] >= 0.001 && params[0] < minD {
+				minD = 0.001
+			}
+			s.suggestedDiff = params[0]
+			d := math.Max(minD, math.Min(maxD, params[0]))
 			if d > s.currentDiff && s.currentDiff > 0 {
 				s.prevDiff = s.currentDiff
 				s.prevDiffUntil = time.Now().UTC().Add(60 * time.Second)
@@ -244,6 +261,7 @@ func (s *sv1Session) handleSubscribe(req sv1Request) {
 			s.mu.Unlock()
 		}
 	}
+	s.tuneStartDiff()
 	s.mu.Lock()
 	s.subscribed = true
 	en1Hex := hex.EncodeToString(s.extranonce1)
@@ -290,6 +308,12 @@ func (s *sv1Session) handleAuthorize(req sv1Request) {
 		UserAgent: ua,
 		RemoteIP:  s.remoteIP,
 	})
+
+	s.tuneStartDiff()
+	s.mu.Lock()
+	diff = s.currentDiff
+	s.mu.Unlock()
+	_ = diff
 
 	s.sendResult(req.ID, true, nil)
 	s.sendDifficulty(diff)
@@ -540,7 +564,7 @@ func (s *sv1Session) handleSubmit(req sv1Request) {
 		ShareDiff:       shareDiff,
 		Accepted:        true,
 		LatencyMs:       latencyMs,
-		FamilyPool:      s.portSpec.IsFamily,
+		FamilyPool:      s.engine.PortIsFamily(s.portSpec.Name),
 		WorkerUptimeSec: uptimeSec,
 	})
 
@@ -604,6 +628,8 @@ func (s *sv1Session) recordReject(worker, addr string, assignedDiff float64, sta
 	} else {
 		s.rejected++
 	}
+	s.lastReject = reason
+	s.lastRejectAt = time.Now().UTC()
 	s.mu.Unlock()
 	_ = s.engine.db.RecordShare(storage.ShareInput{
 		Worker:       worker,
@@ -615,27 +641,83 @@ func (s *sv1Session) recordReject(worker, addr string, assignedDiff float64, sta
 		Stale:        stale,
 		RejectReason: reason,
 		LatencyMs:    latencyMs,
-		FamilyPool:   s.portSpec.IsFamily,
+		FamilyPool:   s.engine.PortIsFamily(s.portSpec.Name),
 	})
 }
 
-func (s *sv1Session) maybeAdjustVarDiff() {
-	const targetTimePerShare = 10.0 // seconds
+// VarDiff profile constants.
+const (
+	vardiffTargetSec       = 10.0
+	vardiffMinIntervalSec  = 30.0
+	vardiffDeadband        = 0.25
+	lowHashTargetSec       = 30.0
+	lowHashMinIntervalSec  = 120.0
+	lowHashDeadband        = 0.50
+	lowHashStartDiff       = 0.002
+	lowHashDiffThreshold   = 0.1
+)
+
+// lowHashProfile reports whether this session should use the gentle ESP32/NerdMiner VarDiff profile.
+func lowHashProfile(ua string, currentDiff float64) bool {
+	return IsLowHashUA(ua) || (currentDiff > 0 && currentDiff < lowHashDiffThreshold)
+}
+
+// tuneStartDiff applies smart User-Agent starting difficulty once, before the first share:
+//   - ESP32 / NerdMiner class devices start at ~0.002 on any port (unless they suggested >= 0.001).
+//   - On Family ports, Bitaxe-class devices start around 1024 and commercial ASICs around 16384.
+func (s *sv1Session) tuneStartDiff() {
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.startDiffTuned || s.accepted > 0 || s.sharesSinceVD > 0 {
+		return
+	}
+	ua := s.userAgent
+	if ua == "" {
+		return
+	}
+	s.startDiffTuned = true
+	if s.suggestedDiff > 0 {
+		return // miner told us its preferred difficulty
+	}
+	minD, maxD := s.engine.diffLimits(s.portSpec)
+	if IsLowHashUA(ua) {
+		s.currentDiff = math.Max(minD, math.Min(maxD, lowHashStartDiff))
+		return
+	}
+	if s.engine.PortIsFamily(s.portSpec.Name) {
+		if d, ok := SmartFamilyStartDiff(ua); ok {
+			s.currentDiff = math.Max(minD, math.Min(maxD, d))
+		}
+	}
+}
+
+func (s *sv1Session) maybeAdjustVarDiff() {
+	s.mu.Lock()
+	targetTimePerShare := vardiffTargetSec
+	minInterval := vardiffMinIntervalSec
+	deadband := vardiffDeadband
+	if lowHashProfile(s.userAgent, s.currentDiff) {
+		// Gentle profile: fewer shares/sec and far fewer set_difficulty + notify pushes,
+		// which otherwise stall ESP32 hashing loops.
+		targetTimePerShare = lowHashTargetSec
+		minInterval = lowHashMinIntervalSec
+		deadband = lowHashDeadband
+	}
 	elapsed := time.Since(s.lastVarDiffAt).Seconds()
-	if elapsed < 30 || s.sharesSinceVD < 4 {
+	if elapsed < minInterval || s.sharesSinceVD < 4 {
 		s.mu.Unlock()
 		return
 	}
 	avgTime := elapsed / float64(s.sharesSinceVD)
 	newDiff := s.currentDiff * (targetTimePerShare / avgTime)
-	if newDiff < s.portSpec.MinDiff {
-		newDiff = s.portSpec.MinDiff
+	minD, maxD := s.engine.diffLimits(s.portSpec)
+	if newDiff < minD {
+		newDiff = minD
 	}
-	if newDiff > s.portSpec.MaxDiff {
-		newDiff = s.portSpec.MaxDiff
+	if newDiff > maxD {
+		newDiff = maxD
 	}
-	changed := math.Abs(newDiff-s.currentDiff)/s.currentDiff > 0.25
+	changed := math.Abs(newDiff-s.currentDiff)/s.currentDiff > deadband
 	if changed {
 		if newDiff > s.currentDiff && s.currentDiff > 0 {
 			s.prevDiff = s.currentDiff

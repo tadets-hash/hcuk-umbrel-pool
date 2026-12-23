@@ -54,6 +54,9 @@ func NewServer(cfg config.Config, db *storage.DB, engine *stratum.PoolEngine, sc
 	mux.HandleFunc("/api/privacy", s.handlePrivacy)
 	mux.HandleFunc("/api/wattage", s.handleWattage)
 	mux.HandleFunc("/api/coinbase", s.handleCoinbase)
+	mux.HandleFunc("/api/coinbase/proof", s.handleCoinbaseProof)
+	mux.HandleFunc("/api/clients", s.handleClients)
+	mux.HandleFunc("/api/clients/kick", s.handleClientKick)
 	mux.HandleFunc("/api/test/simulate-block", s.handleTestSimulateBlock)
 	mux.HandleFunc("/api/test/clear-blocks", s.handleTestClearBlocks)
 	mux.HandleFunc("/api/export/best-shares.csv", s.handleExportBestSharesCSV)
@@ -133,6 +136,9 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 
 	for _, m := range miners {
 		totalHPS += m.HashrateHPS
+		if portFilter != "" && portFilter != "all" && m.PortName != portFilter {
+			continue
+		}
 		if m.BestShare > bestShare {
 			bestShare = m.BestShare
 			bestWorker = m.Worker
@@ -159,6 +165,9 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	}())
 	if len(windows) > 0 {
 		allTime := windows[len(windows)-1]
+		if portFilter != "" && portFilter != "all" && allTime.PortName != "" && allTime.PortName != portFilter {
+			allTime.BestDiff = 0
+		}
 		if allTime.BestDiff > bestShare {
 			bestShare = allTime.BestDiff
 			bestWorker = allTime.Worker
@@ -307,6 +316,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		},
 		"ports":             s.engine.PortStatus(),
 		"port_specs":        s.engine.PortSpecs(),
+		"port_roles":        s.engine.PortRoleList(),
 		"miners":            miners,
 		"connection_events": s.db.ListConnectionEvents(20),
 		"settings":          settings,

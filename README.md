@@ -1,12 +1,22 @@
-# HashChaser Umbrel Community App Store — BTC Solo Pool (`v1.0.0-beta.3`)
+# HashChaser Umbrel Community App Store — BTC Solo Pool (`v1.0.0-beta.4`)
 
-> **Beta Pre-Release (`v1.0.0-beta.3`):** This is the initial beta pre-release of **HashChaser BTC Pool** (`Sortem Venor`), verified locally against Bitcoin Core `v28.1.0 -regtest` across all four Bitcoin address formats, Stratum V1 & V2, and all Trusted Family & Friends payout modes. Ready for review and controlled hardware testing before the `v1.0.0` stable tag.
+> **Beta Pre-Release (`v1.0.0-beta.4`):** This is the initial beta pre-release of **HashChaserUK BTC Pool** (`Sortem Venor`), verified locally against Bitcoin Core `v28.1.0 -regtest` across all four Bitcoin address formats, Stratum V1 & V2, and all Trusted Family & Friends payout modes. Ready for review and controlled hardware testing before the `v1.0.0` stable tag.
 
-An official-compliant **Umbrel Community App Store** repository shipping **HashChaser BTC Pool** — a self-hosted, single-binary Go Bitcoin solo & Trusted Family & Friends mining pool with SQLite persistence and the **Cosmos** dark-theme Web UI.
+An official-compliant **Umbrel Community App Store** repository shipping **HashChaserUK BTC Pool** — a self-hosted, single-binary Go Bitcoin solo & Trusted Family & Friends mining pool with SQLite persistence and the **Cosmos** dark-theme Web UI.
 
 ---
 
-## Features (`v1.0.0-beta.3`)
+## Features (`v1.0.0-beta.4`)
+
+### What's new in `v1.0.0-beta.4`
+
+- **Coinbase tab**: live decoded coinbase payout proof for Solo and Trusted Family & Friends splits (block height, network difficulty, coinbase signature text, reward + fees in exact 8-decimal BTC, every payout output with address / worker, 8-decimal BTC and % share, and the OP_RETURN SegWit witness commitment), a Coinbase Inspector that previews any connected miner or port, and a live Stratum client list (worker/address, IP, port + Solo/Family badge, hashrate, VarDiff, last share age, accepted/rejected with reject %, last reject reason, user agent) with a **Kick** button (honours the password lock).
+- **Per-port Solo | Family**: Settings pills for :4331, :4333, :4335, :4336, :4337 (defaults: :4337 Family, others Solo), persisted and applied live. Family ports use smart User-Agent starting difficulty (ESP32 / NerdMiner ~0.002, Bitaxe-class ~1024, commercial ASICs ~16384) across the full VarDiff range.
+- **Connect**: Solo | Family & Friends toggle that updates the recommended port and connection string and explains both payout modes.
+- **Gentle ESP32 / NerdMiner VarDiff**: for NerdMiner / NMMiner / ESP32 / BitMaker user agents (or current diff < 0.1), ~30 s per share target, 120 s minimum between adjustments and a 50 % deadband, so ESP32 hashing loops are not stalled by frequent set_difficulty + notify pushes.
+- **Cosmos fixes**: no fake placeholder orbs on an empty filtered port, no share beams from hidden ports, per-port Best Share strictly from that port; Fullscreen orthographic 3D cube (face text pixel-locked), confirming banner moved higher, ports bar kept clear of the Labels button.
+- **LAN scanner**: CGMiner/BMMiner :4028 JSON and plain-text pipe-delimited pools, Goldshell /mcb/pools, Braiins OS+ / VNish / LuxOS /api/v1/pools, Antminer /cgi-bin/pools.cgi, plus AxeOS / hcukOS / ForgeOS / Lucky Miner.
+- Display name is now **HashChaserUK BTC Pool** (app id hashchaser-btc-solo-pool unchanged, so Umbrel updates in place).
 
 - **Multi-Port Stratum V1 & V2 Engine**
   - `:4330` — **Cosmos Web UI** + REST & WebSocket API
@@ -40,7 +50,7 @@ hcuk-umbrel-pool/
 ├── TESTING.md                            # Local regtest + Umbrel/Schedar walkthrough
 ├── LICENSE                               # MIT
 └── hashchaser-btc-solo-pool/
-    ├── umbrel-app.yml                    # Umbrel app manifest (v1.0.0-beta.3, depends on bitcoin)
+    ├── umbrel-app.yml                    # Umbrel app manifest (v1.0.0-beta.4, depends on bitcoin)
     ├── docker-compose.yml                # Standard Umbrel env vars & port mappings
     ├── exports.sh                        # Standard Umbrel app exports
     ├── Dockerfile                        # Multi-stage static Go build (pure-Go SQLite)
@@ -55,7 +65,7 @@ hcuk-umbrel-pool/
 
 1. Open your Umbrel dashboard → **App Store** → **Community App Stores** (`⋮` menu).
 2. Add this GitHub repository URL: `https://github.com/tadets-hash/hcuk-umbrel-pool`
-3. Install **HashChaser BTC Pool** (requires Umbrel's official **Bitcoin Node** app).
+3. Install **HashChaserUK BTC Pool** (requires Umbrel's official **Bitcoin Node** app).
 4. Open the **Cosmos Web UI** on port `:4330` and follow the **Connect** tab to point your miners at `:4331` (Spark), `:4333` (Orbit), `:4336` (SV2), or `:4337` (Trusted Family & Friends).
 5. For remote miners (e.g., off-site / solar shed), use Umbrel's **Tailscale** app rather than exposing Stratum ports directly to the internet.
 
