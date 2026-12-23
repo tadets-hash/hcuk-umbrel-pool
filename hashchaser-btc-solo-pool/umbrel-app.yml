@@ -2,7 +2,7 @@ manifestVersion: 1
 id: hashchaser-btc-solo-pool
 name: HashChaser BTC Solo Pool
 tagline: Self-hosted Bitcoin solo & Trusted Family & Friends mining pool with Cosmos UI
-icon: https://raw.githubusercontent.com/tadets-hash/hcuk-umbrel-pool/main/hashchaser-btc-solo-pool/internal/web/static/logo.png
+icon: https://raw.githubusercontent.com/tadets-hash/hcuk-umbrel-pool/main/assets/btc-pool-icon.png
 category: bitcoin
 version: "1.0.0-beta.1"
 port: 4330
