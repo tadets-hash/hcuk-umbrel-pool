@@ -1,0 +1,729 @@
+package storage
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/csv"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	_ "modernc.org/sqlite"
+
+	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/bitcoin"
+	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/config"
+)
+
+type DB struct {
+	sql       *sql.DB
+	mu        sync.Mutex
+	startedAt time.Time
+}
+
+func Open(dataDir string) (*DB, error) {
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		return nil, err
+	}
+	dbPath := filepath.Join(dataDir, "hcuk-pool.db")
+	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)", dbPath)
+	sqldb, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	sqldb.SetMaxOpenConns(1) // SQLite single-writer safety
+
+	d := &DB{sql: sqldb, startedAt: time.Now().UTC()}
+	if err := d.migrate(); err != nil {
+		sqldb.Close()
+		return nil, err
+	}
+	return d, nil
+}
+
+func (d *DB) Close() error {
+	return d.sql.Close()
+}
+
+func (d *DB) StartedAt() time.Time {
+	return d.startedAt
+}
+
+func (d *DB) migrate() error {
+	schema := `
+CREATE TABLE IF NOT EXISTS kv_meta (
+	k TEXT PRIMARY KEY,
+	v TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS shares (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	ts INTEGER NOT NULL,
+	worker TEXT NOT NULL,
+	address TEXT NOT NULL,
+	port_name TEXT NOT NULL,
+	assigned_diff REAL NOT NULL,
+	share_diff REAL NOT NULL,
+	accepted INTEGER NOT NULL,
+	stale INTEGER NOT NULL DEFAULT 0,
+	reject_reason TEXT NOT NULL DEFAULT '',
+	latency_ms REAL NOT NULL DEFAULT 0,
+	family_pool INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_shares_ts ON shares(ts);
+CREATE INDEX IF NOT EXISTS idx_shares_family ON shares(family_pool, id);
+CREATE INDEX IF NOT EXISTS idx_shares_worker ON shares(worker, ts);
+
+CREATE TABLE IF NOT EXISTS daily_best_shares (
+	day_utc TEXT NOT NULL,
+	port_name TEXT NOT NULL,
+	best_diff REAL NOT NULL,
+	worker TEXT NOT NULL,
+	address TEXT NOT NULL,
+	share_count INTEGER NOT NULL DEFAULT 1,
+	PRIMARY KEY (day_utc, port_name)
+);
+
+CREATE TABLE IF NOT EXISTS blocks_found (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	found_at INTEGER NOT NULL,
+	coin TEXT NOT NULL DEFAULT 'BTC',
+	height INTEGER NOT NULL,
+	block_hash TEXT NOT NULL,
+	coinbase_txid TEXT NOT NULL,
+	payout_wallet TEXT NOT NULL,
+	finder_worker TEXT NOT NULL,
+	port_name TEXT NOT NULL,
+	pool_mode TEXT NOT NULL DEFAULT 'solo',
+	subsidy_sats INTEGER NOT NULL,
+	fees_sats INTEGER NOT NULL,
+	btc_price_gbp REAL NOT NULL,
+	fiat_value_gbp REAL NOT NULL,
+	outputs_json TEXT NOT NULL DEFAULT '[]'
+);
+
+CREATE TABLE IF NOT EXISTS connection_events (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	ts INTEGER NOT NULL,
+	worker TEXT NOT NULL,
+	address TEXT NOT NULL,
+	port_name TEXT NOT NULL,
+	event TEXT NOT NULL,
+	user_agent TEXT NOT NULL DEFAULT '',
+	remote_ip TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_conn_ts ON connection_events(ts);
+
+CREATE TABLE IF NOT EXISTS miner_wattage (
+	worker TEXT PRIMARY KEY,
+	watts REAL NOT NULL
+);
+`
+	_, err := d.sql.Exec(schema)
+	if err != nil {
+		return err
+	}
+	// Record first_boot_ts if not already set (for 15-window "filling" state)
+	var existing string
+	err = d.sql.QueryRow("SELECT v FROM kv_meta WHERE k = 'first_boot_ts'").Scan(&existing)
+	if err == sql.ErrNoRows {
+		_, _ = d.sql.Exec("INSERT INTO kv_meta(k, v) VALUES ('first_boot_ts', ?)", fmt.Sprintf("%d", time.Now().UTC().Unix()))
+	}
+	return nil
+}
+
+func (d *DB) FirstBootTime() time.Time {
+	var raw string
+	if err := d.sql.QueryRow("SELECT v FROM kv_meta WHERE k = 'first_boot_ts'").Scan(&raw); err == nil {
+		var sec int64
+		if _, err := fmt.Sscanf(raw, "%d", &sec); err == nil && sec > 0 {
+			return time.Unix(sec, 0).UTC()
+		}
+	}
+	return d.startedAt
+}
+
+// --- Settings ---
+
+func (d *DB) LoadSettings() (config.PoolSettings, error) {
+	def := config.DefaultSettings()
+	var raw string
+	err := d.sql.QueryRow("SELECT v FROM kv_meta WHERE k = 'pool_settings'").Scan(&raw)
+	if err == sql.ErrNoRows {
+		return def, nil
+	}
+	if err != nil {
+		return def, err
+	}
+	if err := json.Unmarshal([]byte(raw), &def); err != nil {
+		return config.DefaultSettings(), err
+	}
+	// Always enforce locked tag
+	def.LockedTag = bitcoin.LockedCoinbaseTag
+	return def, nil
+}
+
+func (d *DB) SaveSettings(s config.PoolSettings) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	s.LockedTag = bitcoin.LockedCoinbaseTag
+	raw, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	_, err = d.sql.Exec(`INSERT INTO kv_meta(k, v) VALUES ('pool_settings', ?)
+		ON CONFLICT(k) DO UPDATE SET v = excluded.v`, string(raw))
+	return err
+}
+
+// --- Privacy Lock (Blocks & Earnings optional password lock) ---
+
+func (d *DB) IsPrivacyLocked() bool {
+	var v string
+	err := d.sql.QueryRow("SELECT v FROM kv_meta WHERE k = 'privacy_lock_hash'").Scan(&v)
+	return err == nil && v != ""
+}
+
+func (d *DB) SetPrivacyPassword(password string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if password == "" {
+		_, err := d.sql.Exec("DELETE FROM kv_meta WHERE k = 'privacy_lock_hash'")
+		return err
+	}
+	salt := make([]byte, 16)
+	_, _ = rand.Read(salt)
+	h := sha256.Sum256(append(salt, []byte(password)...))
+	val := hex.EncodeToString(salt) + ":" + hex.EncodeToString(h[:])
+	_, err := d.sql.Exec(`INSERT INTO kv_meta(k, v) VALUES ('privacy_lock_hash', ?)
+		ON CONFLICT(k) DO UPDATE SET v = excluded.v`, val)
+	return err
+}
+
+func (d *DB) VerifyPrivacyPassword(password string) bool {
+	var val string
+	if err := d.sql.QueryRow("SELECT v FROM kv_meta WHERE k = 'privacy_lock_hash'").Scan(&val); err != nil {
+		return true // unlocked
+	}
+	parts := strings.SplitN(val, ":", 2)
+	if len(parts) != 2 {
+		return false
+	}
+	salt, err := hex.DecodeString(parts[0])
+	if err != nil {
+		return false
+	}
+	h := sha256.Sum256(append(salt, []byte(password)...))
+	return hex.EncodeToString(h[:]) == parts[1]
+}
+
+// --- Shares ---
+
+type ShareInput struct {
+	Time         time.Time
+	Worker       string
+	Address      string
+	PortName     string
+	AssignedDiff float64
+	ShareDiff    float64
+	Accepted     bool
+	Stale        bool
+	RejectReason string
+	LatencyMs    float64
+	FamilyPool   bool
+}
+
+func (d *DB) RecordShare(in ShareInput) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	ts := in.Time
+	if ts.IsZero() {
+		ts = time.Now().UTC()
+	}
+	accInt := 0
+	if in.Accepted {
+		accInt = 1
+	}
+	staleInt := 0
+	if in.Stale {
+		staleInt = 1
+	}
+	famInt := 0
+	if in.FamilyPool {
+		famInt = 1
+	}
+	_, err := d.sql.Exec(`
+		INSERT INTO shares(ts, worker, address, port_name, assigned_diff, share_diff, accepted, stale, reject_reason, latency_ms, family_pool)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		ts.Unix(), in.Worker, in.Address, in.PortName, in.AssignedDiff, in.ShareDiff, accInt, staleInt, in.RejectReason, in.LatencyMs, famInt,
+	)
+	if err != nil {
+		return err
+	}
+	if in.Accepted {
+		day := ts.UTC().Format("2006-01-02")
+		_, _ = d.sql.Exec(`
+			INSERT INTO daily_best_shares(day_utc, port_name, best_diff, worker, address, share_count)
+			VALUES (?, ?, ?, ?, ?, 1)
+			ON CONFLICT(day_utc, port_name) DO UPDATE SET
+				share_count = daily_best_shares.share_count + 1,
+				worker = CASE WHEN excluded.best_diff > daily_best_shares.best_diff THEN excluded.worker ELSE daily_best_shares.worker END,
+				address = CASE WHEN excluded.best_diff > daily_best_shares.best_diff THEN excluded.address ELSE daily_best_shares.address END,
+				best_diff = CASE WHEN excluded.best_diff > daily_best_shares.best_diff THEN excluded.best_diff ELSE daily_best_shares.best_diff END`,
+			day, in.PortName, in.ShareDiff, in.Worker, in.Address,
+		)
+	}
+	return nil
+}
+
+// GetFamilySharesPROP returns accepted shares on the Trusted Family & Friends pool since the last block found on it.
+func (d *DB) GetFamilySharesPROP() ([]bitcoin.MinerShareRecord, error) {
+	var lastBlockTS int64
+	_ = d.sql.QueryRow("SELECT COALESCE(MAX(found_at), 0) FROM blocks_found WHERE port_name = 'Family'").Scan(&lastBlockTS)
+	rows, err := d.sql.Query(`
+		SELECT address, worker, SUM(assigned_diff), MAX(ts)
+		FROM shares
+		WHERE family_pool = 1 AND accepted = 1 AND ts > ?
+		GROUP BY address, worker`, lastBlockTS)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []bitcoin.MinerShareRecord
+	for rows.Next() {
+		var r bitcoin.MinerShareRecord
+		var maxTS int64
+		if err := rows.Scan(&r.Address, &r.Worker, &r.Shares, &maxTS); err == nil {
+			r.LastShare = time.Unix(maxTS, 0).UTC()
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+// GetFamilySharesPPLNS returns accepted shares from the most recent N shares on the Trusted Family & Friends pool.
+func (d *DB) GetFamilySharesPPLNS(windowN int) ([]bitcoin.MinerShareRecord, error) {
+	if windowN <= 0 {
+		windowN = 1000
+	}
+	rows, err := d.sql.Query(`
+		SELECT address, worker, SUM(assigned_diff), MAX(ts)
+		FROM (
+			SELECT address, worker, assigned_diff, ts
+			FROM shares
+			WHERE family_pool = 1 AND accepted = 1
+			ORDER BY id DESC
+			LIMIT ?
+		)
+		GROUP BY address, worker`, windowN)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []bitcoin.MinerShareRecord
+	for rows.Next() {
+		var r bitcoin.MinerShareRecord
+		var maxTS int64
+		if err := rows.Scan(&r.Address, &r.Worker, &r.Shares, &maxTS); err == nil {
+			r.LastShare = time.Unix(maxTS, 0).UTC()
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+// --- Share Health & Stats ---
+
+type ShareHealth struct {
+	Accepted       int64   `json:"accepted"`
+	Rejected       int64   `json:"rejected"`
+	Stale          int64   `json:"stale"`
+	AcceptedPct    float64 `json:"accepted_pct"`
+	StalePct       float64 `json:"stale_pct"`
+	AvgLatencyMs   float64 `json:"avg_latency_ms"`
+	SharesPerMin   float64 `json:"shares_per_min"`
+}
+
+func (d *DB) GetShareHealth(portFilter string) ShareHealth {
+	var h ShareHealth
+	where := "1=1"
+	args := []any{}
+	if portFilter != "" && portFilter != "all" {
+		where = "port_name = ?"
+		args = append(args, portFilter)
+	}
+	_ = d.sql.QueryRow(`
+		SELECT
+			COALESCE(SUM(CASE WHEN accepted = 1 THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN accepted = 0 AND stale = 0 THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN stale = 1 THEN 1 ELSE 0 END), 0),
+			COALESCE(AVG(latency_ms), 0)
+		FROM shares WHERE `+where, args...).Scan(&h.Accepted, &h.Rejected, &h.Stale, &h.AvgLatencyMs)
+	total := h.Accepted + h.Rejected + h.Stale
+	if total > 0 {
+		h.AcceptedPct = float64(h.Accepted) / float64(total) * 100.0
+		h.StalePct = float64(h.Stale) / float64(total) * 100.0
+	} else {
+		h.AcceptedPct = 100.0
+	}
+	since10m := time.Now().UTC().Add(-10 * time.Minute).Unix()
+	var recent int64
+	args10 := append([]any{since10m}, args...)
+	_ = d.sql.QueryRow("SELECT COUNT(*) FROM shares WHERE ts >= ? AND "+where, args10...).Scan(&recent)
+	h.SharesPerMin = float64(recent) / 10.0
+	return h
+}
+
+// --- 15 hcukOS-Style Best Shares Milestone Windows ---
+
+type MilestoneWindow struct {
+	Label      string  `json:"label"`
+	Days       int     `json:"days"` // 0 = All-Time
+	BestDiff   float64 `json:"best_diff"`
+	Worker     string  `json:"worker"`
+	PortName   string  `json:"port_name"`
+	Timestamp  int64   `json:"timestamp"`
+	Filling    bool    `json:"filling"`
+	PctOfDiff  float64 `json:"pct_of_diff"`
+}
+
+var MilestoneSpec = []struct {
+	Label string
+	Days  int
+}{
+	{"24H BEST", 1},
+	{"7D BEST", 7},
+	{"30D BEST", 30},
+	{"60D BEST", 60},
+	{"90D BEST", 90},
+	{"120D BEST", 120},
+	{"150D BEST", 150},
+	{"180D BEST", 180},
+	{"210D BEST", 210},
+	{"240D BEST", 240},
+	{"270D BEST", 270},
+	{"300D BEST", 300},
+	{"330D BEST", 330},
+	{"365D BEST", 365},
+	{"ALL-TIME BEST", 0},
+}
+
+func (d *DB) GetBestShareWindows(portFilter string, netDiff float64) []MilestoneWindow {
+	now := time.Now().UTC()
+	poolAgeDays := now.Sub(d.FirstBootTime()).Hours() / 24.0
+	out := make([]MilestoneWindow, 0, len(MilestoneSpec))
+	for _, spec := range MilestoneSpec {
+		w := MilestoneWindow{
+			Label: spec.Label,
+			Days:  spec.Days,
+		}
+		if spec.Days > 0 && poolAgeDays < float64(spec.Days) {
+			w.Filling = true
+		}
+		query := "SELECT share_diff, worker, port_name, ts FROM shares WHERE accepted = 1"
+		var args []any
+		if spec.Days > 0 {
+			cutoff := now.Add(-time.Duration(spec.Days) * 24 * time.Hour).Unix()
+			query += " AND ts >= ?"
+			args = append(args, cutoff)
+		}
+		if portFilter != "" && portFilter != "all" {
+			query += " AND port_name = ?"
+			args = append(args, portFilter)
+		}
+		query += " ORDER BY share_diff DESC LIMIT 1"
+		_ = d.sql.QueryRow(query, args...).Scan(&w.BestDiff, &w.Worker, &w.PortName, &w.Timestamp)
+		if netDiff > 0 && w.BestDiff > 0 {
+			w.PctOfDiff = (w.BestDiff / netDiff) * 100.0
+		}
+		out = append(out, w)
+	}
+	return out
+}
+
+type LeaderboardEntry struct {
+	Worker    string  `json:"worker"`
+	Address   string  `json:"address"`
+	PortName  string  `json:"port_name"`
+	BestDiff  float64 `json:"best_diff"`
+	PctOfDiff float64 `json:"pct_of_diff"`
+	Timestamp int64   `json:"timestamp"`
+}
+
+func (d *DB) GetBestSharesLeaderboard(portFilter string, netDiff float64, limit int) []LeaderboardEntry {
+	if limit <= 0 {
+		limit = 20
+	}
+	q := `
+		SELECT worker, address, port_name, MAX(share_diff) as bd, MAX(ts)
+		FROM shares WHERE accepted = 1`
+	var args []any
+	if portFilter != "" && portFilter != "all" {
+		q += " AND port_name = ?"
+		args = append(args, portFilter)
+	}
+	q += " GROUP BY worker, port_name ORDER BY bd DESC LIMIT ?"
+	args = append(args, limit)
+	rows, err := d.sql.Query(q, args...)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []LeaderboardEntry
+	for rows.Next() {
+		var e LeaderboardEntry
+		if err := rows.Scan(&e.Worker, &e.Address, &e.PortName, &e.BestDiff, &e.Timestamp); err == nil {
+			if netDiff > 0 {
+				e.PctOfDiff = (e.BestDiff / netDiff) * 100.0
+			}
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+type DailyBestPoint struct {
+	DayUTC     string  `json:"day_utc"`
+	BestDiff   float64 `json:"best_diff"`
+	Worker     string  `json:"worker"`
+	ShareCount int64   `json:"share_count"`
+}
+
+func (d *DB) GetDailyBestShares(portFilter string, startDay, endDay string) []DailyBestPoint {
+	q := `
+		SELECT day_utc, MAX(best_diff), worker, SUM(share_count)
+		FROM daily_best_shares
+		WHERE day_utc >= ? AND day_utc <= ?`
+	args := []any{startDay, endDay}
+	if portFilter != "" && portFilter != "all" {
+		q += " AND port_name = ?"
+		args = append(args, portFilter)
+	}
+	q += " GROUP BY day_utc ORDER BY day_utc ASC"
+	rows, err := d.sql.Query(q, args...)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []DailyBestPoint
+	for rows.Next() {
+		var p DailyBestPoint
+		if err := rows.Scan(&p.DayUTC, &p.BestDiff, &p.Worker, &p.ShareCount); err == nil {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+type MonthlyArchive struct {
+	Month      string  `json:"month"` // YYYY-MM
+	ShareCount int64   `json:"share_count"`
+	BestDiff   float64 `json:"best_diff"`
+}
+
+func (d *DB) GetRolling13MonthArchive() []MonthlyArchive {
+	cutoff := time.Now().UTC().AddDate(0, -13, 0).Format("2006-01-02")
+	rows, err := d.sql.Query(`
+		SELECT substr(day_utc, 1, 7) as ym, SUM(share_count), MAX(best_diff)
+		FROM daily_best_shares
+		WHERE day_utc >= ?
+		GROUP BY ym
+		ORDER BY ym DESC
+		LIMIT 13`, cutoff)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []MonthlyArchive
+	for rows.Next() {
+		var m MonthlyArchive
+		if err := rows.Scan(&m.Month, &m.ShareCount, &m.BestDiff); err == nil {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// --- Blocks Found & Earnings ---
+
+type BlockRecord struct {
+	ID           int64              `json:"id"`
+	FoundAt      int64              `json:"found_at"`
+	Coin         string             `json:"coin"`
+	Height       int64              `json:"height"`
+	BlockHash    string             `json:"block_hash"`
+	CoinbaseTxID string             `json:"coinbase_txid"`
+	PayoutWallet string             `json:"payout_wallet"`
+	FinderWorker string             `json:"finder_worker"`
+	PortName     string             `json:"port_name"`
+	PoolMode     string             `json:"pool_mode"`
+	SubsidySats  int64              `json:"subsidy_sats"`
+	FeesSats     int64              `json:"fees_sats"`
+	BTCPriceGBP  float64            `json:"btc_price_gbp"`
+	FiatValueGBP float64            `json:"fiat_value_gbp"`
+	OutputsJSON  string             `json:"outputs_json"`
+}
+
+func (d *DB) RecordBlock(b BlockRecord) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if b.FoundAt == 0 {
+		b.FoundAt = time.Now().UTC().Unix()
+	}
+	if b.Coin == "" {
+		b.Coin = "BTC"
+	}
+	if b.OutputsJSON == "" {
+		b.OutputsJSON = "[]"
+	}
+	_, err := d.sql.Exec(`
+		INSERT INTO blocks_found(found_at, coin, height, block_hash, coinbase_txid, payout_wallet, finder_worker, port_name, pool_mode, subsidy_sats, fees_sats, btc_price_gbp, fiat_value_gbp, outputs_json)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		b.FoundAt, b.Coin, b.Height, b.BlockHash, b.CoinbaseTxID, b.PayoutWallet, b.FinderWorker, b.PortName, b.PoolMode, b.SubsidySats, b.FeesSats, b.BTCPriceGBP, b.FiatValueGBP, b.OutputsJSON,
+	)
+	return err
+}
+
+func (d *DB) ListBlocks(startTS, endTS int64) []BlockRecord {
+	q := "SELECT id, found_at, coin, height, block_hash, coinbase_txid, payout_wallet, finder_worker, port_name, pool_mode, subsidy_sats, fees_sats, btc_price_gbp, fiat_value_gbp, outputs_json FROM blocks_found WHERE 1=1"
+	var args []any
+	if startTS > 0 {
+		q += " AND found_at >= ?"
+		args = append(args, startTS)
+	}
+	if endTS > 0 {
+		q += " AND found_at <= ?"
+		args = append(args, endTS)
+	}
+	q += " ORDER BY found_at DESC"
+	rows, err := d.sql.Query(q, args...)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []BlockRecord
+	for rows.Next() {
+		var b BlockRecord
+		if err := rows.Scan(&b.ID, &b.FoundAt, &b.Coin, &b.Height, &b.BlockHash, &b.CoinbaseTxID, &b.PayoutWallet, &b.FinderWorker, &b.PortName, &b.PoolMode, &b.SubsidySats, &b.FeesSats, &b.BTCPriceGBP, &b.FiatValueGBP, &b.OutputsJSON); err == nil {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+// --- Connection Events ---
+
+type ConnectionEvent struct {
+	ID        int64  `json:"id"`
+	Timestamp int64  `json:"timestamp"`
+	Worker    string `json:"worker"`
+	Address   string `json:"address"`
+	PortName  string `json:"port_name"`
+	Event     string `json:"event"`
+	UserAgent string `json:"user_agent"`
+	RemoteIP  string `json:"remote_ip"`
+}
+
+func (d *DB) RecordConnectionEvent(ev ConnectionEvent) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if ev.Timestamp == 0 {
+		ev.Timestamp = time.Now().UTC().Unix()
+	}
+	_, _ = d.sql.Exec(`
+		INSERT INTO connection_events(ts, worker, address, port_name, event, user_agent, remote_ip)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		ev.Timestamp, ev.Worker, ev.Address, ev.PortName, ev.Event, ev.UserAgent, ev.RemoteIP,
+	)
+}
+
+func (d *DB) ListConnectionEvents(limit int) []ConnectionEvent {
+	if limit <= 0 {
+		limit = 30
+	}
+	rows, err := d.sql.Query("SELECT id, ts, worker, address, port_name, event, user_agent, remote_ip FROM connection_events ORDER BY ts DESC LIMIT ?", limit)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []ConnectionEvent
+	for rows.Next() {
+		var e ConnectionEvent
+		if err := rows.Scan(&e.ID, &e.Timestamp, &e.Worker, &e.Address, &e.PortName, &e.Event, &e.UserAgent, &e.RemoteIP); err == nil {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// --- Miner Wattage ---
+
+func (d *DB) SetMinerWattage(worker string, watts float64) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, err := d.sql.Exec(`INSERT INTO miner_wattage(worker, watts) VALUES (?, ?)
+		ON CONFLICT(worker) DO UPDATE SET watts = excluded.watts`, worker, watts)
+	return err
+}
+
+func (d *DB) GetAllMinerWattages() map[string]float64 {
+	out := make(map[string]float64)
+	rows, err := d.sql.Query("SELECT worker, watts FROM miner_wattage")
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var w string
+		var watts float64
+		if err := rows.Scan(&w, &watts); err == nil {
+			out[w] = watts
+		}
+	}
+	return out
+}
+
+// --- CSV Exports (Per Month / Per Quarter Q1-Q4 / Full Calendar Year 01/01-31/12) ---
+
+func (d *DB) ExportBestSharesCSV(startDay, endDay string) (string, error) {
+	pts := d.GetDailyBestShares("all", startDay, endDay)
+	var sb strings.Builder
+	w := csv.NewWriter(&sb)
+	_ = w.Write([]string{"Date (UTC)", "Best Share Difficulty", "Worker", "Accepted Shares"})
+	for _, p := range pts {
+		_ = w.Write([]string{p.DayUTC, fmt.Sprintf("%.4f", p.BestDiff), p.Worker, fmt.Sprintf("%d", p.ShareCount)})
+	}
+	w.Flush()
+	return sb.String(), w.Error()
+}
+
+func (d *DB) ExportBlocksCSV(startTS, endTS int64) (string, error) {
+	blocks := d.ListBlocks(startTS, endTS)
+	var sb strings.Builder
+	w := csv.NewWriter(&sb)
+	_ = w.Write([]string{"Coin", "Date & Time (GMT)", "Payout Wallet", "Port", "Mode", "Block Height", "Subsidy (BTC)", "Fees (BTC)", "GBP at Find Time (Frozen)", "Finder Worker", "Block Hash", "Coinbase TxID"})
+	for _, b := range blocks {
+		tStr := time.Unix(b.FoundAt, 0).UTC().Format("2006-01-02 15:04:05 GMT")
+		_ = w.Write([]string{
+			b.Coin,
+			tStr,
+			b.PayoutWallet,
+			b.PortName,
+			b.PoolMode,
+			fmt.Sprintf("%d", b.Height),
+			fmt.Sprintf("%.8f", float64(b.SubsidySats)/1e8),
+			fmt.Sprintf("%.8f", float64(b.FeesSats)/1e8),
+			fmt.Sprintf("%.2f", b.FiatValueGBP),
+			b.FinderWorker,
+			b.BlockHash,
+			b.CoinbaseTxID,
+		})
+	}
+	w.Flush()
+	return sb.String(), w.Error()
+}

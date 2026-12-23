@@ -1,0 +1,37 @@
+manifestVersion: 1
+id: hashchaser-btc-solo-pool
+name: HashChaser BTC Solo Pool
+tagline: Self-hosted Bitcoin solo & Trusted Family & Friends mining pool with Cosmos UI
+icon: https://raw.githubusercontent.com/tadets-hash/hcuk-umbrel-pool/main/hashchaser-btc-solo-pool/internal/web/static/logo.png
+category: bitcoin
+version: "1.0.0-beta.1"
+port: 4330
+description: >-
+  HashChaser BTC Solo Pool ("Sortem Venor") is a self-hosted Bitcoin solo and
+  Trusted Family & Friends mining pool built for your Umbrel Bitcoin Node.
+
+  Features:
+  - Multi-port Stratum V1 (Spark :4331, Orbit :4333, Supernova :4335) + Stratum V2 (:4336) with auto-VarDiff and Overt AsicBoost
+  - Dedicated Trusted Family & Friends port (:4337) supporting Solo, PROP, PPLNS, and Bonus modes with coinbase-native multi-output payouts, anti-rented-hash 12h-idle/48h-decay protection, and LAN-only gating
+  - Multi-wallet support across all 4 Bitcoin address formats (Legacy 1..., Nested SegWit 3..., Native SegWit bc1q..., Taproot bc1p...)
+  - DATUM-style dual coinbase tag ("Sortem Venor" + your custom tag) with strict 100-byte scriptSig enforcement
+  - Cosmos Orbit live dashboard, 15 hcukOS-style Best Shares milestone windows, calendar-month selector, year heatmap, tax-ready Blocks & Earnings log with optional privacy lock, and CSV exports
+
+  Designed, directed, and hardware-tested by @HashChaserUK · Built with Grok Bot.
+developer: HashChaserUK
+website: https://github.com/tadets-hash/hcuk-umbrel-pool
+submitter: HashChaserUK
+submission: https://github.com/tadets-hash/hcuk-umbrel-pool
+repo: https://github.com/tadets-hash/hcuk-umbrel-pool
+support: https://github.com/tadets-hash/hcuk-umbrel-pool/issues
+gallery: []
+releaseNotes: >-
+  Initial v1.0.0-beta.1 pre-release: multi-port Stratum V1/V2 engine, multi-wallet coinbase
+  builder for all 4 BTC address formats, Trusted Family & Friends pool modes
+  (Solo/PROP/PPLNS/Bonus) with anti-rented-hash decay, SQLite persistence, and
+  the Cosmos dark-theme Web UI.
+dependencies:
+  - bitcoin
+path: ""
+defaultUsername: ""
+defaultPassword: ""

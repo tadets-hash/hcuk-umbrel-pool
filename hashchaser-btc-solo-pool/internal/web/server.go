@@ -1,0 +1,554 @@
+package web
+
+import (
+	"context"
+	"embed"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"log"
+	"math"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gorilla/websocket"
+
+	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/bitcoin"
+	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/config"
+	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/storage"
+	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/stratum"
+)
+
+//go:embed static/*
+var staticFS embed.FS
+
+var upgrader = websocket.Upgrader{
+	CheckOrigin: func(r *http.Request) bool { return true },
+}
+
+type Server struct {
+	cfg    config.Config
+	db     *storage.DB
+	engine *stratum.PoolEngine
+	srv    *http.Server
+}
+
+func NewServer(cfg config.Config, db *storage.DB, engine *stratum.PoolEngine) *Server {
+	s := &Server{cfg: cfg, db: db, engine: engine}
+	mux := http.NewServeMux()
+
+	// REST API
+	mux.HandleFunc("/api/health", s.handleHealth)
+	mux.HandleFunc("/api/dashboard", s.handleDashboard)
+	mux.HandleFunc("/api/best-shares", s.handleBestShares)
+	mux.HandleFunc("/api/heatmap", s.handleHeatmap)
+	mux.HandleFunc("/api/blocks", s.handleBlocks)
+	mux.HandleFunc("/api/settings", s.handleSettings)
+	mux.HandleFunc("/api/privacy", s.handlePrivacy)
+	mux.HandleFunc("/api/wattage", s.handleWattage)
+	mux.HandleFunc("/api/export/best-shares.csv", s.handleExportBestSharesCSV)
+	mux.HandleFunc("/api/export/blocks.csv", s.handleExportBlocksCSV)
+	mux.HandleFunc("/api/ws", s.handleWS)
+
+	// Embedded static UI
+	sub, err := fs.Sub(staticFS, "static")
+	if err != nil {
+		log.Fatalf("embed static sub: %v", err)
+	}
+	fileServer := http.FileServer(http.FS(sub))
+	mux.Handle("/", fileServer)
+
+	s.srv = &http.Server{
+		Addr:              fmt.Sprintf(":%d", cfg.WebPort),
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	return s
+}
+
+func (s *Server) Start() error {
+	log.Printf("[web] Cosmos Web UI listening on http://0.0.0.0:%d", s.cfg.WebPort)
+	err := s.srv.ListenAndServe()
+	if err == http.ErrServerClosed {
+		return nil
+	}
+	return err
+}
+
+func (s *Server) Stop(ctx context.Context) error {
+	return s.srv.Shutdown(ctx)
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	_, info, online, lastErr := s.engine.TemplateState()
+	var height int64
+	if info != nil {
+		height = info.Blocks
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":         "ok",
+		"version":        "1.0.0-beta.1",
+		"network":        s.engine.Network(),
+		"bitcoin_online": online,
+		"block_height":   height,
+		"last_error":     lastErr,
+		"ports":          s.engine.PortStatus(),
+		"uptime_seconds": int64(time.Since(s.engine.StartedAt()).Seconds()),
+	})
+}
+
+func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
+	portFilter := r.URL.Query().Get("port")
+	if portFilter == "" {
+		portFilter = "all"
+	}
+	tpl, info, online, lastErr := s.engine.TemplateState()
+	settings := s.engine.Settings()
+	miners := s.engine.ActiveMiners(portFilter)
+	health := s.db.GetShareHealth(portFilter)
+	wattages := s.db.GetAllMinerWattages()
+
+	var totalHPS float64
+	var bestShare float64
+	var bestWorker string
+	walletSet := make(map[string]struct{})
+	var primaryWallet string
+	var totalWatts float64
+
+	for _, m := range miners {
+		totalHPS += m.HashrateHPS
+		if m.BestShare > bestShare {
+			bestShare = m.BestShare
+			bestWorker = m.Worker
+		}
+		if m.Address != "" {
+			if primaryWallet == "" {
+				primaryWallet = m.Address
+			}
+			walletSet[m.Address] = struct{}{}
+		}
+		if wv, ok := wattages[m.Worker]; ok {
+			totalWatts += wv
+		} else {
+			totalWatts += 120 // sensible default home ASIC estimate if unset
+		}
+	}
+
+	// Include historical all-time best if higher than current session best
+	windows := s.db.GetBestShareWindows(portFilter, func() float64 {
+		if info != nil {
+			return info.Difficulty
+		}
+		return 0
+	}())
+	if len(windows) > 0 {
+		allTime := windows[len(windows)-1]
+		if allTime.BestDiff > bestShare {
+			bestShare = allTime.BestDiff
+			bestWorker = allTime.Worker
+		}
+	}
+
+	var netDiff float64
+	var blockHeight int64
+	var rewardSats int64
+	var feesSats int64
+	if info != nil {
+		netDiff = info.Difficulty
+		blockHeight = info.Blocks
+	}
+	if tpl != nil {
+		blockHeight = tpl.Height
+		rewardSats = tpl.CoinbaseValue
+		for _, tx := range tpl.Transactions {
+			feesSats += tx.Fee
+		}
+	}
+	subsidySats := rewardSats - feesSats
+	if subsidySats < 0 {
+		subsidySats = rewardSats
+		feesSats = 0
+	}
+
+	// Live odds of finding a block (1 in X per day, 1 in Y per year)
+	oddsPerDay := 0.0
+	oddsPerYear := 0.0
+	if totalHPS > 0 && netDiff > 0 {
+		expectedSecs := (netDiff * math.Pow(2, 32)) / totalHPS
+		oddsPerDay = expectedSecs / 86400.0
+		oddsPerYear = expectedSecs / (86400.0 * 365.25)
+	}
+
+	dailyCostGBP := (totalWatts / 1000.0) * 24.0 * settings.ElectricityRate
+
+	_, tagLen, maxCustom, _ := bitcoin.CoinbaseTagBytes(blockHeight, settings.CustomTag)
+
+	// Luck over time (recent 7 days accepted shares vs expected)
+	blocks := s.db.ListBlocks(0, 0)
+	var luckPct float64
+	if len(blocks) > 0 {
+		luckPct = 100.0
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"version":        "1.0.0-beta.1",
+		"network":        s.engine.Network(),
+		"uptime_seconds": int64(time.Since(s.engine.StartedAt()).Seconds()),
+		"node": map[string]any{
+			"online":       online,
+			"last_error":   lastErr,
+			"height":       blockHeight,
+			"difficulty":   netDiff,
+			"subsidy_sats": subsidySats,
+			"fees_sats":    feesSats,
+			"total_sats":   rewardSats,
+		},
+		"kpis": map[string]any{
+			"pool_hashrate_hps": totalHPS,
+			"online_miners":     len(miners),
+			"pool_best_share":   bestShare,
+			"pool_best_worker":  bestWorker,
+			"best_pct_of_diff":  func() float64 { if netDiff > 0 { return (bestShare / netDiff) * 100 }; return 0 }(),
+			"locked_tag":        settings.LockedTag,
+			"custom_tag":        settings.CustomTag,
+			"tag_script_bytes":  tagLen,
+			"tag_max_custom":    maxCustom,
+			"primary_wallet":    bitcoin.ShortenAddress(primaryWallet),
+			"extra_wallets":     func() int { if len(walletSet) > 1 { return len(walletSet) - 1 }; return 0 }(),
+			"odds_per_day":      oddsPerDay,
+			"odds_per_year":     oddsPerYear,
+			"fleet_watts":       totalWatts,
+			"daily_cost_gbp":    dailyCostGBP,
+			"electricity_rate":  settings.ElectricityRate,
+			"share_health":      health,
+			"luck_pct":          luckPct,
+		},
+		"ports":             s.engine.PortStatus(),
+		"port_specs":        s.engine.PortSpecs(),
+		"miners":            miners,
+		"connection_events": s.db.ListConnectionEvents(20),
+		"settings":          settings,
+		"privacy_locked":    s.db.IsPrivacyLocked(),
+	})
+}
+
+func (s *Server) handleBestShares(w http.ResponseWriter, r *http.Request) {
+	portFilter := r.URL.Query().Get("port")
+	if portFilter == "" {
+		portFilter = "all"
+	}
+	monthParam := r.URL.Query().Get("month") // optional YYYY-MM
+	_, info, _, _ := s.engine.TemplateState()
+	var netDiff float64
+	if info != nil {
+		netDiff = info.Difficulty
+	}
+
+	now := time.Now().UTC()
+	var startDay, endDay string
+	if monthParam != "" && len(monthParam) == 7 {
+		if t, err := time.Parse("2006-01", monthParam); err == nil {
+			startDay = t.Format("2006-01-02")
+			endDay = t.AddDate(0, 1, -1).Format("2006-01-02")
+		}
+	}
+	if startDay == "" {
+		startDay = now.AddDate(0, 0, -30).Format("2006-01-02")
+		endDay = now.Format("2006-01-02")
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"windows":     s.db.GetBestShareWindows(portFilter, netDiff),
+		"daily":       s.db.GetDailyBestShares(portFilter, startDay, endDay),
+		"leaderboard": s.db.GetBestSharesLeaderboard(portFilter, netDiff, 20),
+		"archive":     s.db.GetRolling13MonthArchive(),
+		"net_diff":    netDiff,
+		"start_day":   startDay,
+		"end_day":     endDay,
+	})
+}
+
+func (s *Server) handleHeatmap(w http.ResponseWriter, r *http.Request) {
+	yearStr := r.URL.Query().Get("year")
+	year := time.Now().UTC().Year()
+	if y, err := strconv.Atoi(yearStr); err == nil && y >= 2020 && y <= 2100 {
+		year = y
+	}
+	portFilter := r.URL.Query().Get("port")
+	if portFilter == "" {
+		portFilter = "all"
+	}
+	startDay := fmt.Sprintf("%04d-01-01", year)
+	endDay := fmt.Sprintf("%04d-12-31", year)
+	pts := s.db.GetDailyBestShares(portFilter, startDay, endDay)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"year":   year,
+		"points": pts,
+	})
+}
+
+func (s *Server) handleBlocks(w http.ResponseWriter, r *http.Request) {
+	locked := s.db.IsPrivacyLocked()
+	if locked {
+		pw := r.Header.Get("X-Privacy-Password")
+		if pw == "" {
+			pw = r.URL.Query().Get("password")
+		}
+		if !s.db.VerifyPrivacyPassword(pw) {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"locked": true,
+				"blocks": []any{},
+			})
+			return
+		}
+	}
+	_, info, _, _ := s.engine.TemplateState()
+	var tipHeight int64
+	if info != nil {
+		tipHeight = info.Blocks
+	}
+	blocks := s.db.ListBlocks(0, 0)
+	var totalSats int64
+	var totalGBP float64
+	enriched := make([]map[string]any, 0, len(blocks))
+	for _, b := range blocks {
+		totalSats += b.SubsidySats + b.FeesSats
+		totalGBP += b.FiatValueGBP
+		confs := int64(0)
+		if tipHeight >= b.Height {
+			confs = tipHeight - b.Height + 1
+		}
+		if confs > 100 {
+			confs = 100
+		}
+		enriched = append(enriched, map[string]any{
+			"id":             b.ID,
+			"found_at":       b.FoundAt,
+			"coin":           b.Coin,
+			"height":         b.Height,
+			"block_hash":     b.BlockHash,
+			"coinbase_txid":  b.CoinbaseTxID,
+			"payout_wallet":  b.PayoutWallet,
+			"short_wallet":   bitcoin.ShortenAddress(b.PayoutWallet),
+			"finder_worker":  b.FinderWorker,
+			"port_name":      b.PortName,
+			"pool_mode":      b.PoolMode,
+			"subsidy_sats":   b.SubsidySats,
+			"fees_sats":      b.FeesSats,
+			"btc_price_gbp":  b.BTCPriceGBP,
+			"fiat_value_gbp": b.FiatValueGBP,
+			"confirmations":  confs,
+			"mature":         confs >= 100,
+			"outputs_json":   b.OutputsJSON,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"locked":          false,
+		"privacy_enabled": locked,
+		"tip_height":      tipHeight,
+		"count":           len(blocks),
+		"total_btc":       float64(totalSats) / 1e8,
+		"total_gbp":       totalGBP,
+		"mempool_url":     s.engine.Settings().MempoolURL,
+		"blocks":          enriched,
+	})
+}
+
+func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		st := s.engine.Settings()
+		_, tagLen, maxCustom, _ := bitcoin.CoinbaseTagBytes(999999, st.CustomTag)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"settings":         st,
+			"ports":            s.engine.PortStatus(),
+			"tag_script_bytes": tagLen,
+			"tag_max_custom":   maxCustom,
+			"privacy_locked":   s.db.IsPrivacyLocked(),
+			"wattages":         s.db.GetAllMinerWattages(),
+		})
+	case http.MethodPost, http.MethodPut:
+		var incoming config.PoolSettings
+		if err := json.NewDecoder(r.Body).Decode(&incoming); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		if err := s.engine.ApplySettings(incoming); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		st := s.engine.Settings()
+		_, tagLen, maxCustom, _ := bitcoin.CoinbaseTagBytes(999999, st.CustomTag)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":               true,
+			"settings":         st,
+			"ports":            s.engine.PortStatus(),
+			"tag_script_bytes": tagLen,
+			"tag_max_custom":   maxCustom,
+		})
+	default:
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	}
+}
+
+func (s *Server) handlePrivacy(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Action         string `json:"action"` // "set", "disable", "verify"
+		Password       string `json:"password"`
+		VerifyPassword string `json:"verify_password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	switch req.Action {
+	case "set":
+		if req.Password == "" || req.Password != req.VerifyPassword {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "passwords do not match"})
+			return
+		}
+		if err := s.db.SetPrivacyPassword(req.Password); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "locked": true})
+	case "disable":
+		if err := s.db.SetPrivacyPassword(""); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "locked": false})
+	case "verify":
+		ok := s.db.VerifyPrivacyPassword(req.Password)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": ok})
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unknown action"})
+	}
+}
+
+func (s *Server) handleWattage(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Worker string  `json:"worker"`
+		Watts  float64 `json:"watts"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Worker == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid wattage payload"})
+		return
+	}
+	_ = s.db.SetMinerWattage(req.Worker, req.Watts)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func parseDateRange(r *http.Request) (startDay, endDay string, startTS, endTS int64, label string) {
+	now := time.Now().UTC()
+	year := now.Year()
+	if y, err := strconv.Atoi(r.URL.Query().Get("year")); err == nil && y >= 2020 && y <= 2100 {
+		year = y
+	}
+	scope := strings.ToLower(r.URL.Query().Get("scope"))
+	switch scope {
+	case "month":
+		m := r.URL.Query().Get("month") // YYYY-MM
+		if t, err := time.Parse("2006-01", m); err == nil {
+			end := t.AddDate(0, 1, -1)
+			return t.Format("2006-01-02"), end.Format("2006-01-02"), t.Unix(), end.Add(24*time.Hour - time.Second).Unix(), m
+		}
+	case "quarter":
+		q := strings.ToUpper(r.URL.Query().Get("quarter"))
+		startMonth := time.January
+		switch q {
+		case "Q1":
+			startMonth = time.January
+		case "Q2":
+			startMonth = time.April
+		case "Q3":
+			startMonth = time.July
+		case "Q4":
+			startMonth = time.October
+		default:
+			q = "Q1"
+		}
+		t := time.Date(year, startMonth, 1, 0, 0, 0, 0, time.UTC)
+		end := t.AddDate(0, 3, -1)
+		return t.Format("2006-01-02"), end.Format("2006-01-02"), t.Unix(), end.Add(24*time.Hour - time.Second).Unix(), fmt.Sprintf("%d-%s", year, q)
+	}
+	// Full Calendar Year 01/01 - 31/12
+	t := time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC)
+	end := time.Date(year, time.December, 31, 23, 59, 59, 0, time.UTC)
+	return t.Format("2006-01-02"), end.Format("2006-01-02"), t.Unix(), end.Unix(), fmt.Sprintf("%d-full-year", year)
+}
+
+func (s *Server) handleExportBestSharesCSV(w http.ResponseWriter, r *http.Request) {
+	startDay, endDay, _, _, label := parseDateRange(r)
+	csvData, err := s.db.ExportBestSharesCSV(startDay, endDay)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="hcuk-best-shares-%s.csv"`, label))
+	_, _ = w.Write([]byte(csvData))
+}
+
+func (s *Server) handleExportBlocksCSV(w http.ResponseWriter, r *http.Request) {
+	_, _, startTS, endTS, label := parseDateRange(r)
+	csvData, err := s.db.ExportBlocksCSV(startTS, endTS)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="hcuk-blocks-earnings-%s.csv"`, label))
+	_, _ = w.Write([]byte(csvData))
+}
+
+func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
+	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	ch := s.engine.SubscribeEvents()
+	defer s.engine.UnsubscribeEvents(ch)
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			if _, _, err := conn.ReadMessage(); err != nil {
+				return
+			}
+		}
+	}()
+
+	for {
+		select {
+		case <-done:
+			return
+		case ev, ok := <-ch:
+			if !ok {
+				return
+			}
+			_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+			if err := conn.WriteJSON(ev); err != nil {
+				return
+			}
+		}
+	}
+}

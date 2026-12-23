@@ -1,0 +1,118 @@
+package config
+
+import (
+	"os"
+	"strconv"
+)
+
+type Config struct {
+	DataDir        string
+	WebPort        int
+	Network        string // mainnet, testnet, regtest
+	BitcoinRPCHost string
+	BitcoinRPCPort int
+	BitcoinRPCUser string
+	BitcoinRPCPass string
+	BitcoinZMQPort int
+	MempoolURL     string
+	SparkPort      int
+	OrbitPort      int
+	SupernovaPort  int
+	SV2Port        int
+	FamilyPort     int
+	BindAddr       string // default "0.0.0.0"
+}
+
+type PoolSettings struct {
+	// Stratum ports
+	SparkEnabled     bool   `json:"spark_enabled"`
+	OrbitEnabled     bool   `json:"orbit_enabled"`
+	SupernovaEnabled bool   `json:"supernova_enabled"`
+	SV2Enabled       bool   `json:"sv2_enabled"`
+
+	// Trusted Family & Friends (:4337)
+	// Mode: "" (closed/unselected), "solo", "prop", "pplns", "bonus"
+	FamilyMode          string  `json:"family_mode"`
+	FamilyExternalOpen  bool    `json:"family_external_open"` // false = LAN-only (127.0.0.1 / RFC1918), true = external allowed
+	FamilyFeePct        float64 `json:"family_fee_pct"`       // optional pool fee % in every mode
+	FamilyFeeAddress    string  `json:"family_fee_address"`   // optional payout address for fee
+	FamilyFinderBonus   float64 `json:"family_finder_bonus"`  // applies ONLY to bonus mode
+	FamilyPPLNSWindow   int     `json:"family_pplns_window"`  // N shares for PPLNS
+	FamilyDecayEnabled  bool    `json:"family_decay_enabled"` // 12h idle / 48h decay anti-rented-hash
+
+	// Dual coinbase tag
+	LockedTag string `json:"locked_tag"` // always "Sortem Venor"
+	CustomTag string `json:"custom_tag"` // user-editable, e.g. "/HashChaserUK/"
+
+	// Node & UI preferences
+	MempoolURL       string  `json:"mempool_url"`
+	ZMQEnabled       bool    `json:"zmq_enabled"`
+	ElectricityRate  float64 `json:"electricity_rate"`  // GBP per kWh
+	Currency         string  `json:"currency"`          // GBP
+	DashboardView    string  `json:"dashboard_view"`    // "orbit" or "minimalist"
+	DefaultOrbitIcon string  `json:"default_orbit_icon"` // "asteroids", "satellites", "comets", "stars"
+	DonationAddress  string  `json:"donation_address"`
+	BTCPriceGBP      float64 `json:"btc_price_gbp"`
+}
+
+func DefaultSettings() PoolSettings {
+	return PoolSettings{
+		SparkEnabled:       true,
+		OrbitEnabled:       true,
+		SupernovaEnabled:   false,
+		SV2Enabled:         true,
+		FamilyMode:         "", // Port :4337 stays CLOSED until Solo/PROP/PPLNS/Bonus is selected
+		FamilyExternalOpen: false,
+		FamilyFeePct:       0,
+		FamilyFeeAddress:   "",
+		FamilyFinderBonus:  25,
+		FamilyPPLNSWindow:  1000,
+		FamilyDecayEnabled: true,
+		LockedTag:          "Sortem Venor",
+		CustomTag:          "/HashChaserUK/",
+		MempoolURL:         "http://umbrel.local:3006",
+		ZMQEnabled:         true,
+		ElectricityRate:    0.225,
+		Currency:           "GBP",
+		DashboardView:      "orbit",
+		DefaultOrbitIcon:   "satellites",
+		DonationAddress:    "bc1q7n70rumyv6lvu8avpml0c3uggvssfu52egum3q",
+		BTCPriceGBP:        68420.0,
+	}
+}
+
+func LoadFromEnv() Config {
+	return Config{
+		DataDir:        envStr("APP_DATA_DIR", "./data"),
+		WebPort:        envInt("HCUK_WEB_PORT", 4330),
+		Network:        envStr("HCUK_NETWORK", "mainnet"),
+		BitcoinRPCHost: envStr("APP_BITCOIN_NODE_IP", "127.0.0.1"),
+		BitcoinRPCPort: envInt("APP_BITCOIN_RPC_PORT", 8332),
+		BitcoinRPCUser: envStr("APP_BITCOIN_RPC_USER", "umbrel"),
+		BitcoinRPCPass: envStr("APP_BITCOIN_RPC_PASS", ""),
+		BitcoinZMQPort: envInt("APP_BITCOIN_ZMQ_HASHBLOCK_PORT", 28332),
+		MempoolURL:     envStr("HCUK_MEMPOOL_URL", "http://umbrel.local:3006"),
+		SparkPort:      envInt("HCUK_SPARK_PORT", 4331),
+		OrbitPort:      envInt("HCUK_ORBIT_PORT", 4333),
+		SupernovaPort:  envInt("HCUK_SUPERNOVA_PORT", 4335),
+		SV2Port:        envInt("HCUK_SV2_PORT", 4336),
+		FamilyPort:     envInt("HCUK_FAMILY_PORT", 4337),
+		BindAddr:       envStr("HCUK_BIND_ADDR", "0.0.0.0"),
+	}
+}
+
+func envStr(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+func envInt(k string, def int) int {
+	if v := os.Getenv(k); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			return n
+		}
+	}
+	return def
+}
