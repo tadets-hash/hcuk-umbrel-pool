@@ -1,0 +1,8 @@
+# Local development only. Not used by Umbrel.
+# Usage: docker compose -f docker-compose.dev.yml up --build
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ghcr.io/tadets-hash/hcuk-btc-solo-pool:dev
