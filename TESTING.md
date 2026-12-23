@@ -1,4 +1,4 @@
-# Testing Walkthrough — HashChaser BTC Solo Pool (`v1.0.0-beta.2`)
+# Testing Walkthrough — HashChaser BTC Pool (`v1.0.0-beta.3`)
 
 This guide walks through verifying **every consensus-critical path** (coinbase scripts, BIP34 height, SegWit witness commitment, `submitblock`, all 4 address formats, and all Trusted Family & Friends payout modes) locally on `bitcoind -regtest` before ever deploying to your live Umbrel node (e.g., Schedar).
 

@@ -18,6 +18,7 @@ import (
 
 	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/bitcoin"
 	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/config"
+	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/lan"
 	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/storage"
 	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/stratum"
 )
@@ -30,14 +31,15 @@ var upgrader = websocket.Upgrader{
 }
 
 type Server struct {
-	cfg    config.Config
-	db     *storage.DB
-	engine *stratum.PoolEngine
-	srv    *http.Server
+	cfg     config.Config
+	db      *storage.DB
+	engine  *stratum.PoolEngine
+	scanner *lan.Scanner
+	srv     *http.Server
 }
 
-func NewServer(cfg config.Config, db *storage.DB, engine *stratum.PoolEngine) *Server {
-	s := &Server{cfg: cfg, db: db, engine: engine}
+func NewServer(cfg config.Config, db *storage.DB, engine *stratum.PoolEngine, scanner *lan.Scanner) *Server {
+	s := &Server{cfg: cfg, db: db, engine: engine, scanner: scanner}
 	mux := http.NewServeMux()
 
 	// REST API
@@ -47,6 +49,8 @@ func NewServer(cfg config.Config, db *storage.DB, engine *stratum.PoolEngine) *S
 	mux.HandleFunc("/api/heatmap", s.handleHeatmap)
 	mux.HandleFunc("/api/blocks", s.handleBlocks)
 	mux.HandleFunc("/api/settings", s.handleSettings)
+	mux.HandleFunc("/api/settings/reset-share-health", s.handleResetShareHealth)
+	mux.HandleFunc("/api/lan/scan", s.handleLanScan)
 	mux.HandleFunc("/api/privacy", s.handlePrivacy)
 	mux.HandleFunc("/api/wattage", s.handleWattage)
 	mux.HandleFunc("/api/coinbase", s.handleCoinbase)
@@ -195,12 +199,78 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 
 	_, tagLen, maxCustom, _ := bitcoin.CoinbaseTagBytes(blockHeight, settings.CustomTag)
 
-	// Luck over time (recent 7 days accepted shares vs expected)
+	// Live session Share Health: when active miners have submitted shares in this session,
+	// reflect their live accepted/rejected/stale ratio directly so old pre-upgrade rejects
+	// in SQLite never drag Share Health down while every miner is hashing at 100%.
+	var liveAcc, liveRej, liveStale int64
+	var latSum float64
+	var latCount int
+	for _, m := range miners {
+		liveAcc += m.Accepted
+		liveRej += m.Rejected
+		liveStale += m.Stale
+		if m.AvgLatencyMs > 0 {
+			latSum += m.AvgLatencyMs
+			latCount++
+		}
+	}
+	if liveTotal := liveAcc + liveRej + liveStale; liveTotal > 0 {
+		health.Accepted = liveAcc
+		health.Rejected = liveRej
+		health.Stale = liveStale
+		health.AcceptedPct = float64(liveAcc) / float64(liveTotal) * 100.0
+		health.StalePct = float64(liveStale) / float64(liveTotal) * 100.0
+		if latCount > 0 {
+			health.AvgLatencyMs = latSum / float64(latCount)
+		}
+		health.Window = "live_session"
+	}
+
+	// Active 100-confirmation maturity window for Cosmos forcefield state
+	var tipHeight int64
+	if info != nil {
+		tipHeight = info.Blocks
+	}
 	blocks := s.db.ListBlocks(0, 0)
 	var luckPct float64
 	if len(blocks) > 0 {
 		luckPct = 100.0
 	}
+	var activeMaturity map[string]any
+	immatureCount := 0
+	for _, b := range blocks {
+		confs := int64(0)
+		if tipHeight >= b.Height {
+			confs = tipHeight - b.Height + 1
+		}
+		if confs < 100 {
+			immatureCount++
+			if activeMaturity == nil {
+				activeMaturity = map[string]any{
+					"active":        true,
+					"height":        b.Height,
+					"finder_worker": b.FinderWorker,
+					"port_name":     b.PortName,
+					"confirmations": confs,
+					"is_test":       b.IsTest,
+				}
+			}
+		}
+	}
+	if activeMaturity != nil {
+		activeMaturity["count"] = immatureCount
+	} else {
+		activeMaturity = map[string]any{"active": false, "count": 0}
+	}
+
+	var lanPeers []lan.Peer
+	var lanStatus lan.Status
+	if s.scanner != nil {
+		lanPeers, lanStatus = s.scanner.Snapshot()
+	} else {
+		lanPeers = []lan.Peer{}
+	}
+	topShares := s.db.GetTopShares(portFilter, netDiff, 100)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version":        config.Version,
@@ -241,6 +311,10 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		"connection_events": s.db.ListConnectionEvents(20),
 		"settings":          settings,
 		"privacy_locked":    s.db.IsPrivacyLocked(),
+		"active_maturity":   activeMaturity,
+		"lan_peers":         lanPeers,
+		"lan_scan_status":   lanStatus,
+		"top_shares":        topShares,
 	})
 }
 
@@ -273,6 +347,7 @@ func (s *Server) handleBestShares(w http.ResponseWriter, r *http.Request) {
 		"windows":     s.db.GetBestShareWindows(portFilter, netDiff),
 		"daily":       s.db.GetDailyBestShares(portFilter, startDay, endDay),
 		"leaderboard": s.db.GetBestSharesLeaderboard(portFilter, netDiff, 20),
+		"top_shares":  s.db.GetTopShares(portFilter, netDiff, 100),
 		"archive":     s.db.GetRolling13MonthArchive(),
 		"net_diff":    netDiff,
 		"start_day":   startDay,
@@ -391,6 +466,9 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		st := s.engine.Settings()
+		if s.scanner != nil {
+			s.scanner.ScanNow()
+		}
 		_, tagLen, maxCustom, _ := bitcoin.CoinbaseTagBytes(999999, st.CustomTag)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":               true,
@@ -806,8 +884,46 @@ func (s *Server) handleTestClearBlocks(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
+	s.engine.EmitEvent(stratum.LiveEvent{
+		Type:    "blocks_cleared",
+		Payload: map[string]any{"deleted": deleted},
+	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
 		"deleted": deleted,
+	})
+}
+
+func (s *Server) handleResetShareHealth(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	resetTS, err := s.db.ResetShareHealth()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	s.engine.ResetSessionShareCounters()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":       true,
+		"reset_ts": resetTS,
+	})
+}
+
+func (s *Server) handleLanScan(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	if s.scanner == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "scanner unavailable"})
+		return
+	}
+	s.scanner.ScanNow()
+	_, st := s.scanner.Snapshot()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"status": st,
 	})
 }

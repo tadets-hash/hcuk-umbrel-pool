@@ -5,7 +5,7 @@ import (
 	"strconv"
 )
 
-const Version = "1.0.0-beta.2"
+const Version = "1.0.0-beta.3"
 
 type Config struct {
 	DataDir        string
@@ -63,6 +63,13 @@ type PoolSettings struct {
 	CosmosSharePulses  bool   `json:"cosmos_share_pulses"`  // true / false
 	CosmosOrbitSpeed   string `json:"cosmos_orbit_speed"`   // "slow", "normal", "fast", "still"
 	CosmosBlockStyle   string `json:"cosmos_block_style"`   // "gold", "hcuk", "wireframe"
+	CosmosCubeMotion   string `json:"cosmos_cube_motion"`   // "rotating" (default) or "static"
+	CosmosBurnInDrift  bool   `json:"cosmos_burn_in_drift"` // OLED burn-in drift in Fullscreen (default true)
+
+	// LAN Distant Network Pools Scanner (Cosmos Fullscreen)
+	LanScanEnabled     bool   `json:"lan_scan_enabled"`     // default true
+	LanScanCIDR        string `json:"lan_scan_cidr"`        // "" = auto-detect /24 from connected miners
+	CosmosDistantGroup string `json:"cosmos_distant_group"` // "pool" (default) or "ticker"
 }
 
 func DefaultSettings() PoolSettings {
@@ -94,6 +101,11 @@ func DefaultSettings() PoolSettings {
 		CosmosSharePulses:  true,
 		CosmosOrbitSpeed:   "normal",
 		CosmosBlockStyle:   "gold",
+		CosmosCubeMotion:   "rotating",
+		CosmosBurnInDrift:  true,
+		LanScanEnabled:     true,
+		LanScanCIDR:        "",
+		CosmosDistantGroup: "pool",
 	}
 }
 

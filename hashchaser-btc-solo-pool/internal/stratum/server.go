@@ -560,6 +560,60 @@ func (e *PoolEngine) ActiveMiners(portFilter string) []MinerSnapshot {
 	return out
 }
 
+// ResetSessionShareCounters zeros live in-memory accepted/rejected/stale counters
+// across connected sessions without touching bestShare or SQLite best-share history.
+func (e *PoolEngine) ResetSessionShareCounters() {
+	e.mu.RLock()
+	sv1List := make([]*sv1Session, 0, len(e.sessions))
+	for _, s := range e.sessions {
+		sv1List = append(sv1List, s)
+	}
+	sv2List := make([]*sv2Session, 0, len(e.sv2Sess))
+	for _, s := range e.sv2Sess {
+		sv2List = append(sv2List, s)
+	}
+	e.mu.RUnlock()
+
+	for _, s := range sv1List {
+		s.mu.Lock()
+		s.accepted = 0
+		s.rejected = 0
+		s.stale = 0
+		s.mu.Unlock()
+	}
+	for _, s := range sv2List {
+		s.mu.Lock()
+		s.accepted = 0
+		s.rejected = 0
+		s.mu.Unlock()
+	}
+}
+
+// ActiveMinerIPs returns the remote IP addresses of all currently connected miners.
+func (e *PoolEngine) ActiveMinerIPs() []string {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	seen := make(map[string]struct{})
+	out := make([]string, 0, len(e.sessions)+len(e.sv2Sess))
+	for _, s := range e.sessions {
+		if s.remoteIP != "" {
+			if _, ok := seen[s.remoteIP]; !ok {
+				seen[s.remoteIP] = struct{}{}
+				out = append(out, s.remoteIP)
+			}
+		}
+	}
+	for _, s := range e.sv2Sess {
+		if s.remoteIP != "" {
+			if _, ok := seen[s.remoteIP]; !ok {
+				seen[s.remoteIP] = struct{}{}
+				out = append(out, s.remoteIP)
+			}
+		}
+	}
+	return out
+}
+
 func (e *PoolEngine) recordFoundBlock(tpl *bitcoin.BlockTemplate, blockHashHex, coinbaseTxidHex, finderAddr, finderWorker, portName, poolMode string, outputs []bitcoin.TxOutput) {
 	// Calculate fees from template transactions
 	var fees int64

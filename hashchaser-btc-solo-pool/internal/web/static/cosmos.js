@@ -1,4 +1,4 @@
-// HashChaser Cosmos 3D-Isometric Block & Orbit Renderer (v1.0.0-beta.2)
+// HashChaser Cosmos 3D Block & Orbit Renderer (v1.0.0-beta.3)
 (function () {
   const stars = Array.from({ length: 150 }, () => ({
     x: Math.random(),
@@ -18,6 +18,7 @@
 
   let lastFrameT = performance.now() / 1000;
   let simTime = 0;
+  let cubeSpinTime = 0;
 
   function portColor(name) {
     switch (name) {
@@ -28,6 +29,21 @@
       case 'Family': return '#F472B6';
       default: return '#F7931A';
     }
+  }
+
+  function distantColor(key) {
+    const k = String(key || '').toUpperCase();
+    if (k === 'BCH') return '#22C55E';
+    if (k === 'DGB') return '#38BDF8';
+    if (k === 'XEC') return '#06B6D4';
+    if (k === 'LTC/DOGE') return '#EAB308';
+    if (k === 'XBT') return '#F472B6';
+    if (k === 'BTC') return '#F7931A';
+    // Stable deterministic accent for pool hostnames
+    let h = 0;
+    for (let i = 0; i < k.length; i++) h = (h * 31 + k.charCodeAt(i)) >>> 0;
+    const palette = ['#38BDF8', '#22C55E', '#A855F7', '#F472B6', '#14B8A6', '#EAB308'];
+    return palette[h % palette.length];
   }
 
   function fmtDiff(d) {
@@ -55,7 +71,10 @@
       workerLabels: v.cosmos_worker_labels || 'always',
       sharePulses: v.cosmos_share_pulses !== false,
       orbitSpeed: v.cosmos_orbit_speed || 'normal',
-      blockStyle: v.cosmos_block_style || 'gold'
+      blockStyle: v.cosmos_block_style || 'gold',
+      cubeMotion: v.cosmos_cube_motion || 'rotating',
+      distantGroup: v.cosmos_distant_group || 'pool',
+      burnInDrift: v.cosmos_burn_in_drift !== false
     };
   }
 
@@ -68,7 +87,7 @@
     }
   }
 
-  // Trigger a normal accepted share beam: strikes the OUTER forcefield shield ring (never penetrates the cube!)
+  // Trigger a normal accepted share beam: strikes the OUTER forcefield shield ring (or open aura if shield is down)
   window.HCUK_TriggerShareSpark = function (portName, workerName, shareDiff) {
     const visuals = getVisuals(window.HCUK_CosmosState);
     if (!visuals.sharePulses) return;
@@ -77,7 +96,6 @@
       worker: workerName || '',
       port: portName || 'Orbit',
       color: portColor(portName),
-      // Store normalized offset from centre if worker position is known, else random orbit angle
       hasPos: !!pos,
       ox: pos ? pos.nx : Math.cos(Math.random() * Math.PI * 2) * 2.8,
       oy: pos ? pos.ny : Math.sin(Math.random() * Math.PI * 2) * 1.5,
@@ -128,10 +146,28 @@
     }
   }
 
-  function drawIsoBlock(ctx, cx, cy, sz, state, visuals, shieldIntegrity) {
-    const h = sz * 0.56;
-    const w = sz * 0.92;
-    const topY = cy - sz * 0.85;
+  // Draw text onto a 3D projected face quad (p00=top-left, p10=top-right, p01=bottom-left) via 2D affine transform
+  function drawFaceText(ctx, p00, p10, p01, drawFn) {
+    const S = 200;
+    const a = (p10.x - p00.x) / S;
+    const b = (p10.y - p00.y) / S;
+    const c = (p01.x - p00.x) / S;
+    const d = (p01.y - p00.y) / S;
+    ctx.save();
+    ctx.transform(a, b, c, d, p00.x, p00.y);
+    drawFn(ctx, S);
+    ctx.restore();
+  }
+
+  function shadeRGB(rgb, factor) {
+    const r = Math.max(0, Math.min(255, Math.round(rgb[0] * factor)));
+    const g = Math.max(0, Math.min(255, Math.round(rgb[1] * factor)));
+    const b = Math.max(0, Math.min(255, Math.round(rgb[2] * factor)));
+    return 'rgb(' + r + ',' + g + ',' + b + ')';
+  }
+
+  // 3D Rotating (or Static Isometric) Bitcoin Block Cube + Forcefield Shield
+  function drawBlockCube(ctx, cx, cy, sz, state, visuals, shieldIntegrity, nowT, isOpenMaturity) {
     const style = visuals.blockStyle || 'gold';
     const isHcuk = style === 'hcuk';
     const isWire = style === 'wireframe';
@@ -139,7 +175,7 @@
     const shieldR = sz * 1.48;
     const glowRGB = isHcuk ? '234, 88, 12' : '247, 147, 26';
 
-    // Translucent BTC force field sphere + outer shield ring (fades/drops during block-found shatter!)
+    // Forcefield shield ring when intact, OR open pulsing amber-gold aura during 100-confirmation maturity window!
     if (shieldIntegrity > 0.02) {
       const grad = ctx.createRadialGradient(cx, cy, sz * 0.35, cx, cy, sz * 1.88);
       grad.addColorStop(0, 'rgba(' + glowRGB + ', ' + (0.26 * shieldIntegrity).toFixed(3) + ')');
@@ -164,118 +200,278 @@
       ctx.arc(cx, cy, sz * 1.66, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
+    } else if (isOpenMaturity) {
+      // Shield is OPEN / DROPPED for the 100-confirmation maturity window: warm open golden aura, no solid barrier
+      const pulse = 0.75 + 0.25 * Math.sin(nowT * 2.2);
+      const grad = ctx.createRadialGradient(cx, cy, sz * 0.35, cx, cy, sz * 1.95);
+      grad.addColorStop(0, 'rgba(254, 240, 138, ' + (0.28 * pulse).toFixed(3) + ')');
+      grad.addColorStop(0.55, 'rgba(247, 147, 26, ' + (0.14 * pulse).toFixed(3) + ')');
+      grad.addColorStop(1, 'rgba(247, 147, 26, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, sz * 1.95, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Subtle broken-arc halo showing shield is open
+      ctx.save();
+      ctx.strokeStyle = 'rgba(254, 240, 138, ' + (0.35 * pulse).toFixed(3) + ')';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([10, 18]);
+      ctx.lineDashOffset = -nowT * 14;
+      ctx.beginPath();
+      ctx.arc(cx, cy, shieldR * 1.06, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
     }
 
-    // Cube geometry
-    const drawFaces = () => {
-      // Top face
-      ctx.beginPath();
-      ctx.moveTo(cx, topY);
-      ctx.lineTo(cx + w, topY + h);
-      ctx.lineTo(cx, topY + h * 2);
-      ctx.lineTo(cx - w, topY + h);
-      ctx.closePath();
-      if (isWire) {
-        ctx.fillStyle = 'rgba(247, 147, 26, 0.14)';
-        ctx.fill();
-        ctx.strokeStyle = '#FDBA4D';
-        ctx.lineWidth = 1.8;
-        ctx.stroke();
-      } else {
-        const gTop = ctx.createLinearGradient(cx - w, topY, cx + w, topY + h * 2);
-        gTop.addColorStop(0, isHcuk ? '#FB923C' : '#FDBA4D');
-        gTop.addColorStop(1, isHcuk ? '#EA580C' : '#F59E0B');
-        ctx.fillStyle = gTop;
-        ctx.fill();
-      }
+    // Real 3D cube vertices in [-1, 1]^3
+    const rotY = visuals.cubeMotion === 'static' ? (Math.PI / 4) : (Math.PI / 4 + cubeSpinTime * 0.38);
+    const tiltX = 0.56; // classic isometric-like pitch (~32 deg)
+    const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
+    const cosX = Math.cos(tiltX), sinX = Math.sin(tiltX);
+    const scale = sz * 0.72;
+    const camDist = 6.2;
 
-      // Left face
-      ctx.beginPath();
-      ctx.moveTo(cx - w, topY + h);
-      ctx.lineTo(cx, topY + h * 2);
-      ctx.lineTo(cx, topY + h * 2 + sz * 1.05);
-      ctx.lineTo(cx - w, topY + h + sz * 1.05);
-      ctx.closePath();
-      if (isWire) {
-        ctx.fillStyle = 'rgba(247, 147, 26, 0.08)';
-        ctx.fill();
-        ctx.strokeStyle = '#F7931A';
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
-      } else {
-        ctx.fillStyle = isHcuk ? '#C2410C' : '#F7931A';
-        ctx.fill();
-      }
+    const rawVerts = [
+      [-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1], // 0..3 (z = -1)
+      [-1, -1,  1], [1, -1,  1], [1, 1,  1], [-1, 1,  1]  // 4..7 (z = +1)
+    ];
 
-      // Right face
-      ctx.beginPath();
-      ctx.moveTo(cx + w, topY + h);
-      ctx.lineTo(cx, topY + h * 2);
-      ctx.lineTo(cx, topY + h * 2 + sz * 1.05);
-      ctx.lineTo(cx + w, topY + h + sz * 1.05);
-      ctx.closePath();
-      if (isWire) {
-        ctx.fillStyle = 'rgba(194, 100, 8, 0.06)';
-        ctx.fill();
-        ctx.strokeStyle = '#EA580C';
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
-      } else {
-        ctx.fillStyle = isHcuk ? '#7C2D12' : '#C26408';
-        ctx.fill();
-      }
+    const proj = rawVerts.map(([vx, vy, vz]) => {
+      // Rotate around Y
+      const x1 = vx * cosY + vz * sinY;
+      const z1 = -vx * sinY + vz * cosY;
+      const y1 = vy;
+      // Tilt around X (positive y = up in 3D, mapped to -y on screen)
+      const y2 = y1 * cosX - z1 * sinX;
+      const z2 = y1 * sinX + z1 * cosX;
+      const persp = camDist / (camDist - z2);
+      return {
+        x: cx + x1 * scale * persp,
+        y: cy - y2 * scale * persp,
+        z: z2
+      };
+    });
+
+    const rotNormal = ([nx, ny, nz]) => {
+      const x1 = nx * cosY + nz * sinY;
+      const z1 = -nx * sinY + nz * cosY;
+      const y2 = ny * cosX - z1 * sinX;
+      const z2 = ny * sinX + z1 * cosX;
+      return [x1, y2, z2];
     };
-    drawFaces();
 
-    // Block face labels
+    // Faces ordered [top-left, top-right, bottom-right, bottom-left] when viewing from outside
+    const faces = [
+      { id: 'top',   idx: [3, 2, 6, 7], n: [ 0,  1,  0] },
+      { id: 'bot',   idx: [4, 5, 1, 0], n: [ 0, -1,  0] },
+      { id: 'front', idx: [7, 6, 5, 4], n: [ 0,  0,  1] },
+      { id: 'back',  idx: [2, 3, 0, 1], n: [ 0,  0, -1] },
+      { id: 'right', idx: [6, 2, 1, 5], n: [ 1,  0,  0] },
+      { id: 'left',  idx: [3, 7, 4, 0], n: [-1,  0,  0] }
+    ];
+
     const heightStr = state.height ? Number(state.height).toLocaleString() : 'SYNCING';
     const subsidyStr = ((state.subsidy_sats || 312500000) / 1e8).toFixed(3) + ' BTC';
     const feesStr = ((state.fees_sats || 0) / 1e8).toFixed(4) + ' BTC';
     const diffStr = fmtDiff(state.difficulty || 0);
     const bestStr = fmtDiff(state.best_share || 0);
 
-    const topTxtCol = isWire ? '#FEF3C7' : '#0B0F18';
-    const leftTxtCol = isWire ? '#FDBA4D' : '#0B0F18';
+    const baseTopRGB = isHcuk ? [251, 146, 60] : [253, 186, 77];
+    const baseSideRGB = isHcuk ? [210, 74, 15] : [247, 147, 26];
+    const light = [-0.38, 0.78, 0.50];
 
-    // Top text
-    ctx.fillStyle = topTxtCol;
-    ctx.textAlign = 'center';
-    ctx.font = '700 ' + Math.round(sz * 0.14) + 'px Inter, sans-serif';
-    ctx.fillText('BLOCK HEIGHT', cx, topY + h * 0.85);
-    ctx.font = '700 ' + Math.round(sz * 0.27) + 'px Orb, sans-serif';
-    ctx.fillText(heightStr, cx, topY + h * 1.28);
+    const visible = [];
+    for (const f of faces) {
+      const p00 = proj[f.idx[0]], p10 = proj[f.idx[1]], p11 = proj[f.idx[2]], p01 = proj[f.idx[3]];
+      // Screen-space 2D cross product (Y-down): positive means front-facing!
+      const cross = (p10.x - p00.x) * (p01.y - p00.y) - (p10.y - p00.y) * (p01.x - p00.x);
+      if (cross <= 0.5) continue;
+      const avgZ = (p00.z + p10.z + p11.z + p01.z) * 0.25;
+      const rn = rotNormal(f.n);
+      const dot = Math.max(0, rn[0] * light[0] + rn[1] * light[1] + rn[2] * light[2]);
+      visible.push({ f, p00, p10, p11, p01, avgZ, dot });
+    }
+    visible.sort((a, b) => a.avgZ - b.avgZ);
 
-    // Left text (skewed)
-    ctx.save();
-    ctx.translate(cx - w * 0.5, topY + h * 1.52 + sz * 0.48);
-    ctx.transform(1, 0.55, 0, 1, 0, 0);
-    ctx.fillStyle = leftTxtCol;
-    ctx.textAlign = 'center';
-    ctx.font = '700 ' + Math.round(sz * 0.11) + 'px Inter, sans-serif';
-    ctx.fillText('REWARD', 0, -sz * 0.22);
-    ctx.font = '700 ' + Math.round(sz * 0.13) + 'px Orb, sans-serif';
-    ctx.fillText(subsidyStr, 0, -sz * 0.04);
-    ctx.font = '700 ' + Math.round(sz * 0.10) + 'px Inter, sans-serif';
-    ctx.fillText('FEES', 0, sz * 0.17);
-    ctx.font = '700 ' + Math.round(sz * 0.115) + 'px Orb, sans-serif';
-    ctx.fillText(feesStr, 0, sz * 0.34);
-    ctx.restore();
+    for (const v of visible) {
+      const { f, p00, p10, p11, p01, dot } = v;
+      ctx.beginPath();
+      ctx.moveTo(p00.x, p00.y);
+      ctx.lineTo(p10.x, p10.y);
+      ctx.lineTo(p11.x, p11.y);
+      ctx.lineTo(p01.x, p01.y);
+      ctx.closePath();
 
-    // Right text (skewed)
-    ctx.save();
-    ctx.translate(cx + w * 0.5, topY + h * 1.52 + sz * 0.48);
-    ctx.transform(1, -0.55, 0, 1, 0, 0);
-    ctx.fillStyle = '#FEF3C7';
-    ctx.textAlign = 'center';
-    ctx.font = '700 ' + Math.round(sz * 0.10) + 'px Inter, sans-serif';
-    ctx.fillText('NETWORK DIFF', 0, -sz * 0.22);
-    ctx.font = '700 ' + Math.round(sz * 0.13) + 'px Orb, sans-serif';
-    ctx.fillText(diffStr, 0, -sz * 0.04);
-    ctx.font = '700 ' + Math.round(sz * 0.10) + 'px Inter, sans-serif';
-    ctx.fillText('POOL BEST SHARE', 0, sz * 0.17);
-    ctx.font = '700 ' + Math.round(sz * 0.12) + 'px Orb, sans-serif';
-    ctx.fillText(bestStr, 0, sz * 0.34);
-    ctx.restore();
+      if (isWire) {
+        ctx.fillStyle = f.id === 'top' ? 'rgba(247, 147, 26, 0.14)' : 'rgba(247, 147, 26, 0.07)';
+        ctx.fill();
+        ctx.strokeStyle = f.id === 'top' ? '#FDBA4D' : '#F7931A';
+        ctx.lineWidth = 1.7;
+        ctx.stroke();
+      } else {
+        const shade = 0.48 + dot * 0.58;
+        ctx.fillStyle = shadeRGB(f.id === 'top' ? baseTopRGB : baseSideRGB, shade);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(11, 15, 24, 0.35)';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      }
+
+      // Project crisp live stats onto each visible face
+      const isDarkFace = !isWire && (0.48 + dot * 0.58) < 0.76;
+      const txtPrimary = isWire ? '#FEF3C7' : (isDarkFace ? '#FEF3C7' : '#0B0F18');
+      const txtLabel = isWire ? '#FDBA4D' : (isDarkFace ? '#FDE68A' : 'rgba(11, 15, 24, 0.78)');
+
+      if (f.id === 'top') {
+        drawFaceText(ctx, p00, p10, p01, (c, S) => {
+          c.textAlign = 'center';
+          c.textBaseline = 'middle';
+          c.fillStyle = txtLabel;
+          c.font = '700 20px Inter, sans-serif';
+          c.fillText('BLOCK HEIGHT', S * 0.5, S * 0.36);
+          c.fillStyle = txtPrimary;
+          c.font = '700 36px Orb, sans-serif';
+          c.fillText(heightStr, S * 0.5, S * 0.60);
+        });
+      } else if (f.id === 'front' || f.id === 'back') {
+        drawFaceText(ctx, p00, p10, p01, (c, S) => {
+          c.textAlign = 'center';
+          c.textBaseline = 'middle';
+          c.fillStyle = txtLabel;
+          c.font = '700 18px Inter, sans-serif';
+          c.fillText('REWARD', S * 0.5, S * 0.24);
+          c.fillStyle = txtPrimary;
+          c.font = '700 24px Orb, sans-serif';
+          c.fillText(subsidyStr, S * 0.5, S * 0.41);
+          c.fillStyle = txtLabel;
+          c.font = '700 17px Inter, sans-serif';
+          c.fillText('FEES', S * 0.5, S * 0.64);
+          c.fillStyle = txtPrimary;
+          c.font = '700 22px Orb, sans-serif';
+          c.fillText(feesStr, S * 0.5, S * 0.80);
+        });
+      } else if (f.id === 'right' || f.id === 'left') {
+        drawFaceText(ctx, p00, p10, p01, (c, S) => {
+          c.textAlign = 'center';
+          c.textBaseline = 'middle';
+          c.fillStyle = txtLabel;
+          c.font = '700 17px Inter, sans-serif';
+          c.fillText('NETWORK DIFF', S * 0.5, S * 0.24);
+          c.fillStyle = txtPrimary;
+          c.font = '700 24px Orb, sans-serif';
+          c.fillText(diffStr, S * 0.5, S * 0.41);
+          c.fillStyle = txtLabel;
+          c.font = '700 16px Inter, sans-serif';
+          c.fillText('POOL BEST SHARE', S * 0.5, S * 0.64);
+          c.fillStyle = txtPrimary;
+          c.font = '700 23px Orb, sans-serif';
+          c.fillText(bestStr, S * 0.5, S * 0.80);
+        });
+      }
+    }
+  }
+
+  // Draw distant LAN network pools & their live orbiting miners in Fullscreen deep space
+  function drawDistantLanPools(ctx, W, H, state, visuals, isPure, fsLabelsOff, ptr, driftX, driftY) {
+    const peers = (state && state.lan_peers) || [];
+    if (!peers.length) return;
+
+    const groupByTicker = visuals.distantGroup === 'ticker';
+    const groupsMap = new Map();
+    for (const p of peers) {
+      const key = groupByTicker ? (p.ticker || 'OTHER') : (p.pool_label || 'external');
+      if (!groupsMap.has(key)) groupsMap.set(key, []);
+      groupsMap.get(key).push(p);
+    }
+    const groups = Array.from(groupsMap.entries()).slice(0, 8);
+    if (!groups.length) return;
+
+    // Perimeter anchors around deep-space corners/edges, well clear of the central pool rings
+    const anchors = [
+      [0.12, 0.22], [0.88, 0.22], [0.12, 0.80], [0.88, 0.80],
+      [0.24, 0.14], [0.76, 0.14], [0.24, 0.86], [0.76, 0.86]
+    ];
+
+    groups.forEach(([label, devices], gIdx) => {
+      const [ax, ay] = anchors[gIdx % anchors.length];
+      const gx = W * ax + driftX * 0.45;
+      const gy = H * ay + driftY * 0.45;
+      const col = distantColor(label);
+      const sphereR = Math.max(12, Math.min(20, Math.min(W, H) * 0.02));
+      const orbitR = sphereR * 2.25;
+
+      // Soft distant nebula glow
+      const ng = ctx.createRadialGradient(gx, gy, 2, gx, gy, sphereR * 2.6);
+      ng.addColorStop(0, col + '55');
+      ng.addColorStop(0.5, col + '18');
+      ng.addColorStop(1, col + '00');
+      ctx.fillStyle = ng;
+      ctx.beginPath();
+      ctx.arc(gx, gy, sphereR * 2.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Subtle distant orbit ring
+      ctx.save();
+      ctx.strokeStyle = col + '44';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.ellipse(gx, gy, orbitR, orbitR * 0.62, -0.18, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // Distant sphere core
+      const sg = ctx.createRadialGradient(gx - sphereR * 0.3, gy - sphereR * 0.3, 1, gx, gy, sphereR);
+      sg.addColorStop(0, '#FFFFFF');
+      sg.addColorStop(0.35, col);
+      sg.addColorStop(1, '#0B0F18');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.arc(gx, gy, sphereR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Actual live LAN miners orbiting this distant pool/ticker sphere (unified clockwise direction)
+      devices.forEach((dev, dIdx) => {
+        const ang = simTime * (0.48 + (dIdx % 3) * 0.12) + dIdx * ((Math.PI * 2) / devices.length) + gIdx * 0.9;
+        const lx = Math.cos(ang) * orbitR;
+        const ly = Math.sin(ang) * (orbitR * 0.62);
+        const cosR = Math.cos(-0.18), sinR = Math.sin(-0.18);
+        const dx = gx + lx * cosR - ly * sinR;
+        const dy = gy + lx * sinR + ly * cosR;
+
+        ctx.fillStyle = col + '40';
+        ctx.beginPath();
+        ctx.arc(dx, dy, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#E2E8F0';
+        ctx.beginPath();
+        ctx.arc(dx, dy, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Optional device label on hover (kept clean — no heavy stats)
+        if (!isPure && !fsLabelsOff) {
+          const hovered = Math.hypot(ptr.x - dx, ptr.y - dy) < 18;
+          if (hovered) {
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = '600 10.5px Inter, sans-serif';
+            ctx.fillText(dev.name || dev.ip, dx, dy - 10);
+          }
+        }
+      });
+
+      // Distant pool / ticker label beneath sphere
+      if (!isPure && !fsLabelsOff) {
+        ctx.textAlign = 'center';
+        ctx.fillStyle = col;
+        ctx.font = '700 10.5px Orb, sans-serif';
+        ctx.fillText(label.length > 22 ? label.slice(0, 21) + '…' : label, gx, gy + orbitR * 0.68 + 16);
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.85)';
+        ctx.font = '600 9.5px Inter, sans-serif';
+        ctx.fillText(devices.length + (devices.length === 1 ? ' LAN miner' : ' LAN miners'), gx, gy + orbitR * 0.68 + 29);
+      }
+    });
   }
 
   function drawMinerObject(ctx, x, y, col, style, portName, ang) {
@@ -358,6 +554,17 @@
     ctx.restore();
   }
 
+  function applyHudBurnInDrift(fullscreen, enabled, dx, dy) {
+    if (!fullscreen) return;
+    const hudShift = enabled ? ('translate(' + (dx * 0.35).toFixed(1) + 'px, ' + (dy * 0.35).toFixed(1) + 'px)') : '';
+    const banner = document.getElementById('fsPortsBanner');
+    const hud = document.getElementById('fsHud');
+    const topBar = document.querySelector('#fsOverlay .fs-top');
+    if (banner) banner.style.transform = hudShift;
+    if (hud) hud.style.transform = hudShift ? ('translateX(-50%) ' + hudShift) : '';
+    if (topBar) topBar.style.transform = hudShift;
+  }
+
   function renderCanvas(canvas, state, fullscreen, dt) {
     if (!canvas) return;
     const dpr = window.devicePixelRatio || 1;
@@ -385,18 +592,41 @@
       ctx.fill();
     }
 
-    const cx = W * 0.5;
-    const cy = H * 0.52;
-    const sz = Math.min(W, H) * (fullscreen ? 0.15 : 0.175);
+    // Gentle OLED burn-in Lissajous drift in Fullscreen mode
+    let driftX = 0, driftY = 0;
+    if (fullscreen && visuals.burnInDrift) {
+      driftX = Math.sin(nowT * 0.021) * 34;
+      driftY = Math.cos(nowT * 0.016) * 22;
+    }
+    applyHudBurnInDrift(fullscreen, visuals.burnInDrift, driftX, driftY);
+
+    const fsOverlay = document.getElementById('fsOverlay');
+    const isPure = fullscreen && fsOverlay && fsOverlay.classList.contains('pure');
+    const fsLabelsOff = fullscreen && fsOverlay && fsOverlay.classList.contains('no-labels');
+    const ptr = fullscreen ? hoverState.fs : hoverState.dash;
+
+    // Distant live LAN network pools in Fullscreen deep space
+    if (fullscreen) {
+      drawDistantLanPools(ctx, W, H, state, visuals, isPure, fsLabelsOff, ptr, driftX, driftY);
+    }
+
+    const cx = W * 0.5 + driftX;
+    const cy = H * 0.52 + driftY;
+    const sz = Math.min(W, H) * (fullscreen ? 0.145 : 0.175);
     const shieldR = sz * 1.48;
 
-    // Determine shield integrity (drops to 0 when block found shatters the forcefield, then recharges!)
-    let shieldIntegrity = 1.0;
-    for (const cel of blockCelebrations) {
-      if (cel.t >= 0.45 && cel.t < 4.5) {
-        shieldIntegrity = 0;
-      } else if (cel.t >= 4.5 && cel.t < cel.duration) {
-        shieldIntegrity = Math.min(shieldIntegrity, (cel.t - 4.5) / (cel.duration - 4.5));
+    // Determine shield integrity:
+    // 1. If any block is within its 100-confirmation maturity window, keep forcefield OPEN (0)!
+    // 2. Otherwise drop during active 6.5s block-found celebration, then re-arm smoothly.
+    const maturity = state && state.active_maturity && state.active_maturity.active ? state.active_maturity : null;
+    let shieldIntegrity = maturity ? 0 : 1.0;
+    if (!maturity) {
+      for (const cel of blockCelebrations) {
+        if (cel.t >= 0.45 && cel.t < 4.5) {
+          shieldIntegrity = 0;
+        } else if (cel.t >= 4.5 && cel.t < cel.duration) {
+          shieldIntegrity = Math.min(shieldIntegrity, (cel.t - 4.5) / (cel.duration - 4.5));
+        }
       }
     }
 
@@ -418,8 +648,8 @@
       ctx.restore();
     }
 
-    // Central 3D Bitcoin block + force field
-    drawIsoBlock(ctx, cx, cy, sz, state, visuals, shieldIntegrity);
+    // Central 3D rotating (or static) Bitcoin block + force field
+    drawBlockCube(ctx, cx, cy, sz, state, visuals, shieldIntegrity, nowT, !!maturity);
 
     // Draw outer shield impact ripples (port-coloured glowing arcs on the outer forcefield ring!)
     for (let i = shieldRipples.length - 1; i >= 0; i--) {
@@ -434,7 +664,6 @@
       const ix = cx + Math.cos(rp.angle) * shieldR;
       const iy = cy + Math.sin(rp.angle) * shieldR;
 
-      // Glowing arc rippling along the shield ring
       ctx.save();
       ctx.strokeStyle = rp.color;
       ctx.globalAlpha = alpha * 0.92;
@@ -443,14 +672,12 @@
       ctx.arc(cx, cy, shieldR, rp.angle - spread, rp.angle + spread);
       ctx.stroke();
 
-      // Secondary outer ripple halo on the shield surface
       ctx.globalAlpha = alpha * 0.55;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.arc(ix, iy, 5 + rp.t * 22, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Bright impact flare right on the shield edge
       const ig = ctx.createRadialGradient(ix, iy, 1, ix, iy, 14 * (1 - rp.t * 0.4));
       ig.addColorStop(0, '#FFFFFF');
       ig.addColorStop(0.35, rp.color);
@@ -485,7 +712,7 @@
       ctx.restore();
     }
 
-    // Orbiting miners (or graceful default ambient orbiters if 0 miners yet)
+    // Orbiting miners (unified orbital direction)
     const miners = (state.miners && state.miners.length > 0)
       ? state.miners
       : [
@@ -493,11 +720,6 @@
           { worker: 'Spark Ready', port_name: 'Spark', ambient: true },
           { worker: 'SV2 Ready', port_name: 'SV2', ambient: true }
         ];
-
-    const fsOverlay = document.getElementById('fsOverlay');
-    const isPure = fullscreen && fsOverlay && fsOverlay.classList.contains('pure');
-    const fsLabelsOff = fullscreen && fsOverlay && fsOverlay.classList.contains('no-labels');
-    const ptr = fullscreen ? hoverState.fs : hoverState.dash;
 
     miners.forEach((m, idx) => {
       const ring = rings[idx % rings.length];
@@ -522,7 +744,7 @@
 
       drawMinerObject(ctx, x, y, col, visuals.objectStyle, m.port_name, ang);
 
-      // Worker labels (respecting Pure Space, Fullscreen Labels toggle, and Settings: always / hover / off)
+      // Worker labels
       if (!m.ambient && !isPure && !fsLabelsOff) {
         const distPtr = Math.hypot(ptr.x - x, ptr.y - y);
         const hovered = distPtr < 28;
@@ -541,7 +763,7 @@
       }
     });
 
-    // Normal share-pulse beams: fly from worker to the OUTER forcefield ring (r = shieldR), NEVER into the cube!
+    // Normal share-pulse beams: strike outer shield ring when armed, or reach the open aura when shield is down
     for (let i = shareBeams.length - 1; i >= 0; i--) {
       const bm = shareBeams[i];
       bm.t += dt * 2.15;
@@ -549,16 +771,14 @@
         shareBeams.splice(i, 1);
         continue;
       }
-      // Re-anchor to live worker position if available
       const livePos = bm.worker ? workerPositions.get(bm.worker) : null;
       const sx0 = cx + (livePos ? livePos.nx : bm.ox) * sz;
       const sy0 = cy + (livePos ? livePos.ny : bm.oy) * sz;
       const angleToCenter = Math.atan2(sy0 - cy, sx0 - cx);
-      // Target point sits squarely ON the outer forcefield shield ring!
-      const tx = cx + Math.cos(angleToCenter) * shieldR;
-      const ty = cy + Math.sin(angleToCenter) * shieldR;
+      const targetR = shieldIntegrity > 0.02 ? shieldR : (sz * 1.05);
+      const tx = cx + Math.cos(angleToCenter) * targetR;
+      const ty = cy + Math.sin(angleToCenter) * targetR;
 
-      // Head travels from worker (0) -> outer shield (0.85), then triggers shield ripple!
       const prog = Math.min(1, bm.t / 0.85);
       const tailProg = Math.max(0, prog - 0.32);
       const hx = sx0 + (tx - sx0) * prog;
@@ -568,7 +788,9 @@
 
       if (prog >= 1 && !bm.impacted) {
         bm.impacted = true;
-        shieldRipples.push({ angle: angleToCenter, color: bm.color, t: 0 });
+        if (shieldIntegrity > 0.02) {
+          shieldRipples.push({ angle: angleToCenter, color: bm.color, t: 0 });
+        }
       }
 
       if (prog < 1) {
@@ -594,6 +816,7 @@
     }
 
     // Block Found Celebrations: winning beam shatters shield & penetrates straight into the centre block cube!
+    let showingCelBanner = false;
     for (let i = blockCelebrations.length - 1; i >= 0; i--) {
       const cel = blockCelebrations[i];
       cel.t += dt;
@@ -605,8 +828,6 @@
       const sy0 = cy + cel.oy * sz;
       const ang = Math.atan2(sy0 - cy, sx0 - cx);
 
-      // Phase 1 (0 -> 0.45s): heavy winning beam strikes shield -> shatters it!
-      // Phase 2 (0.45 -> 0.9s): winning beam breaks right through into the centre cube (cx, cy)!
       if (cel.t < 1.1) {
         const p = Math.min(1, cel.t / 0.85);
         const hx = sx0 + (cx - sx0) * p;
@@ -631,7 +852,6 @@
         ctx.restore();
       }
 
-      // Golden shockwave rings expanding from the block cube after impact
       if (cel.t >= 0.65) {
         const waveT = (cel.t - 0.65) / 2.2;
         if (waveT < 1) {
@@ -644,8 +864,8 @@
           ctx.stroke();
           ctx.restore();
         }
-        // Celebratory banner above cube
         if (!isPure) {
+          showingCelBanner = true;
           const fade = cel.t > cel.duration - 1.2 ? (cel.duration - cel.t) / 1.2 : 1;
           ctx.save();
           ctx.globalAlpha = Math.max(0, Math.min(1, fade));
@@ -661,6 +881,20 @@
         }
       }
     }
+
+    // Persistent 100-Confirmation Maturity HUD badge while forcefield is OPEN
+    if (maturity && !isPure && !showingCelBanner) {
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#FEF08A';
+      ctx.font = '700 ' + Math.max(11, Math.round(sz * 0.155)) + 'px Orb, sans-serif';
+      const label = (maturity.is_test ? '[TEST] ' : '') + 'BLOCK FOUND · ' + (maturity.confirmations || 0) + '/100 CONFIRMING';
+      ctx.fillText(label, cx, cy - sz * 1.88);
+      ctx.fillStyle = '#CBD5E1';
+      ctx.font = '600 ' + Math.max(10, Math.round(sz * 0.115)) + 'px Inter, sans-serif';
+      ctx.fillText('#' + Number(maturity.height || 0).toLocaleString() + ' · ' + (maturity.finder_worker || 'Miner') + ' · Shield Open Until Mature', cx, cy - sz * 1.62);
+      ctx.restore();
+    }
   }
 
   window.HCUK_CosmosState = {
@@ -670,12 +904,17 @@
     difficulty: 0,
     best_share: 0,
     miners: [],
+    active_maturity: { active: false, count: 0 },
+    lan_peers: [],
     visuals: {
       cosmos_object_style: 'auto',
       cosmos_worker_labels: 'always',
       cosmos_share_pulses: true,
       cosmos_orbit_speed: 'normal',
-      cosmos_block_style: 'gold'
+      cosmos_block_style: 'gold',
+      cosmos_cube_motion: 'rotating',
+      cosmos_distant_group: 'pool',
+      cosmos_burn_in_drift: true
     }
   };
 
@@ -702,7 +941,11 @@
     const dt = Math.min(0.05, Math.max(0.001, nowT - lastFrameT));
     lastFrameT = nowT;
     const visuals = getVisuals(window.HCUK_CosmosState);
-    simTime += dt * speedMultiplier(visuals.orbitSpeed);
+    const mult = speedMultiplier(visuals.orbitSpeed);
+    simTime += dt * mult;
+    if (visuals.cubeMotion !== 'static') {
+      cubeSpinTime += dt * (mult === 0 ? 0.35 : Math.min(1.5, mult));
+    }
 
     const dashCanvas = document.getElementById('dashCosmos');
     if (dashCanvas && dashCanvas.offsetParent !== null) {

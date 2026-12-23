@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HashChaser BTC Solo Pool · Sortem Venor</title>
+  <title>HashChaser BTC Pool · Sortem Venor</title>
   <link rel="stylesheet" href="/app.css" />
 </head>
 <body>
@@ -11,7 +11,7 @@
     <div class="brand">
       <img src="/logo.png" alt="HashChaser" />
       <div>
-        <div class="t">HashChaser <span>BTC Pool</span> <span class="badge b-orbit" style="font-size:10px;vertical-align:middle;margin-left:4px">v1.0.0-beta.2</span></div>
+        <div class="t">HashChaser <span>BTC Pool</span> <span class="badge b-orbit" style="font-size:10px;vertical-align:middle;margin-left:4px">v1.0.0-beta.3</span></div>
         <div class="s">SORTEM VENOR</div>
       </div>
     </div>
@@ -222,14 +222,19 @@
       <div class="two-col">
         <!-- Leaderboard -->
         <div class="card">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-            <div class="ct">Per-Worker &amp; Pool Best Shares Leaderboard</div>
-            <span class="dim" style="font-size:11px">Includes offline historical bests</span>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap">
+            <div class="ct">TOP SHARES · ALL TIME</div>
+            <span class="badge b-orbit" id="bsTopCount">0 STORED</span>
           </div>
-          <table>
-            <thead><tr><th>#</th><th>Worker</th><th>Port</th><th>Best Share</th><th>% of Diff</th><th>Date (UTC)</th></tr></thead>
-            <tbody id="bsLeaderboardBody"></tbody>
-          </table>
+          <div style="overflow-x:auto">
+            <table>
+              <thead><tr><th>RANK</th><th>DIFFICULTY</th><th>% OF DIFF</th><th>DATE &amp; TIME (GMT)</th><th>WORKER</th><th>PORT</th><th>UPTIME</th></tr></thead>
+              <tbody id="bsLeaderboardBody"></tbody>
+            </table>
+          </div>
+          <div id="bsShowMoreWrap" style="margin-top:10px;text-align:center;display:none">
+            <button class="btn sm" id="btnBsShowMore" onclick="toggleTopSharesMore()">SHOW MORE</button>
+          </div>
         </div>
 
         <!-- Rolling 13-Month Archive & CSV Exports -->
@@ -280,7 +285,10 @@
             <div class="ct" style="font-size:13px;color:var(--text)">Blocks Found &amp; Earnings Log</div>
             <div class="muted" style="font-size:12px">Tax-ready · GBP value frozen at the exact moment each block is found</div>
           </div>
-          <div class="pill upt" id="blocksLockBadge">🔓 Optional Lock: OFF (Enable in Settings)</div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <div class="pill upt" id="blocksLockBadge">🔓 Optional Lock: OFF (Enable in Settings)</div>
+            <button class="btn sm" id="btnLockBlocksNow" style="display:none" onclick="lockBlocksNow()">🔒 Lock Now</button>
+          </div>
         </div>
 
         <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:14px">
@@ -521,9 +529,16 @@
                 <input type="number" step="0.005" id="setElecRate" style="width:100%" />
               </div>
             </div>
-            <div class="port-row" style="margin:0">
+            <div class="port-row">
               <span style="font-size:12.5px">ZMQ instant block templates (pruned-node compatible)</span>
               <label class="switch"><input type="checkbox" id="setZMQ"><span class="slider"></span></label>
+            </div>
+            <div class="port-row" style="margin:0">
+              <div>
+                <div style="font-size:12.5px;font-weight:600">Share Health Counters</div>
+                <div class="dim" style="font-size:11px">Reset accepted/rejected/stale counters (Best Shares &amp; Blocks stay untouched)</div>
+              </div>
+              <button class="btn sm" onclick="resetShareHealth()">Reset Share Counters</button>
             </div>
           </div>
 
@@ -571,9 +586,48 @@
                 </select>
               </div>
             </div>
-            <div class="port-row" style="margin:0">
+              <div>
+                <div class="dim" style="font-size:11px;margin-bottom:4px">Centre Block Motion</div>
+                <select id="setCosmosCubeMotion" style="width:100%">
+                  <option value="rotating">Rotating 3D (Default)</option>
+                  <option value="static">Static Isometric</option>
+                </select>
+              </div>
+              <div>
+                <div class="dim" style="font-size:11px;margin-bottom:4px">Fullscreen Burn-In Drift</div>
+                <select id="setCosmosBurnInDrift" style="width:100%">
+                  <option value="on">On (Default)</option>
+                  <option value="off">Off</option>
+                </select>
+              </div>
+            </div>
+            <div class="port-row">
               <span style="font-size:12.5px">Share pulse beams &amp; forcefield impact ripples</span>
               <label class="switch"><input type="checkbox" id="setCosmosSharePulses" checked><span class="slider"></span></label>
+            </div>
+            <div class="port-row">
+              <div>
+                <div style="font-size:12.5px;font-weight:600">Distant Network Pools (LAN Scanner)</div>
+                <div class="dim" style="font-size:11px">Read-only RFC1918 scan for other live miners to orbit their real pool in Fullscreen</div>
+              </div>
+              <label class="switch"><input type="checkbox" id="setLanScanEnabled" checked><span class="slider"></span></label>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px">
+              <div>
+                <div class="dim" style="font-size:11px;margin-bottom:4px">Distant Pool Grouping</div>
+                <select id="setCosmosDistantGroup" style="width:100%">
+                  <option value="pool">Group by Pool (Default)</option>
+                  <option value="ticker">Group by Ticker</option>
+                </select>
+              </div>
+              <div>
+                <div class="dim" style="font-size:11px;margin-bottom:4px">LAN Subnet Override (optional)</div>
+                <input type="text" id="setLanScanCIDR" placeholder="Auto-detect /24" style="width:100%" class="mono" />
+              </div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;gap:8px">
+              <span id="lanScanStatusLine" class="dim" style="font-size:11px">LAN scan: auto-detecting subnet…</span>
+              <button class="btn sm" onclick="triggerLanScan()">Scan Now</button>
             </div>
           </div>
 
@@ -621,8 +675,18 @@
           <div class="card">
             <div class="ct" style="margin-bottom:8px">Support · Buy Me a Coffee</div>
             <p class="muted" style="font-size:12.5px;line-height:1.5;margin-bottom:10px">
-              HashChaser BTC Solo Pool is free &amp; open-source forever (0% default solo fee). If it helps your home mining, a coffee is always appreciated, never required.
+              HashChaser BTC Pool is free &amp; open-source forever (0% default solo fee). If it helps your home mining, a coffee is always appreciated, never required.
             </p>
+            <div class="qr-grid">
+              <div class="qr-card">
+                <span class="badge b-orbit">⚡ Lightning</span>
+                <div class="qr-box" id="qrLightning"></div>
+              </div>
+              <div class="qr-card">
+                <span class="badge b-sv2">₿ On-Chain BTC</span>
+                <div class="qr-box" id="qrBitcoin"></div>
+              </div>
+            </div>
             <div class="dim" style="font-size:11px;margin-bottom:4px">Lightning address</div>
             <div style="display:flex;gap:8px;margin-bottom:10px">
               <input type="text" id="setDonationLightning" readonly style="flex:1" class="mono" />
@@ -666,13 +730,14 @@
   </div>
 
   <footer class="foot">
-    <span>HashChaser BTC Solo Pool · v1.0.0-beta.2</span>
+    <span>HashChaser BTC Pool · v1.0.0-beta.3</span>
     <span>Designed, directed, and hardware-tested by @HashChaserUK · Built with Grok Bot</span>
     <span class="orb">SORTEM VENOR</span>
   </footer>
 
   <div class="toast" id="toast"></div>
 
+  <script src="/qr.js"></script>
   <script src="/cosmos.js"></script>
   <script src="/app.js"></script>
 </body>

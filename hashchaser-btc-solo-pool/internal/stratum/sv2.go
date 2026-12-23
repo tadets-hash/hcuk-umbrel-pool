@@ -258,17 +258,22 @@ func (s *sv2Session) handleFrame(msgType uint8, payload []byte) {
 			s.bestShare = shareDiff
 		}
 		s.recentShares = append(s.recentShares, shareWindowItem{ts: now, diff: diff})
+		uptimeSec := int64(now.Sub(s.connectedAt).Seconds())
+		if uptimeSec < 0 {
+			uptimeSec = 0
+		}
 		s.mu.Unlock()
 
 		_ = s.engine.db.RecordShare(storage.ShareInput{
-			Time:         now,
-			Worker:       worker,
-			Address:      addr,
-			PortName:     s.portSpec.Name,
-			AssignedDiff: diff,
-			ShareDiff:    shareDiff,
-			Accepted:     true,
-			LatencyMs:    0.4,
+			Time:            now,
+			Worker:          worker,
+			Address:         addr,
+			PortName:        s.portSpec.Name,
+			AssignedDiff:    diff,
+			ShareDiff:       shareDiff,
+			Accepted:        true,
+			LatencyMs:       0.4,
+			WorkerUptimeSec: uptimeSec,
 		})
 
 		// SubmitSharesSuccess: channel_id(4) + last_seq(4) + new_submits_accepted_count(4) + new_shares_sum(8)

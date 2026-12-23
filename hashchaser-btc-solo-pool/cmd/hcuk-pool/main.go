@@ -10,6 +10,7 @@ import (
 
 	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/bitcoin"
 	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/config"
+	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/lan"
 	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/storage"
 	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/stratum"
 	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/web"
@@ -36,7 +37,11 @@ func main() {
 	}
 	defer engine.Stop()
 
-	webSrv := web.NewServer(cfg, db, engine)
+	lanScanner := lan.NewScanner(cfg, engine.Settings, engine.ActiveMinerIPs)
+	lanScanner.Start()
+	defer lanScanner.Stop()
+
+	webSrv := web.NewServer(cfg, db, engine, lanScanner)
 	go func() {
 		if err := webSrv.Start(); err != nil {
 			log.Printf("[web] server error: %v", err)

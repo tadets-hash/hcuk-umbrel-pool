@@ -166,10 +166,30 @@ tr:last-child td { border-bottom: none; }
   padding: 11px 12px; position: relative;
 }
 .ms-card.filling { opacity: 0.56; }
+.ms-card.live24h {
+  border-color: rgba(247,147,26,.62);
+  box-shadow: 0 0 14px rgba(247,147,26,.13);
+  background: linear-gradient(145deg, rgba(247,147,26,.07), #111622 68%);
+}
+.ms-live {
+  position: absolute; top: 8px; right: 8px; font-size: 9.5px; font-weight: 800;
+  letter-spacing: 0.9px; color: #FDBA4D; background: rgba(247,147,26,.16);
+  border: 1px solid rgba(247,147,26,.55); border-radius: 6px; padding: 1px 6px;
+}
 .ms-card.alltime {
   border-color: rgba(247,147,26,.8);
   box-shadow: 0 0 18px rgba(247,147,26,.18);
   background: linear-gradient(145deg, rgba(247,147,26,.09), #111622 65%);
+}
+.qr-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+@media (max-width: 640px) { .qr-grid { grid-template-columns: 1fr; } }
+.qr-card {
+  background: #0B0F18; border: 1px solid var(--border); border-radius: 10px;
+  padding: 10px; display: flex; flex-direction: column; align-items: center; gap: 7px;
+}
+.qr-box {
+  background: #FFFFFF; border-radius: 8px; padding: 6px; display: inline-flex;
+  align-items: center; justify-content: center; box-shadow: 0 2px 10px rgba(0,0,0,.35);
 }
 .ms-card .v { font-family: 'Orb', sans-serif; font-size: 18px; font-weight: 700; margin: 5px 0 4px; }
 .ms-fill {

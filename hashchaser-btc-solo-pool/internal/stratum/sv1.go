@@ -423,10 +423,11 @@ func (s *sv1Session) handleSubmit(req sv1Request) {
 		return
 	}
 	job, ok := s.jobs[jobID]
-	assignedDiff := s.currentDiff
+	jobDiff := s.currentDiff
 	if ok && job.diff > 0 {
-		assignedDiff = job.diff
+		jobDiff = job.diff
 	}
+	assignedDiff := jobDiff
 	if s.prevDiff > 0 && recvAt.Before(s.prevDiffUntil) && s.prevDiff < assignedDiff {
 		assignedDiff = s.prevDiff
 	}
@@ -435,6 +436,7 @@ func (s *sv1Session) handleSubmit(req sv1Request) {
 	en1 := s.extranonce1
 	vRoll := s.versionRolling
 	vMask := s.versionMask
+	connectedAt := s.connectedAt
 	s.mu.Unlock()
 
 	if !ok {
@@ -506,7 +508,17 @@ func (s *sv1Session) handleSubmit(req sv1Request) {
 		return
 	}
 
-	// Accepted share!
+	// Accepted share! Credit full job difficulty whenever the share meets jobDiff
+	// (only fall back to prevDiff/assignedDiff for genuinely in-flight lower-diff shares).
+	creditedDiff := assignedDiff
+	if isBlock || shareDiff >= jobDiff*0.999 {
+		creditedDiff = jobDiff
+	}
+	uptimeSec := int64(recvAt.Sub(connectedAt).Seconds())
+	if uptimeSec < 0 {
+		uptimeSec = 0
+	}
+
 	s.mu.Lock()
 	s.accepted++
 	s.lastShareAt = recvAt
@@ -515,20 +527,21 @@ func (s *sv1Session) handleSubmit(req sv1Request) {
 	}
 	s.latencySumMs += latencyMs
 	s.latencyCount++
-	s.recentShares = append(s.recentShares, shareWindowItem{ts: recvAt, diff: assignedDiff})
+	s.recentShares = append(s.recentShares, shareWindowItem{ts: recvAt, diff: creditedDiff})
 	s.sharesSinceVD++
 	s.mu.Unlock()
 
 	_ = s.engine.db.RecordShare(storage.ShareInput{
-		Time:         recvAt,
-		Worker:       worker,
-		Address:      addr,
-		PortName:     s.portSpec.Name,
-		AssignedDiff: assignedDiff,
-		ShareDiff:    shareDiff,
-		Accepted:     true,
-		LatencyMs:    latencyMs,
-		FamilyPool:   s.portSpec.IsFamily,
+		Time:            recvAt,
+		Worker:          worker,
+		Address:         addr,
+		PortName:        s.portSpec.Name,
+		AssignedDiff:    creditedDiff,
+		ShareDiff:       shareDiff,
+		Accepted:        true,
+		LatencyMs:       latencyMs,
+		FamilyPool:      s.portSpec.IsFamily,
+		WorkerUptimeSec: uptimeSec,
 	})
 
 	s.sendResult(req.ID, true, nil)
@@ -607,7 +620,7 @@ func (s *sv1Session) recordReject(worker, addr string, assignedDiff float64, sta
 }
 
 func (s *sv1Session) maybeAdjustVarDiff() {
-	const targetTimePerShare = 15.0 // seconds
+	const targetTimePerShare = 10.0 // seconds
 	s.mu.Lock()
 	elapsed := time.Since(s.lastVarDiffAt).Seconds()
 	if elapsed < 30 || s.sharesSinceVD < 4 {

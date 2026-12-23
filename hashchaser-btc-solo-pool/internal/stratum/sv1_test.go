@@ -258,3 +258,85 @@ func TestSV1VersionRollingConfigureAndSubmit(t *testing.T) {
 		t.Fatalf("expected version-rolling share to be ACCEPTED, got: %+v", subMsgs[0])
 	}
 }
+
+func TestSV1VarDiffStepUpCreditsFullJobDiffForHashrate(t *testing.T) {
+	sess, _, sc := newTestSV1Session(t, 0.00001)
+
+	authCh := readMessagesAsync(sc, 3)
+	sess.handleRequest(sv1Request{
+		ID:     1,
+		Method: "mining.authorize",
+		Params: json.RawMessage(`["bc1q7n70rumyv6lvu8avpml0c3uggvssfu52egum3q.Alnitak","x"]`),
+	})
+	<-authCh
+
+	var job1ID string
+	for id := range sess.jobs {
+		job1ID = id
+	}
+
+	// Simulate VarDiff stepping up 4x (0.00005 -> 0.0002) with active 60s prevDiff grace window
+	vdCh := readMessagesAsync(sc, 2)
+	sess.mu.Lock()
+	sess.prevDiff = 0.00005
+	sess.prevDiffUntil = time.Now().UTC().Add(60 * time.Second)
+	sess.currentDiff = 0.0002
+	sess.connectedAt = time.Now().UTC().Add(-100 * time.Second)
+	sess.mu.Unlock()
+	sess.sendDifficulty(0.0002)
+	tpl, _, _, _ := sess.engine.TemplateState()
+	sess.pushJob(tpl, false)
+	<-vdCh
+
+	var job2 *sv1Job
+	for id, j := range sess.jobs {
+		if id != job1ID {
+			job2 = j
+		}
+	}
+	if job2 == nil || job2.diff != 0.0002 {
+		t.Fatalf("expected job2 diff 0.0002, got %+v", job2)
+	}
+
+	// 1) Share meeting full job2.diff (0.0002) during grace window MUST credit 0.0002 (NOT prevDiff 0.00005)!
+	en2High, ntimeHigh, nonceHigh, _ := mineShare(t, job2, sess.extranonce1, 0, 0, 0.0002, 0)
+	ch1 := readMessagesAsync(sc, 1)
+	p1, _ := json.Marshal([]string{"bc1q7n70rumyv6lvu8avpml0c3uggvssfu52egum3q.Alnitak", job2.id, en2High, ntimeHigh, nonceHigh})
+	sess.handleRequest(sv1Request{ID: 2, Method: "mining.submit", Params: p1})
+	m1 := <-ch1
+	if res, _ := m1[0]["result"].(bool); !res {
+		t.Fatalf("expected high share to be ACCEPTED, got: %+v", m1[0])
+	}
+
+	sess.mu.Lock()
+	if len(sess.recentShares) != 1 || sess.recentShares[0].diff != 0.0002 {
+		got := sess.recentShares
+		sess.mu.Unlock()
+		t.Fatalf("expected credited diff 0.0002 for high share during grace window, got %+v", got)
+	}
+	sess.mu.Unlock()
+
+	snapAfterHigh := sess.snapshot(time.Now().UTC())
+	expectedHPS := (0.0002 * 4294967296.0) / 100.0
+	if snapAfterHigh.HashrateHPS < expectedHPS*0.85 {
+		t.Fatalf("expected snapshot hashrate ~%.1f H/s (full jobDiff), got %.1f H/s", expectedHPS, snapAfterHigh.HashrateHPS)
+	}
+
+	// 2) In-flight share meeting prevDiff (0.00005) but < job2.diff (0.0002) MUST still be ACCEPTED and credited at prevDiff
+	en2Low, ntimeLow, nonceLow, _ := mineShare(t, job2, sess.extranonce1, 0, 0, 0.00005, 0.00018)
+	ch2 := readMessagesAsync(sc, 1)
+	p2, _ := json.Marshal([]string{"bc1q7n70rumyv6lvu8avpml0c3uggvssfu52egum3q.Alnitak", job2.id, en2Low, ntimeLow, nonceLow})
+	sess.handleRequest(sv1Request{ID: 3, Method: "mining.submit", Params: p2})
+	m2 := <-ch2
+	if res, _ := m2[0]["result"].(bool); !res {
+		t.Fatalf("expected in-flight prevDiff share to be ACCEPTED, got: %+v", m2[0])
+	}
+
+	sess.mu.Lock()
+	if len(sess.recentShares) != 2 || sess.recentShares[1].diff != 0.00005 {
+		got := sess.recentShares
+		sess.mu.Unlock()
+		t.Fatalf("expected credited diff 0.00005 for in-flight lower-diff share, got %+v", got)
+	}
+	sess.mu.Unlock()
+}

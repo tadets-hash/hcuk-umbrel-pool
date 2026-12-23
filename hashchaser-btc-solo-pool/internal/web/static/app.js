@@ -5,6 +5,8 @@ let bsPort = 'all';
 let unlockedPassword = '';
 let cachedSettings = null;
 let lastDash = null;
+let cachedTopShares = [];
+let topSharesExpanded = false;
 
 function toast(msg) {
   const el = document.getElementById('toast');
@@ -245,14 +247,20 @@ async function loadDashboard() {
       difficulty: d.node.difficulty,
       best_share: k.pool_best_share,
       miners: d.miners || [],
+      active_maturity: d.active_maturity || { active: false, count: 0 },
+      lan_peers: d.lan_peers || [],
       visuals: {
         cosmos_object_style: st.cosmos_object_style || 'auto',
         cosmos_worker_labels: st.cosmos_worker_labels || 'always',
         cosmos_share_pulses: st.cosmos_share_pulses !== false,
         cosmos_orbit_speed: st.cosmos_orbit_speed || 'normal',
-        cosmos_block_style: st.cosmos_block_style || 'gold'
+        cosmos_block_style: st.cosmos_block_style || 'gold',
+        cosmos_cube_motion: st.cosmos_cube_motion || 'rotating',
+        cosmos_distant_group: st.cosmos_distant_group || 'pool',
+        cosmos_burn_in_drift: st.cosmos_burn_in_drift !== false
       }
     };
+    updateLanScanStatusLine(d.lan_scan_status);
     const fsPorts = document.getElementById('fsPortsBanner');
     if (fsPorts) {
       const pColors = { Spark: '#38BDF8', Orbit: '#F7931A', Supernova: '#A855F7', SV2: '#22C55E', Family: '#F472B6' };
@@ -324,8 +332,11 @@ async function loadBestShares() {
   const r1 = document.getElementById('msRow1');
   const r2 = document.getElementById('msRow2');
   const renderCard = (w, isAllTime) => {
-    const cls = 'ms-card' + (w.filling ? ' filling' : '') + (isAllTime ? ' alltime' : '');
-    const fillTag = w.filling ? '<span class="ms-fill">filling &lt; ' + w.days + 'd</span>' : '';
+    const isLive24h = (w.days === 1 && w.best_diff > 0);
+    const cls = 'ms-card' + (w.filling ? ' filling' : '') + (isLive24h ? ' live24h' : '') + (isAllTime ? ' alltime' : '');
+    const fillTag = w.filling
+      ? '<span class="ms-fill">filling &lt; ' + w.days + 'd</span>'
+      : (isLive24h ? '<span class="ms-live">LIVE</span>' : '');
     const by = w.worker ? ('by <b>' + w.worker + '</b> ' + (w.port_name ? portBadge(w.port_name) : '')) : '<span class="dim">no shares yet</span>';
     return '<div class="' + cls + '">' + fillTag +
       '<div class="ct">' + w.label + '</div>' +
@@ -400,14 +411,10 @@ async function loadBestShares() {
       '<div class="bar-lbl">' + lbl + '</div></div>';
   }).join('');
 
-  // Leaderboard
-  const lb = document.getElementById('bsLeaderboardBody');
-  const rows = d.leaderboard || [];
-  lb.innerHTML = rows.length === 0
-    ? '<tr><td colspan="6" class="muted" style="text-align:center;padding:18px">No shares recorded yet</td></tr>'
-    : rows.map((e, i) => '<tr><td class="dim">' + (i + 1) + '</td><td><b>' + e.worker + '</b></td><td>' + portBadge(e.port_name) + '</td>' +
-        '<td class="mono org">' + fmtDiff(e.best_diff) + '</td><td class="mono">' + (e.pct_of_diff || 0).toFixed(4) + '%</td>' +
-        '<td class="mono dim">' + new Date(e.timestamp * 1000).toISOString().slice(0, 10) + '</td></tr>').join('');
+  // Top 100 All-Time Individual Shares Leaderboard (hcukOS style)
+  cachedTopShares = d.top_shares || [];
+  topSharesExpanded = false;
+  renderTopSharesTable();
 
   // Archive
   const arch = document.getElementById('bsArchiveList');
@@ -415,6 +422,64 @@ async function loadBestShares() {
     '<div class="port-row"><span class="mono"><b>' + a.month + '</b> · ' + a.share_count + ' shares · Best ' + fmtDiff(a.best_diff) + '</span>' +
     '<a class="btn sm" href="/api/export/best-shares.csv?scope=month&month=' + a.month + '">↓ CSV</a></div>'
   ).join('');
+}
+
+function fmtGMT(ts) {
+  if (!ts) return '—';
+  const d = new Date(ts * 1000);
+  return d.toISOString().replace('T', ' ').slice(0, 19) + ' GMT';
+}
+
+function fmtShortUptime(sec) {
+  sec = Math.max(0, Math.floor(sec || 0));
+  if (sec <= 0) return '—';
+  const d = Math.floor(sec / 86400);
+  const h = Math.floor((sec % 86400) / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const sc = sec % 60;
+  if (d > 0) return d + 'd ' + h + 'h ' + m + 'm';
+  if (h > 0) return h + 'h ' + m + 'm';
+  if (m > 0) return m + 'm ' + sc + 's';
+  return sc + 's';
+}
+
+function renderTopSharesTable() {
+  const lb = document.getElementById('bsLeaderboardBody');
+  const cntBadge = document.getElementById('bsTopCount');
+  const moreWrap = document.getElementById('bsShowMoreWrap');
+  const moreBtn = document.getElementById('btnBsShowMore');
+  const rows = cachedTopShares || [];
+  if (cntBadge) cntBadge.textContent = rows.length + ' STORED';
+  if (rows.length === 0) {
+    lb.innerHTML = '<tr><td colspan="7" class="muted" style="text-align:center;padding:18px">No shares recorded yet</td></tr>';
+    if (moreWrap) moreWrap.style.display = 'none';
+    return;
+  }
+  const visible = topSharesExpanded ? rows : rows.slice(0, 10);
+  lb.innerHTML = visible.map(e =>
+    '<tr>' +
+      '<td class="mono dim">#' + e.rank + '</td>' +
+      '<td class="mono org"><b>' + fmtDiff(e.share_diff) + '</b></td>' +
+      '<td class="mono">' + (e.pct_of_diff || 0).toFixed(4) + '%</td>' +
+      '<td class="mono dim">' + fmtGMT(e.ts) + '</td>' +
+      '<td><b>' + (e.worker || '—') + '</b></td>' +
+      '<td>' + portBadge(e.port || '') + '</td>' +
+      '<td class="mono dim">' + fmtShortUptime(e.uptime_sec) + '</td>' +
+    '</tr>'
+  ).join('');
+  if (moreWrap && moreBtn) {
+    if (rows.length > 10) {
+      moreWrap.style.display = 'block';
+      moreBtn.textContent = topSharesExpanded ? 'SHOW LESS' : ('SHOW MORE (' + (rows.length - 10) + ' LEFT)');
+    } else {
+      moreWrap.style.display = 'none';
+    }
+  }
+}
+
+function toggleTopSharesMore() {
+  topSharesExpanded = !topSharesExpanded;
+  renderTopSharesTable();
 }
 
 async function loadHeatmap() {
@@ -470,6 +535,8 @@ async function loadBlocks() {
   document.getElementById('blocksLockGate').style.display = 'none';
   document.getElementById('blocksContent').style.display = 'block';
   document.getElementById('blocksLockBadge').textContent = d.privacy_enabled ? '🔒 Privacy Lock: ON (Unlocked)' : '🔓 Optional Lock: OFF (Enable in Settings)';
+  const lockBtn = document.getElementById('btnLockBlocksNow');
+  if (lockBtn) lockBtn.style.display = d.privacy_enabled ? 'inline-flex' : 'none';
   document.getElementById('blkCount').innerHTML = (d.count || 0) + ' <small>blocks</small>';
   document.getElementById('blkTotalBTC').innerHTML = (d.total_btc || 0).toFixed(4) + ' <small>BTC</small>';
   document.getElementById('blkTotalGBP').innerHTML = '£' + Number(d.total_gbp || 0).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' <small>GBP</small>';
@@ -497,11 +564,20 @@ async function loadBlocks() {
       '<td class="mono muted" title="' + b.payout_wallet + '">' + b.short_wallet + '</td>' +
       '<td><a class="badge b-orbit mono" style="text-decoration:none" target="_blank" href="' + mempoolBase + '/block/' + b.block_hash + '">' + Number(b.height).toLocaleString() + '</a></td>' +
       '<td class="mono">' + sub + ' + ' + fee + ' BTC</td>' +
-      '<td class="mono grn">£' + Number(b.fiat_value_gbp).toLocaleString('en-GB', { minimumFractionDigits: 2 }) + '</td>' +
+      '<td class="mono grn">£' + Number(b.fiat_value_gbp).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '</td>' +
       '<td><span class="' + matCls + '"><i style="width:' + b.confirmations + '%"></i></span>' + matTxt + '</td>' +
       '<td><b>' + b.finder_worker + '</b> ' + portBadge(b.port_name) + ' <span class="badge b-off">' + b.pool_mode + '</span></td>' +
       '</tr>';
   }).join('');
+}
+
+function lockBlocksNow() {
+  unlockedPassword = '';
+  try { sessionStorage.removeItem('hcuk_privacy_pw'); } catch (_) {}
+  const inp = document.getElementById('unlockBlocksPw');
+  if (inp) inp.value = '';
+  toast('Blocks & Earnings locked');
+  loadBlocks();
 }
 
 async function unlockBlocks() {
@@ -608,9 +684,25 @@ async function loadSettings() {
   document.getElementById('setCosmosWorkerLabels').value = s.cosmos_worker_labels || 'always';
   document.getElementById('setCosmosOrbitSpeed').value = s.cosmos_orbit_speed || 'normal';
   document.getElementById('setCosmosBlockStyle').value = s.cosmos_block_style || 'gold';
+  document.getElementById('setCosmosCubeMotion').value = s.cosmos_cube_motion || 'rotating';
+  document.getElementById('setCosmosBurnInDrift').value = (s.cosmos_burn_in_drift === false) ? 'off' : 'on';
   document.getElementById('setCosmosSharePulses').checked = s.cosmos_share_pulses !== false;
-  document.getElementById('setDonationAddr').value = s.donation_address || '';
-  document.getElementById('setDonationLightning').value = s.donation_lightning || 'chasingtheblocks@mannabitcoin.com';
+  document.getElementById('setLanScanEnabled').checked = s.lan_scan_enabled !== false;
+  document.getElementById('setCosmosDistantGroup').value = s.cosmos_distant_group || 'pool';
+  document.getElementById('setLanScanCIDR').value = s.lan_scan_cidr || '';
+  const btcAddr = s.donation_address || 'bc1q7n70rumyv6lvu8avpml0c3uggvssfu52egum3q';
+  const lnAddr = s.donation_lightning || 'chasingtheblocks@mannabitcoin.com';
+  document.getElementById('setDonationAddr').value = btcAddr;
+  document.getElementById('setDonationLightning').value = lnAddr;
+  if (window.HCUK_QRCodeSVG) {
+    const qrLn = document.getElementById('qrLightning');
+    const qrBtc = document.getElementById('qrBitcoin');
+    if (qrLn) qrLn.innerHTML = window.HCUK_QRCodeSVG('lightning:' + lnAddr, 136);
+    if (qrBtc) qrBtc.innerHTML = window.HCUK_QRCodeSVG('bitcoin:' + btcAddr, 136);
+  }
+  if (lastDash && lastDash.lan_scan_status) {
+    updateLanScanStatusLine(lastDash.lan_scan_status);
+  }
 
   const pBadge = document.getElementById('privStatusBadge');
   pBadge.textContent = d.privacy_locked ? 'ON' : 'OFF';
@@ -668,7 +760,12 @@ async function saveSettings() {
     cosmos_worker_labels: document.getElementById('setCosmosWorkerLabels').value,
     cosmos_orbit_speed: document.getElementById('setCosmosOrbitSpeed').value,
     cosmos_block_style: document.getElementById('setCosmosBlockStyle').value,
-    cosmos_share_pulses: document.getElementById('setCosmosSharePulses').checked
+    cosmos_cube_motion: document.getElementById('setCosmosCubeMotion').value,
+    cosmos_burn_in_drift: document.getElementById('setCosmosBurnInDrift').value !== 'off',
+    cosmos_share_pulses: document.getElementById('setCosmosSharePulses').checked,
+    lan_scan_enabled: document.getElementById('setLanScanEnabled').checked,
+    cosmos_distant_group: document.getElementById('setCosmosDistantGroup').value,
+    lan_scan_cidr: document.getElementById('setLanScanCIDR').value.trim()
   });
   const r = await fetch('/api/settings', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -735,6 +832,10 @@ function connectWS() {
           const p = msg.payload || {};
           if (window.HCUK_TriggerBlockFound) window.HCUK_TriggerBlockFound(p);
           toast((p.is_test ? '⚡ [TEST] BLOCK FOUND! ' : '🎉 BLOCK FOUND! ') + 'Height #' + Number(p.height || 0).toLocaleString());
+          loadDashboard();
+          if (currentPage === 'blocks') loadBlocks();
+        }
+        if (msg.type === 'blocks_cleared') {
           loadDashboard();
           if (currentPage === 'blocks') loadBlocks();
         }
@@ -853,5 +954,54 @@ async function clearTestBlocks() {
     loadDashboard();
   } catch (e) {
     toast('Error clearing test blocks: ' + e.message);
+  }
+}
+
+
+function updateLanScanStatusLine(st) {
+  const el = document.getElementById('lanScanStatusLine');
+  if (!el || !st) return;
+  if (!st.enabled) {
+    el.textContent = 'LAN scan: disabled';
+    return;
+  }
+  if (st.scanning) {
+    el.textContent = 'LAN scan: scanning ' + (st.subnet || 'subnet') + '…';
+    return;
+  }
+  if (st.error) {
+    el.textContent = 'LAN scan: ' + st.error;
+    return;
+  }
+  const sub = st.subnet || 'auto-detecting';
+  const cnt = st.peer_count || 0;
+  const when = st.last_scan_ts ? (' · last ' + new Date(st.last_scan_ts * 1000).toISOString().slice(11, 19) + ' GMT') : '';
+  el.textContent = 'LAN scan (' + sub + '): ' + cnt + ' external miner' + (cnt === 1 ? '' : 's') + when;
+}
+
+async function triggerLanScan() {
+  try {
+    const r = await fetch('/api/lan/scan', { method: 'POST' });
+    const d = await r.json();
+    if (!r.ok || !d.ok) { toast(d.error || 'LAN scan unavailable'); return; }
+    toast('Background LAN scan started — distant pools will update in Cosmos Fullscreen');
+    setTimeout(loadDashboard, 2500);
+  } catch (e) {
+    toast('LAN scan error: ' + e.message);
+  }
+}
+
+async function resetShareHealth() {
+  if (!confirm('Reset Share Health accepted/rejected/stale counters to 0? Your Best Shares leaderboard and Blocks Found will NOT be affected.')) {
+    return;
+  }
+  try {
+    const r = await fetch('/api/settings/reset-share-health', { method: 'POST' });
+    const d = await r.json();
+    if (!r.ok || !d.ok) { toast(d.error || 'Failed to reset share counters'); return; }
+    toast('Share Health counters reset cleanly (Best Shares & Blocks preserved)');
+    loadDashboard();
+  } catch (e) {
+    toast('Error resetting share counters: ' + e.message);
   }
 }

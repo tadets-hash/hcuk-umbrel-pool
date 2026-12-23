@@ -129,8 +129,10 @@ CREATE TABLE IF NOT EXISTS miner_wattage (
 	if err != nil {
 		return err
 	}
-	// Safe upgrade migration for beta.1 -> beta.2 (ignore error if column already exists)
+	// Safe upgrade migrations (ignore error if columns already exist)
 	_, _ = d.sql.Exec("ALTER TABLE blocks_found ADD COLUMN is_test INTEGER NOT NULL DEFAULT 0")
+	_, _ = d.sql.Exec("ALTER TABLE shares ADD COLUMN worker_uptime_sec INTEGER NOT NULL DEFAULT 0")
+	_, _ = d.sql.Exec("CREATE INDEX IF NOT EXISTS idx_shares_accepted_diff ON shares(accepted, share_diff DESC)")
 
 	// Record first_boot_ts if not already set (for 15-window "filling" state)
 	var existing string
@@ -185,6 +187,12 @@ func (d *DB) LoadSettings() (config.PoolSettings, error) {
 	}
 	if def.CosmosBlockStyle == "" {
 		def.CosmosBlockStyle = baseDef.CosmosBlockStyle
+	}
+	if def.CosmosCubeMotion == "" {
+		def.CosmosCubeMotion = baseDef.CosmosCubeMotion
+	}
+	if def.CosmosDistantGroup == "" {
+		def.CosmosDistantGroup = baseDef.CosmosDistantGroup
 	}
 	return def, nil
 }
@@ -255,8 +263,9 @@ type ShareInput struct {
 	Accepted     bool
 	Stale        bool
 	RejectReason string
-	LatencyMs    float64
-	FamilyPool   bool
+	LatencyMs       float64
+	FamilyPool      bool
+	WorkerUptimeSec int64
 }
 
 func (d *DB) RecordShare(in ShareInput) error {
@@ -278,10 +287,14 @@ func (d *DB) RecordShare(in ShareInput) error {
 	if in.FamilyPool {
 		famInt = 1
 	}
+	uptimeSec := in.WorkerUptimeSec
+	if uptimeSec < 0 {
+		uptimeSec = 0
+	}
 	_, err := d.sql.Exec(`
-		INSERT INTO shares(ts, worker, address, port_name, assigned_diff, share_diff, accepted, stale, reject_reason, latency_ms, family_pool)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		ts.Unix(), in.Worker, in.Address, in.PortName, in.AssignedDiff, in.ShareDiff, accInt, staleInt, in.RejectReason, in.LatencyMs, famInt,
+		INSERT INTO shares(ts, worker, address, port_name, assigned_diff, share_diff, accepted, stale, reject_reason, latency_ms, family_pool, worker_uptime_sec)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		ts.Unix(), in.Worker, in.Address, in.PortName, in.AssignedDiff, in.ShareDiff, accInt, staleInt, in.RejectReason, in.LatencyMs, famInt, uptimeSec,
 	)
 	if err != nil {
 		return err
@@ -361,22 +374,55 @@ func (d *DB) GetFamilySharesPPLNS(windowN int) ([]bitcoin.MinerShareRecord, erro
 // --- Share Health & Stats ---
 
 type ShareHealth struct {
-	Accepted       int64   `json:"accepted"`
-	Rejected       int64   `json:"rejected"`
-	Stale          int64   `json:"stale"`
-	AcceptedPct    float64 `json:"accepted_pct"`
-	StalePct       float64 `json:"stale_pct"`
-	AvgLatencyMs   float64 `json:"avg_latency_ms"`
-	SharesPerMin   float64 `json:"shares_per_min"`
+	Accepted     int64   `json:"accepted"`
+	Rejected     int64   `json:"rejected"`
+	Stale        int64   `json:"stale"`
+	AcceptedPct  float64 `json:"accepted_pct"`
+	StalePct     float64 `json:"stale_pct"`
+	AvgLatencyMs float64 `json:"avg_latency_ms"`
+	SharesPerMin float64 `json:"shares_per_min"`
+	Window       string  `json:"window"`
+}
+
+func (d *DB) GetShareHealthResetTS() int64 {
+	var raw string
+	if err := d.sql.QueryRow("SELECT v FROM kv_meta WHERE k = 'share_health_reset_ts'").Scan(&raw); err == nil {
+		var sec int64
+		if _, err := fmt.Sscanf(raw, "%d", &sec); err == nil && sec > 0 {
+			return sec
+		}
+	}
+	return 0
+}
+
+// ResetShareHealth sets a watermark timestamp in kv_meta so Share Health counters
+// start fresh without deleting historical Best Shares or Blocks Found.
+func (d *DB) ResetShareHealth() (int64, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	nowTS := time.Now().UTC().Unix()
+	_, err := d.sql.Exec(`INSERT INTO kv_meta(k, v) VALUES ('share_health_reset_ts', ?)
+		ON CONFLICT(k) DO UPDATE SET v = excluded.v`, fmt.Sprintf("%d", nowTS))
+	return nowTS, err
 }
 
 func (d *DB) GetShareHealth(portFilter string) ShareHealth {
 	var h ShareHealth
-	where := "1=1"
-	args := []any{}
+	h.Window = "24h"
+	now := time.Now().UTC()
+	cutoff := now.Add(-24 * time.Hour).Unix()
+	if resetTS := d.GetShareHealthResetTS(); resetTS > cutoff {
+		cutoff = resetTS
+	}
+	where := "ts >= ?"
+	args := []any{cutoff}
+	portWhere := "1=1"
+	portArgs := []any{}
 	if portFilter != "" && portFilter != "all" {
-		where = "port_name = ?"
+		where += " AND port_name = ?"
 		args = append(args, portFilter)
+		portWhere = "port_name = ?"
+		portArgs = append(portArgs, portFilter)
 	}
 	_ = d.sql.QueryRow(`
 		SELECT
@@ -392,10 +438,13 @@ func (d *DB) GetShareHealth(portFilter string) ShareHealth {
 	} else {
 		h.AcceptedPct = 100.0
 	}
-	since10m := time.Now().UTC().Add(-10 * time.Minute).Unix()
+	since10m := now.Add(-10 * time.Minute).Unix()
+	if resetTS := d.GetShareHealthResetTS(); resetTS > since10m {
+		since10m = resetTS
+	}
 	var recent int64
-	args10 := append([]any{since10m}, args...)
-	_ = d.sql.QueryRow("SELECT COUNT(*) FROM shares WHERE ts >= ? AND "+where, args10...).Scan(&recent)
+	args10 := append([]any{since10m}, portArgs...)
+	_ = d.sql.QueryRow("SELECT COUNT(*) FROM shares WHERE ts >= ? AND "+portWhere, args10...).Scan(&recent)
 	h.SharesPerMin = float64(recent) / 10.0
 	return h
 }
@@ -443,7 +492,7 @@ func (d *DB) GetBestShareWindows(portFilter string, netDiff float64) []Milestone
 			Label: spec.Label,
 			Days:  spec.Days,
 		}
-		if spec.Days > 0 && poolAgeDays < float64(spec.Days) {
+		if spec.Days > 1 && poolAgeDays < float64(spec.Days) {
 			w.Filling = true
 		}
 		query := "SELECT share_diff, worker, port_name, ts FROM shares WHERE accepted = 1"
@@ -463,6 +512,52 @@ func (d *DB) GetBestShareWindows(portFilter string, netDiff float64) []Milestone
 			w.PctOfDiff = (w.BestDiff / netDiff) * 100.0
 		}
 		out = append(out, w)
+	}
+	return out
+}
+
+type TopShareEntry struct {
+	Rank      int     `json:"rank"`
+	ShareDiff float64 `json:"share_diff"`
+	PctOfDiff float64 `json:"pct_of_diff"`
+	Timestamp int64   `json:"ts"`
+	Worker    string  `json:"worker"`
+	PortName  string  `json:"port"`
+	UptimeSec int64   `json:"uptime_sec"`
+}
+
+func (d *DB) GetTopShares(portFilter string, netDiff float64, limit int) []TopShareEntry {
+	if limit <= 0 {
+		limit = 100
+	}
+	q := `
+		SELECT share_diff, ts, worker, port_name, COALESCE(worker_uptime_sec, 0)
+		FROM shares
+		WHERE accepted = 1`
+	var args []any
+	if portFilter != "" && portFilter != "all" {
+		q += " AND port_name = ?"
+		args = append(args, portFilter)
+	}
+	q += " ORDER BY share_diff DESC LIMIT ?"
+	args = append(args, limit)
+	rows, err := d.sql.Query(q, args...)
+	if err != nil {
+		return []TopShareEntry{}
+	}
+	defer rows.Close()
+	out := make([]TopShareEntry, 0)
+	rank := 1
+	for rows.Next() {
+		var e TopShareEntry
+		if err := rows.Scan(&e.ShareDiff, &e.Timestamp, &e.Worker, &e.PortName, &e.UptimeSec); err == nil {
+			e.Rank = rank
+			rank++
+			if netDiff > 0 {
+				e.PctOfDiff = (e.ShareDiff / netDiff) * 100.0
+			}
+			out = append(out, e)
+		}
 	}
 	return out
 }
