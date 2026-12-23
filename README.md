@@ -1,12 +1,18 @@
-# HashChaser Umbrel Community App Store — BTC Solo Pool (`v1.0.0-beta.4`)
+# HashChaser Umbrel Community App Store — BTC Solo Pool (`v1.0.0-beta.5`)
 
-> **Beta Pre-Release (`v1.0.0-beta.4`):** This is the initial beta pre-release of **HashChaserUK BTC Pool** (`Sortem Venor`), verified locally against Bitcoin Core `v28.1.0 -regtest` across all four Bitcoin address formats, Stratum V1 & V2, and all Trusted Family & Friends payout modes. Ready for review and controlled hardware testing before the `v1.0.0` stable tag.
+> **Beta Pre-Release (`v1.0.0-beta.5`):** This is the initial beta pre-release of **HashChaserUK BTC Pool** (`Sortem Venor`), verified locally against Bitcoin Core `v28.1.0 -regtest` across all four Bitcoin address formats, Stratum V1 & V2, and all Trusted Family & Friends payout modes. Ready for review and controlled hardware testing before the `v1.0.0` stable tag.
 
 An official-compliant **Umbrel Community App Store** repository shipping **HashChaserUK BTC Pool** — a self-hosted, single-binary Go Bitcoin solo & Trusted Family & Friends mining pool with SQLite persistence and the **Cosmos** dark-theme Web UI.
 
 ---
 
-## Features (`v1.0.0-beta.4`)
+## Features (`v1.0.0-beta.5`)
+
+### What's new in `v1.0.0-beta.5`
+
+- **Trusted Pool Payout**: the former "Family & Friends" payout mode is now labelled **Trusted Pool** / **Trusted Pool Payout** across the web UI (Settings `Solo | Trusted Pool` port pills, Connect `Solo | Trusted Pool Payout` toggle, Coinbase tab inspector and proof labels, dashboard and Cosmos port labels). Internal port name `Family`, JSON keys (`family_*`) and database columns are unchanged, so existing settings carry over.
+- **Trusted Pool BONUS fix**: pool fee is extracted first, the finder bonus is `FinderBonusPct` % of the amount left after the fee, and the remaining pot is split proportionally by PPLNS difficulty-weighted shares across all miners in the PPLNS window. The block finder receives the bonus plus their own PPLNS share; non-winning miners receive their proportional PPLNS share rather than an equal cut. With no PPLNS shares yet, 100 % of the after-fee amount goes to the finder. Outputs always sum to the coinbase value exactly.
+- **UI polish**: "Coinbaser" typo fixed to "Coinbase"; Coinbase tab workers shown as wrapping chips so 6+ workers group neatly; grey browser scrollbar hidden in Cosmos Fullscreen; simulated test blocks (or height 0) no longer show a dead mempool link.
 
 ### What's new in `v1.0.0-beta.4`
 

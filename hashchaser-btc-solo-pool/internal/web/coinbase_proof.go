@@ -105,9 +105,9 @@ func (s *Server) buildProof(address, worker, portName string, forceRole string) 
 			}
 			var miners []bitcoin.MinerShareRecord
 			switch famMode {
-			case "prop", "bonus":
+			case "prop":
 				miners, _ = s.db.GetFamilySharesPROP()
-			case "pplns":
+			case "pplns", "bonus": // beta.5: BONUS uses the same PPLNS window as PPLNS mode
 				miners, _ = s.db.GetFamilySharesPPLNS(settings.FamilyPPLNSWindow)
 			}
 			outs, err := bitcoin.ComputePayouts(tpl.CoinbaseValue, address, miners, bitcoin.PayoutConfig{
@@ -167,7 +167,7 @@ func (s *Server) buildProof(address, worker, portName string, forceRole string) 
 				w = strings.Join(extra, ", ")
 			}
 		}
-		label := "Family payout"
+		label := "Trusted Pool payout"
 		if len(outputs) == 1 && role == "solo" {
 			label = "Solo finder (100%)"
 		} else if isFee {
@@ -177,7 +177,7 @@ func (s *Server) buildProof(address, worker, portName string, forceRole string) 
 			label = "Block finder"
 		}
 		if role == "family" && mode == "solo" && !isFee {
-			label = "Family port · Solo mode finder"
+			label = "Trusted Pool port · Solo mode finder"
 		}
 		list = append(list, proofOutput{
 			Index: i, Address: o.Address, ShortAddress: bitcoin.ShortenAddress(o.Address),

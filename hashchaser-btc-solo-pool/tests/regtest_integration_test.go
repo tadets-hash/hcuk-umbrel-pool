@@ -621,16 +621,18 @@ func TestRegtestFullBlockHitAndCoinbaseVerification(t *testing.T) {
 	t.Logf("VERIFIED [Family PPLNS N=4] Block #%d: Alice=%d Bob=%d", pplnsBlk.Height, pplnsOut[addrBech32], pplnsOut[addrP2SH])
 	engine.RefreshTemplate()
 
-	// 4d. Bonus mode: 5% fee -> 25% finder bonus -> remaining 70% split equally among 3 active miners (Alice finder, Bob, Carol)
+	// 4d. beta.5 Trusted Pool BONUS: 5% pool fee first -> 25% finder bonus of the AFTER-FEE amount
+	//     -> the rest split by PPLNS difficulty-weighted shares (window N=3: Alice 10, Bob 30, Carol 10).
 	time.Sleep(1100 * time.Millisecond)
 	t3 := time.Now().UTC()
 	_ = db.RecordShare(storage.ShareInput{Time: t3, Worker: "Alice", Address: addrBech32, PortName: "Family", AssignedDiff: 10, ShareDiff: 10, Accepted: true, FamilyPool: true})
-	_ = db.RecordShare(storage.ShareInput{Time: t3, Worker: "Bob", Address: addrLegacy, PortName: "Family", AssignedDiff: 10, ShareDiff: 10, Accepted: true, FamilyPool: true})
+	_ = db.RecordShare(storage.ShareInput{Time: t3, Worker: "Bob", Address: addrLegacy, PortName: "Family", AssignedDiff: 30, ShareDiff: 30, Accepted: true, FamilyPool: true})
 	_ = db.RecordShare(storage.ShareInput{Time: t3, Worker: "Carol", Address: addrTaproot, PortName: "Family", AssignedDiff: 10, ShareDiff: 10, Accepted: true, FamilyPool: true})
 	st.FamilyMode = "bonus"
 	st.FamilyFeePct = 5.0
 	st.FamilyFeeAddress = addrFee
 	st.FamilyFinderBonus = 25.0
+	st.FamilyPPLNSWindow = 3
 	_ = engine.ApplySettings(st)
 	bonusBlk := mineOneBlockSV1(t, rpc, famAddr, addrBech32, "Alice")
 	bonusOut := map[string]int64{}
@@ -643,20 +645,19 @@ func TestRegtestFullBlockHitAndCoinbaseVerification(t *testing.T) {
 		}
 	}
 	// Total 5,000,000,000:
-	// Fee 5% = 250,000,000
-	// Finder bonus 25% = 1,250,000,000
-	// Remainder 3,500,000,000 / 3 = 1,166,666,666 each (+2 sat rounding to finder)
-	// Alice = 1,250,000,000 + 1,166,666,666 + 2 = 2,416,666,668
-	// Bob   = 1,166,666,666
-	// Carol = 1,166,666,666
+	// Fee 5% = 250,000,000 -> after fee 4,750,000,000
+	// Finder bonus 25% of after fee = 1,187,500,000
+	// Pot 3,562,500,000 split by PPLNS 20% / 60% / 20%:
+	//   Alice 712,500,000 · Bob 2,137,500,000 · Carol 712,500,000
+	// Alice = 1,187,500,000 + 712,500,000 = 1,900,000,000
 	if bonusSum != 5000000000 ||
 		bonusOut[addrFee] != 250000000 ||
-		bonusOut[addrBech32] != 2416666668 ||
-		bonusOut[addrLegacy] != 1166666666 ||
-		bonusOut[addrTaproot] != 1166666666 {
-		t.Fatalf("[Family Bonus] unexpected outputs: %+v (sum=%d)", bonusOut, bonusSum)
+		bonusOut[addrBech32] != 1900000000 ||
+		bonusOut[addrLegacy] != 2137500000 ||
+		bonusOut[addrTaproot] != 712500000 {
+		t.Fatalf("[Trusted Pool BONUS] unexpected outputs: %+v (sum=%d)", bonusOut, bonusSum)
 	}
-	t.Logf("VERIFIED [Family Bonus 5%%Fee/25%%Finder/EqualSplit] Block #%d: Alice=%d Bob=%d Carol=%d Fee=%d (exact sum=%d)",
+	t.Logf("VERIFIED [Trusted Pool BONUS 5%%Fee/25%%FinderBonus-after-fee/PPLNS 20-60-20] Block #%d: Alice=%d Bob=%d Carol=%d Fee=%d (exact sum=%d)",
 		bonusBlk.Height, bonusOut[addrBech32], bonusOut[addrLegacy], bonusOut[addrTaproot], bonusOut[addrFee], bonusSum)
 
 	// Verify DB recorded all 9 blocks!

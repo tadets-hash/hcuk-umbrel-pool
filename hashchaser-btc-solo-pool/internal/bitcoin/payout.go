@@ -143,19 +143,15 @@ func ComputePayouts(coinbaseValue int64, finderAddress string, miners []MinerSha
 		}
 
 	case "bonus":
-		// 2. Finder bonus % (applies ONLY to Bonus mode)
-		bonusPct := math.Min(math.Max(cfg.FinderBonusPct, 0), 100)
-		bonusSats := int64(math.Floor(float64(coinbaseValue) * (bonusPct / 100.0)))
-		if bonusSats > remaining {
-			bonusSats = remaining
-		}
-		if bonusSats > 0 {
-			payoutByAddr[finderAddress] += bonusSats
-			remaining -= bonusSats
-		}
-
-		// 3. Remainder splits equally among all active miners INCLUDING the finder
-		activeSet := map[string]bool{finderAddress: true}
+		// beta.5 Trusted Pool BONUS:
+		// 1. Pool fee already extracted above -> remaining == after_fee.
+		// 2. Finder bonus = floor(after_fee * FinderBonusPct / 100), paid to the block finder.
+		// 3. The remaining pot (after_fee - bonus) is split proportionally by PPLNS
+		//    difficulty-weighted shares across ALL miners in the PPLNS window (finder included),
+		//    so the finder receives the bonus PLUS their own PPLNS share.
+		// If no PPLNS shares exist yet, 100% of after_fee goes to the finder.
+		effByAddr := make(map[string]float64)
+		totalEff := 0.0
 		for _, m := range miners {
 			if m.Shares <= 0 {
 				continue
@@ -164,33 +160,51 @@ func ComputePayouts(coinbaseValue int64, finderAddress string, miners []MinerSha
 			if derr != nil {
 				continue
 			}
-			if cfg.DecayEnabled && DecayWeight(m.LastShare, now) <= 0 {
+			w := 1.0
+			if cfg.DecayEnabled {
+				w = DecayWeight(m.LastShare, now)
+			}
+			eff := m.Shares * w
+			if eff <= 0 {
 				continue
 			}
-			activeSet[m.Address] = true
+			effByAddr[m.Address] += eff
 			scriptByAddr[m.Address] = dec.ScriptPubKey
+			totalEff += eff
 		}
-		addrs := make([]string, 0, len(activeSet))
-		for a := range activeSet {
-			addrs = append(addrs, a)
-		}
-		sort.Strings(addrs)
-
-		if remaining > 0 && len(addrs) > 0 {
-			equalShare := remaining / int64(len(addrs))
-			distributed := int64(0)
-			for _, addr := range addrs {
-				if equalShare >= DustLimitSats {
-					payoutByAddr[addr] += equalShare
-					distributed += equalShare
-				}
-			}
-			leftover := remaining - distributed
-			if leftover > 0 {
-				payoutByAddr[finderAddress] += leftover
-			}
+		if totalEff <= 0 {
+			// Fallback: no PPLNS shares yet -> all of after_fee to the finder
+			payoutByAddr[finderAddress] += remaining
 			remaining = 0
+			break
 		}
+
+		afterFee := remaining
+		bonusPct := math.Min(math.Max(cfg.FinderBonusPct, 0), 100)
+		bonusSats := int64(math.Floor(float64(afterFee) * (bonusPct / 100.0)))
+		if bonusSats > remaining {
+			bonusSats = remaining
+		}
+		if bonusSats > 0 {
+			payoutByAddr[finderAddress] += bonusSats
+			remaining -= bonusSats
+		}
+
+		addrs := sortedKeys(effByAddr)
+		distributed := int64(0)
+		for _, addr := range addrs {
+			share := int64(math.Floor(float64(remaining) * (effByAddr[addr] / totalEff)))
+			if share >= DustLimitSats {
+				payoutByAddr[addr] += share
+				distributed += share
+			}
+		}
+		// Any rounding/dust remainder goes to the block finder
+		leftover := remaining - distributed
+		if leftover > 0 {
+			payoutByAddr[finderAddress] += leftover
+		}
+		remaining = 0
 
 	default:
 		return nil, fmt.Errorf("unknown payout mode %q", mode)

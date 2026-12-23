@@ -552,9 +552,9 @@ func (e *PoolEngine) BuildPayoutOutputsForSession(portSpec PortSpec, workerAddr 
 
 	var miners []bitcoin.MinerShareRecord
 	switch mode {
-	case "prop", "bonus":
+	case "prop":
 		miners, _ = e.db.GetFamilySharesPROP()
-	case "pplns":
+	case "pplns", "bonus": // beta.5: Trusted Pool BONUS splits the post-bonus pot by PPLNS shares
 		miners, _ = e.db.GetFamilySharesPPLNS(s.FamilyPPLNSWindow)
 	}
 

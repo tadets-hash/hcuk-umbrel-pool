@@ -462,3 +462,19 @@ input:focus, select:focus { border-color: var(--org); }
   .tabs { flex: 1 0 100%; order: 3; flex-wrap: wrap; justify-content: flex-start; }
   .navr { margin-left: auto; }
 }
+
+/* ===== beta.5: Coinbase worker chips, fullscreen scrollbar hide ===== */
+.cb-workers { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; max-width: 360px; align-items: center; }
+.cb-worker-chip {
+  display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600;
+  background: rgba(247,147,26,.10); border: 1px solid rgba(247,147,26,.35); color: #FDBA4D;
+  max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cb-worker-count { font-size: 10.5px; color: var(--dim); margin-right: 2px; }
+
+/* Hide the browser's right-hand scrollbar while Cosmos Fullscreen is open (overlay or native F11 fullscreen) */
+html.fs-scroll-lock, body.fs-scroll-lock { overflow: hidden !important; scrollbar-width: none; }
+html.fs-scroll-lock::-webkit-scrollbar, body.fs-scroll-lock::-webkit-scrollbar { width: 0; height: 0; display: none; }
+:fullscreen, :fullscreen body { overflow: hidden; scrollbar-width: none; }
+:fullscreen::-webkit-scrollbar { width: 0; height: 0; display: none; }
+#fsOverlay { overflow: hidden; scrollbar-width: none; }

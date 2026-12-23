@@ -11,7 +11,7 @@
     <div class="brand">
       <img src="/logo.png" alt="HashChaser" />
       <div>
-        <div class="t">HashChaserUK <span>BTC Pool</span> <span class="badge b-orbit" style="font-size:10px;vertical-align:middle;margin-left:4px">v1.0.0-beta.4</span></div>
+        <div class="t">HashChaserUK <span>BTC Pool</span> <span class="badge b-orbit" style="font-size:10px;vertical-align:middle;margin-left:4px">v1.0.0-beta.5</span></div>
         <div class="s">SORTEM VENOR</div>
       </div>
     </div>
@@ -46,7 +46,7 @@
           <button data-port="Orbit"><span class="fdot" style="background:#F7931A"></span>Orbit :4333</button>
           <button data-port="Supernova"><span class="fdot" style="background:#A855F7"></span>Supernova :4335</button>
           <button data-port="SV2"><span class="fdot" style="background:#22C55E"></span>SV2 :4336</button>
-          <button data-port="Family"><span class="fdot" style="background:#F472B6"></span>Family :4337</button>
+          <button data-port="Family"><span class="fdot" style="background:#F472B6"></span>Trusted Pool :4337</button>
         </div>
       </div>
 
@@ -104,7 +104,7 @@
               <span><span class="fdot" style="background:#F7931A"></span> Satellites · Orbit</span>
               <span><span class="fdot" style="background:#A855F7"></span> Comets · Supernova</span>
               <span><span class="fdot" style="background:#22C55E"></span> Probes · SV2</span>
-              <span><span class="fdot" style="background:#F472B6"></span> Family :4337</span>
+              <span><span class="fdot" style="background:#F472B6"></span> Trusted Pool :4337</span>
             </div>
             <div class="muted" style="font-size:11.5px"><span class="org">Block found →</span> shield drops &amp; flips to 1/100 maturity</div>
           </div>
@@ -176,7 +176,7 @@
             <button data-port="Orbit">Orbit :4333</button>
             <button data-port="Supernova">Supernova :4335</button>
             <button data-port="SV2">SV2 :4336</button>
-            <button data-port="Family">Family :4337</button>
+            <button data-port="Family">Trusted Pool :4337</button>
           </div>
         </div>
         <div style="display:flex;align-items:center;gap:8px">
@@ -359,7 +359,7 @@
           </div>
           <div class="seg" id="connectModeToggle">
             <button class="on" data-cmode="solo">Solo</button>
-            <button data-cmode="family">Family &amp; Friends</button>
+            <button data-cmode="family">Trusted Pool Payout</button>
           </div>
         </div>
         <div id="connectModeExplain" style="margin-top:10px;font-size:12.5px;line-height:1.6"></div>
@@ -420,7 +420,7 @@
           <div class="seg" id="cbPreviewToggle">
             <button class="on" data-cbprev="live">Live Port Mode</button>
             <button data-cbprev="solo">Solo Preview</button>
-            <button data-cbprev="family">Family &amp; Friends Split</button>
+            <button data-cbprev="family">Trusted Pool Payout</button>
           </div>
           <button class="btn sm" onclick="loadCoinbaseTab()">↻ Refresh</button>
         </div>
@@ -439,7 +439,7 @@
       <div class="two-col" style="margin-bottom:14px">
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap">
-            <div class="ct" id="cbOutputsTitle">Live Coinbaser Payout Proof</div>
+            <div class="ct" id="cbOutputsTitle">Live Coinbase Payout Proof</div>
             <span class="badge b-orbit" id="cbModeBadge">SOLO</span>
           </div>
           <div style="overflow-x:auto">
@@ -484,11 +484,11 @@
       </div>
     </section>
 
-    <!-- ==================== PAGE 6: SETTINGS & TRUSTED FAMILY & FRIENDS ==================== -->
+    <!-- ==================== PAGE 6: SETTINGS & TRUSTED POOL PAYOUT ==================== -->
     <section class="page" id="page-settings">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
         <div>
-          <div class="ct" style="font-size:13px;color:var(--text)">Settings, Trusted Family &amp; Friends &amp; Node Setup</div>
+          <div class="ct" style="font-size:13px;color:var(--text)">Settings, Trusted Pool Payout &amp; Node Setup</div>
           <div class="muted" style="font-size:12px">Changes apply live without restarting the app</div>
         </div>
         <button class="btn primary" onclick="saveSettings()">Save &amp; Apply Settings</button>
@@ -502,25 +502,25 @@
             <div class="ct" style="margin-bottom:10px">Stratum Ports &amp; Tuning</div>
             <div class="port-row">
               <div><span class="mono org">:4331</span> <span class="badge b-spark">Spark</span> <span class="muted" style="font-size:12px">SV1 · ESP32 / low-diff</span></div>
-              <div class="port-ctl"><div class="rolepill" data-roleport="Spark"><button data-role="solo">Solo</button><button data-role="family">Family</button></div><label class="switch"><input type="checkbox" id="setSpark"><span class="slider"></span></label></div>
+              <div class="port-ctl"><div class="rolepill" data-roleport="Spark"><button data-role="solo">Solo</button><button data-role="family">Trusted Pool</button></div><label class="switch"><input type="checkbox" id="setSpark"><span class="slider"></span></label></div>
             </div>
             <div class="port-row">
               <div><span class="mono org">:4333</span> <span class="badge b-orbit">Orbit</span> <span class="muted" style="font-size:12px">SV1 · Home ASICs auto-VarDiff</span></div>
-              <div class="port-ctl"><div class="rolepill" data-roleport="Orbit"><button data-role="solo">Solo</button><button data-role="family">Family</button></div><label class="switch"><input type="checkbox" id="setOrbit"><span class="slider"></span></label></div>
+              <div class="port-ctl"><div class="rolepill" data-roleport="Orbit"><button data-role="solo">Solo</button><button data-role="family">Trusted Pool</button></div><label class="switch"><input type="checkbox" id="setOrbit"><span class="slider"></span></label></div>
             </div>
             <div class="port-row">
               <div><span class="mono org">:4335</span> <span class="badge b-supernova">Supernova</span> <span class="muted" style="font-size:12px">SV1 · High-diff rentals (default OFF)</span></div>
-              <div class="port-ctl"><div class="rolepill" data-roleport="Supernova"><button data-role="solo">Solo</button><button data-role="family">Family</button></div><label class="switch"><input type="checkbox" id="setSupernova"><span class="slider"></span></label></div>
+              <div class="port-ctl"><div class="rolepill" data-roleport="Supernova"><button data-role="solo">Solo</button><button data-role="family">Trusted Pool</button></div><label class="switch"><input type="checkbox" id="setSupernova"><span class="slider"></span></label></div>
             </div>
             <div class="port-row">
               <div><span class="mono org">:4336</span> <span class="badge b-sv2">Stratum V2</span> <span class="muted" style="font-size:12px">SV2 · auto-VarDiff</span></div>
-              <div class="port-ctl"><div class="rolepill" data-roleport="SV2"><button data-role="solo">Solo</button><button data-role="family">Family</button></div><label class="switch"><input type="checkbox" id="setSV2"><span class="slider"></span></label></div>
+              <div class="port-ctl"><div class="rolepill" data-roleport="SV2"><button data-role="solo">Solo</button><button data-role="family">Trusted Pool</button></div><label class="switch"><input type="checkbox" id="setSV2"><span class="slider"></span></label></div>
             </div>
             <div class="port-row">
-              <div><span class="mono org">:4337</span> <span class="badge b-family">Family</span> <span class="muted" style="font-size:12px">SV1 · Trusted Family &amp; Friends (opens once a mode is selected below)</span></div>
-              <div class="port-ctl"><div class="rolepill" data-roleport="Family"><button data-role="solo">Solo</button><button data-role="family">Family</button></div></div>
+              <div><span class="mono org">:4337</span> <span class="badge b-family">Trusted Pool</span> <span class="muted" style="font-size:12px">SV1 · Trusted Pool Payout (opens once a mode is selected below)</span></div>
+              <div class="port-ctl"><div class="rolepill" data-roleport="Family"><button data-role="solo">Solo</button><button data-role="family">Trusted Pool</button></div></div>
             </div>
-            <div class="dim" style="font-size:11px;margin-top:8px">Each port pays out as <b>Solo</b> (block finder takes the full reward) or <b>Family</b> (Trusted Family &amp; Friends split using the mode below). Family ports use smart User-Agent starting difficulty with the full VarDiff range, so ESP32/CYD miners and multi-TH ASICs can share one port. Changes apply live.</div>
+            <div class="dim" style="font-size:11px;margin-top:8px">Each port pays out as <b>Solo</b> (block finder takes the full reward) or <b>Trusted Pool</b> (Trusted Pool Payout split using the mode below). Trusted Pool ports use smart User-Agent starting difficulty with the full VarDiff range, so ESP32/CYD miners and multi-TH ASICs can share one port. Changes apply live.</div>
             <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
               <span class="badge b-orbit">✓ Overt AsicBoost active</span>
               <span class="badge b-orbit">✓ TCP_NODELAY active</span>
@@ -549,10 +549,10 @@
             <div class="dim" style="font-size:11px;margin-top:8px">Strict 100-byte Bitcoin consensus scriptSig enforcement (includes BIP34 height + 8-byte extranonce).</div>
           </div>
 
-          <!-- Trusted Family & Friends (:4337) -->
+          <!-- Trusted Pool Payout (:4337) -->
           <div class="card" style="border-color:rgba(244,114,182,.45)">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-              <div class="ct pink">Trusted Family &amp; Friends Pool (:4337)</div>
+              <div class="ct pink">Trusted Pool Payout (:4337)</div>
               <span class="badge b-off" id="famPortStatusBadge">CLOSED</span>
             </div>
             <p class="muted" style="font-size:12px;margin-bottom:12px">
@@ -566,7 +566,7 @@
                   <option value="solo">Solo (block finder takes 100% minus optional fee)</option>
                   <option value="prop">PROP (proportional to shares since last block)</option>
                   <option value="pplns">PPLNS (proportional to last N shares)</option>
-                  <option value="bonus">Bonus (fee → finder bonus → equal split incl. finder)</option>
+                  <option value="bonus">Trusted Pool BONUS (pool fee → finder bonus → rest split by PPLNS shares incl. finder)</option>
                 </select>
               </div>
               <div>
@@ -826,7 +826,7 @@
   </div>
 
   <footer class="foot">
-    <span>HashChaserUK BTC Pool · v1.0.0-beta.4</span>
+    <span>HashChaserUK BTC Pool · v1.0.0-beta.5</span>
     <span>Designed, directed, and hardware-tested by @HashChaserUK · Built with Grok Bot</span>
     <span class="orb">SORTEM VENOR</span>
   </footer>

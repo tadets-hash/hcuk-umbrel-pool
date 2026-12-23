@@ -1,18 +1,18 @@
 manifestVersion: 1
 id: hashchaser-btc-solo-pool
 name: HashChaserUK BTC Pool
-tagline: Self-hosted Bitcoin solo & Trusted Family & Friends mining pool with Cosmos UI
+tagline: Self-hosted Bitcoin solo & Trusted Pool Payout mining pool with Cosmos UI
 icon: https://raw.githubusercontent.com/tadets-hash/hcuk-umbrel-pool/main/assets/btc-pool-icon.png
 category: bitcoin
-version: "1.0.0-beta.4"
+version: "1.0.0-beta.5"
 port: 4330
 description: >-
   HashChaserUK BTC Pool ("Sortem Venor") is a self-hosted Bitcoin solo and
-  Trusted Family & Friends mining pool built for your Umbrel Bitcoin Node.
+  Trusted Pool Payout mining pool built for your Umbrel Bitcoin Node.
 
   Features:
   - Multi-port Stratum V1 (Spark :4331, Orbit :4333, Supernova :4335) + Stratum V2 (:4336) with auto-VarDiff and Overt AsicBoost
-  - Dedicated Trusted Family & Friends port (:4337) supporting Solo, PROP, PPLNS, and Bonus modes with coinbase-native multi-output payouts, anti-rented-hash 12h-idle/48h-decay protection, and LAN-only gating
+  - Dedicated Trusted Pool Payout port (:4337) supporting Solo, PROP, PPLNS, and Trusted Pool BONUS modes with coinbase-native multi-output payouts, anti-rented-hash 12h-idle/48h-decay protection, and LAN-only gating
   - Multi-wallet support across all 4 Bitcoin address formats (Legacy 1..., Nested SegWit 3..., Native SegWit bc1q..., Taproot bc1p...)
   - DATUM-style dual coinbase tag ("Sortem Venor" + your custom tag) with strict 100-byte scriptSig enforcement
   - Cosmos Orbit live dashboard, 15 hcukOS-style Best Shares milestone windows, calendar-month selector, year heatmap, tax-ready Blocks & Earnings log with optional privacy lock, and CSV exports
@@ -26,14 +26,15 @@ repo: https://github.com/tadets-hash/hcuk-umbrel-pool
 support: https://github.com/tadets-hash/hcuk-umbrel-pool/issues
 gallery: []
 releaseNotes: >-
-  v1.0.0-beta.4: adds a dedicated Coinbase tab with live coinbase payout proof (Solo and Trusted Family &
-  Friends split), a Coinbase Inspector to preview any connected miner or port, and a live Stratum client
-  list with Kick; adds per-port Solo | Family selectors for :4331-:4337 with smart User-Agent starting
-  difficulty on Family ports; adds a Solo | Family & Friends toggle on Connect; adds a gentler VarDiff
-  profile for ESP32 / NerdMiner devices; fixes filtered Cosmos share beams, empty-port placeholder orbs and
-  per-port Best Share; polishes Cosmos Fullscreen (orthographic 3D cube, higher confirming banner, ports
-  bar clear of Labels); expands the LAN miner scanner to CGMiner text mode, Goldshell, Braiins OS+ / VNish /
-  LuxOS and Antminer HTTP; renames the display title to HashChaserUK BTC Pool.
+  v1.0.0-beta.5: renames the "Family & Friends" payout mode to Trusted Pool Payout across the web UI
+  (Solo | Trusted Pool port selectors, Connect Solo | Trusted Pool Payout toggle, Coinbase tab labels);
+  fixes Trusted Pool BONUS payouts so the pool fee is taken first, the finder bonus is a percentage of the
+  amount left after the fee, and the remainder is split by PPLNS shares across every miner in the window
+  (the block finder gets the bonus plus their own PPLNS share; other miners get their proportional PPLNS
+  share instead of an equal split); fixes the Coinbaser typo to Coinbase; groups 6+ workers on the Coinbase
+  tab as wrapping chips; hides the grey browser scrollbar in Cosmos Fullscreen; removes the dead mempool
+  link on simulated test blocks. App id and all settings/database keys are unchanged, so upgrades keep
+  existing settings.
 dependencies:
   - bitcoin
 path: ""
