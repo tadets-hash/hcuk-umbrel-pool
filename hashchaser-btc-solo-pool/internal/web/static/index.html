@@ -11,7 +11,7 @@
     <div class="brand">
       <img src="/logo.png" alt="HashChaser" />
       <div>
-        <div class="t">HashChaser <span>BTC Pool</span> <span class="badge b-orbit" style="font-size:10px;vertical-align:middle;margin-left:4px">v1.0.0-beta.1</span></div>
+        <div class="t">HashChaser <span>BTC Pool</span> <span class="badge b-orbit" style="font-size:10px;vertical-align:middle;margin-left:4px">v1.0.0-beta.2</span></div>
         <div class="s">SORTEM VENOR</div>
       </div>
     </div>
@@ -61,8 +61,11 @@
           <div class="v" id="kpiBestShare">0</div>
           <div class="sub"><span class="b-diff" id="kpiBestPct">0% of diff</span> <span id="kpiBestWorker"></span></div>
         </div>
-        <div class="card kpi">
-          <div class="ct">Active Coinbase</div>
+        <div class="card kpi clickable" onclick="openCoinbaseInspector()" title="Click to inspect live coinbase transaction">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <div class="ct">Active Coinbase</div>
+            <span class="inspect-pill">Inspect →</span>
+          </div>
           <div class="v" style="font-size:15px;margin-top:10px" id="kpiCoinbaseTag">Sortem Venor · <span class="org">/HashChaserUK/</span></div>
           <div class="sub mono" id="kpiCoinbaseWallet">Per-worker payout wallet</div>
         </div>
@@ -187,11 +190,18 @@
 
       <!-- 31-Day / Calendar Month Bar Chart -->
       <div class="card" style="margin-bottom:14px">
-        <div style="display:flex;justify-content:space-between;align-items:center">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
           <div class="ct" id="bsChartTitle">31-Day Daily Best Shares · Log Scale</div>
-          <div class="muted" style="font-size:11.5px"><span class="org">■</span> Daily best share · <span style="color:#FEF08A">■</span> Peak day</div>
+          <div class="chart-legend">
+            <span><i class="swatch" style="background:#F7931A"></i>Best share that day</span>
+            <span><i class="swatch" style="background:#FACC15"></i>Highest day in this window</span>
+            <span><i class="swatch" style="background:rgba(148,163,184,0.35)"></i>No share recorded</span>
+          </div>
         </div>
-        <div class="barchart" id="bsBarChart"></div>
+        <div class="barchart-wrap" id="bsBarChartWrap">
+          <div class="barchart-yaxis" id="bsBarYAxis"></div>
+          <div class="barchart-plot" id="bsBarChart"></div>
+        </div>
       </div>
 
       <!-- Year Heatmap (1 square per day shaded by best share) -->
@@ -415,9 +425,12 @@
 
           <!-- Dual Coinbase Tag -->
           <div class="card">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap">
               <div class="ct">Dual Coinbase Tag (DATUM-Style)</div>
-              <span class="mono org" id="tagByteCounter">0 / 100 bytes</span>
+              <div style="display:flex;align-items:center;gap:8px">
+                <span class="mono org" id="tagByteCounter">0 / 100 bytes</span>
+                <button class="btn sm" onclick="openCoinbaseInspector()">Inspect Coinbase →</button>
+              </div>
             </div>
             <div style="display:grid;grid-template-columns:1fr 1.6fr;gap:10px">
               <div>
@@ -514,6 +527,71 @@
             </div>
           </div>
 
+          <!-- Cosmos Visuals (persisted in SQLite) -->
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+              <div class="ct">Cosmos Visuals</div>
+              <span class="dim" style="font-size:11px">Saved in SQLite</span>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
+              <div>
+                <div class="dim" style="font-size:11px;margin-bottom:4px">Orbiting Object Style</div>
+                <select id="setCosmosObjectStyle" style="width:100%">
+                  <option value="auto">Auto (per port)</option>
+                  <option value="satellites">Satellites</option>
+                  <option value="asteroids">Asteroids</option>
+                  <option value="comets">Comets</option>
+                  <option value="dots">Glowing Dots</option>
+                  <option value="rings">Minimal Rings</option>
+                </select>
+              </div>
+              <div>
+                <div class="dim" style="font-size:11px;margin-bottom:4px">Worker Labels</div>
+                <select id="setCosmosWorkerLabels" style="width:100%">
+                  <option value="always">Always Visible</option>
+                  <option value="hover">On Hover Only</option>
+                  <option value="off">Hidden</option>
+                </select>
+              </div>
+              <div>
+                <div class="dim" style="font-size:11px;margin-bottom:4px">Orbit Speed</div>
+                <select id="setCosmosOrbitSpeed" style="width:100%">
+                  <option value="slow">Slow</option>
+                  <option value="normal">Normal</option>
+                  <option value="fast">Fast</option>
+                  <option value="still">Still (Paused)</option>
+                </select>
+              </div>
+              <div>
+                <div class="dim" style="font-size:11px;margin-bottom:4px">Centre Block Style</div>
+                <select id="setCosmosBlockStyle" style="width:100%">
+                  <option value="gold">Bitcoin Gold (Default)</option>
+                  <option value="hcuk">hcukOS Burnt Orange</option>
+                  <option value="wireframe">Holographic Wireframe</option>
+                </select>
+              </div>
+            </div>
+            <div class="port-row" style="margin:0">
+              <span style="font-size:12.5px">Share pulse beams &amp; forcefield impact ripples</span>
+              <label class="switch"><input type="checkbox" id="setCosmosSharePulses" checked><span class="slider"></span></label>
+            </div>
+          </div>
+
+          <!-- Beta Testing (Never touches submitblock or Bitcoin Core) -->
+          <div class="card" style="border-color:rgba(234,179,8,.38)">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+              <div class="ct" style="color:#FEF08A">Beta Testing · Block Celebration</div>
+              <span class="badge b-test">TEST ONLY</span>
+            </div>
+            <p class="muted" style="font-size:12px;line-height:1.5;margin-bottom:10px">
+              Safely test the Cosmos forcefield shatter, block-found celebration, and Blocks &amp; Earnings log on mainnet. Never calls <code class="mono">submitblock</code> or touches Bitcoin Core.
+            </p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button class="btn sm primary" onclick="simulateTestBlock()">⚡ Simulate Block Found</button>
+              <button class="btn sm" onclick="clearTestBlocks()">Clear Test Blocks</button>
+            </div>
+          </div>
+
           <!-- Privacy Lock -->
           <div class="card">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
@@ -548,12 +626,12 @@
             <div class="dim" style="font-size:11px;margin-bottom:4px">Lightning address</div>
             <div style="display:flex;gap:8px;margin-bottom:10px">
               <input type="text" id="setDonationLightning" readonly style="flex:1" class="mono" />
-              <button class="btn sm" onclick="copyText(document.getElementById('setDonationLightning').value)">Copy</button>
+              <button class="btn sm" onclick="copyText(document.getElementById('setDonationLightning').value, this)">Copy</button>
             </div>
             <div class="dim" style="font-size:11px;margin-bottom:4px">Bitcoin address (on-chain)</div>
             <div style="display:flex;gap:8px">
               <input type="text" id="setDonationAddr" readonly style="flex:1" class="mono" />
-              <button class="btn sm" onclick="copyText(document.getElementById('setDonationAddr').value)">Copy</button>
+              <button class="btn sm" onclick="copyText(document.getElementById('setDonationAddr').value, this)">Copy</button>
             </div>
           </div>
         </div>
@@ -563,8 +641,9 @@
 
   <!-- Fullscreen Cosmos Overlay -->
   <div id="fsOverlay">
-    <div class="fs-banner">Distant Fleets · BTC (Orange) · BCH (Green) · DGB (Blue) · XEC (Teal)</div>
+    <div class="fs-banner" id="fsPortsBanner">Pool Ports · Loading…</div>
     <div class="fs-top">
+      <button class="btn sm" id="btnFsLabels">Labels: ON</button>
       <button class="btn sm" id="btnPureSpace">Pure Space (Zero Text)</button>
       <button class="btn sm primary" id="btnExitFs">✕ Exit Fullscreen</button>
     </div>
@@ -572,8 +651,22 @@
     <div class="fs-hud" id="fsHud">0.00 TH/s · Block 0 · Best 0</div>
   </div>
 
+  <!-- Live Coinbase Inspector Modal -->
+  <div class="modal-backdrop" id="coinbaseModal" onclick="if(event.target===this) closeCoinbaseInspector()">
+    <div class="modal-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+        <div>
+          <div class="ct" style="font-size:13px;color:var(--text)">Live Coinbase Inspector</div>
+          <div class="muted" style="font-size:11.5px" id="cbModalSub">Assembled directly from Bitcoin Core block template</div>
+        </div>
+        <button class="btn sm" onclick="closeCoinbaseInspector()">✕ Close</button>
+      </div>
+      <div id="cbModalBody" class="muted" style="font-size:12.5px">Loading live coinbase template…</div>
+    </div>
+  </div>
+
   <footer class="foot">
-    <span>HashChaser BTC Solo Pool · v1.0.0-beta.1</span>
+    <span>HashChaser BTC Solo Pool · v1.0.0-beta.2</span>
     <span>Designed, directed, and hardware-tested by @HashChaserUK · Built with Grok Bot</span>
     <span class="orb">SORTEM VENOR</span>
   </footer>

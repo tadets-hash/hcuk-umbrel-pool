@@ -104,7 +104,8 @@ CREATE TABLE IF NOT EXISTS blocks_found (
 	fees_sats INTEGER NOT NULL,
 	btc_price_gbp REAL NOT NULL,
 	fiat_value_gbp REAL NOT NULL,
-	outputs_json TEXT NOT NULL DEFAULT '[]'
+	outputs_json TEXT NOT NULL DEFAULT '[]',
+	is_test INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS connection_events (
@@ -128,6 +129,9 @@ CREATE TABLE IF NOT EXISTS miner_wattage (
 	if err != nil {
 		return err
 	}
+	// Safe upgrade migration for beta.1 -> beta.2 (ignore error if column already exists)
+	_, _ = d.sql.Exec("ALTER TABLE blocks_found ADD COLUMN is_test INTEGER NOT NULL DEFAULT 0")
+
 	// Record first_boot_ts if not already set (for 15-window "filling" state)
 	var existing string
 	err = d.sql.QueryRow("SELECT v FROM kv_meta WHERE k = 'first_boot_ts'").Scan(&existing)
@@ -165,9 +169,22 @@ func (d *DB) LoadSettings() (config.PoolSettings, error) {
 	}
 	// Always enforce locked tag
 	def.LockedTag = bitcoin.LockedCoinbaseTag
+	baseDef := config.DefaultSettings()
 	if def.DonationLightning == "" {
 		// Settings saved before the Lightning address existed: fill in the hcukOS default.
-		def.DonationLightning = config.DefaultSettings().DonationLightning
+		def.DonationLightning = baseDef.DonationLightning
+	}
+	if def.CosmosObjectStyle == "" {
+		def.CosmosObjectStyle = baseDef.CosmosObjectStyle
+	}
+	if def.CosmosWorkerLabels == "" {
+		def.CosmosWorkerLabels = baseDef.CosmosWorkerLabels
+	}
+	if def.CosmosOrbitSpeed == "" {
+		def.CosmosOrbitSpeed = baseDef.CosmosOrbitSpeed
+	}
+	if def.CosmosBlockStyle == "" {
+		def.CosmosBlockStyle = baseDef.CosmosBlockStyle
 	}
 	return def, nil
 }
@@ -571,6 +588,7 @@ type BlockRecord struct {
 	BTCPriceGBP  float64            `json:"btc_price_gbp"`
 	FiatValueGBP float64            `json:"fiat_value_gbp"`
 	OutputsJSON  string             `json:"outputs_json"`
+	IsTest       bool               `json:"is_test"`
 }
 
 func (d *DB) RecordBlock(b BlockRecord) error {
@@ -585,16 +603,20 @@ func (d *DB) RecordBlock(b BlockRecord) error {
 	if b.OutputsJSON == "" {
 		b.OutputsJSON = "[]"
 	}
+	isTestInt := 0
+	if b.IsTest {
+		isTestInt = 1
+	}
 	_, err := d.sql.Exec(`
-		INSERT INTO blocks_found(found_at, coin, height, block_hash, coinbase_txid, payout_wallet, finder_worker, port_name, pool_mode, subsidy_sats, fees_sats, btc_price_gbp, fiat_value_gbp, outputs_json)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		b.FoundAt, b.Coin, b.Height, b.BlockHash, b.CoinbaseTxID, b.PayoutWallet, b.FinderWorker, b.PortName, b.PoolMode, b.SubsidySats, b.FeesSats, b.BTCPriceGBP, b.FiatValueGBP, b.OutputsJSON,
+		INSERT INTO blocks_found(found_at, coin, height, block_hash, coinbase_txid, payout_wallet, finder_worker, port_name, pool_mode, subsidy_sats, fees_sats, btc_price_gbp, fiat_value_gbp, outputs_json, is_test)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		b.FoundAt, b.Coin, b.Height, b.BlockHash, b.CoinbaseTxID, b.PayoutWallet, b.FinderWorker, b.PortName, b.PoolMode, b.SubsidySats, b.FeesSats, b.BTCPriceGBP, b.FiatValueGBP, b.OutputsJSON, isTestInt,
 	)
 	return err
 }
 
 func (d *DB) ListBlocks(startTS, endTS int64) []BlockRecord {
-	q := "SELECT id, found_at, coin, height, block_hash, coinbase_txid, payout_wallet, finder_worker, port_name, pool_mode, subsidy_sats, fees_sats, btc_price_gbp, fiat_value_gbp, outputs_json FROM blocks_found WHERE 1=1"
+	q := "SELECT id, found_at, coin, height, block_hash, coinbase_txid, payout_wallet, finder_worker, port_name, pool_mode, subsidy_sats, fees_sats, btc_price_gbp, fiat_value_gbp, outputs_json, COALESCE(is_test, 0) FROM blocks_found WHERE 1=1"
 	var args []any
 	if startTS > 0 {
 		q += " AND found_at >= ?"
@@ -613,11 +635,24 @@ func (d *DB) ListBlocks(startTS, endTS int64) []BlockRecord {
 	var out []BlockRecord
 	for rows.Next() {
 		var b BlockRecord
-		if err := rows.Scan(&b.ID, &b.FoundAt, &b.Coin, &b.Height, &b.BlockHash, &b.CoinbaseTxID, &b.PayoutWallet, &b.FinderWorker, &b.PortName, &b.PoolMode, &b.SubsidySats, &b.FeesSats, &b.BTCPriceGBP, &b.FiatValueGBP, &b.OutputsJSON); err == nil {
+		var isTestInt int
+		if err := rows.Scan(&b.ID, &b.FoundAt, &b.Coin, &b.Height, &b.BlockHash, &b.CoinbaseTxID, &b.PayoutWallet, &b.FinderWorker, &b.PortName, &b.PoolMode, &b.SubsidySats, &b.FeesSats, &b.BTCPriceGBP, &b.FiatValueGBP, &b.OutputsJSON, &isTestInt); err == nil {
+			b.IsTest = isTestInt != 0
 			out = append(out, b)
 		}
 	}
 	return out
+}
+
+// DeleteTestBlocks removes only simulated beta test blocks (is_test = 1). Real blocks are never touched.
+func (d *DB) DeleteTestBlocks() (int64, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	res, err := d.sql.Exec("DELETE FROM blocks_found WHERE is_test = 1")
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 // --- Connection Events ---

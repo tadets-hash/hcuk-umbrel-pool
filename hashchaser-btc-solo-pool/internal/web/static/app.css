@@ -289,3 +289,106 @@ input:focus, select:focus { border-color: var(--org); }
   padding: 10px 16px; border-radius: 10px; font-size: 12.5px; display: none;
   box-shadow: 0 10px 30px rgba(0,0,0,.5);
 }
+
+
+/* Clickable Active Coinbase KPI + Inspect badge */
+.kpi.clickable { cursor: pointer; transition: border-color .18s, transform .12s; }
+.kpi.clickable:hover { border-color: var(--org); transform: translateY(-1px); }
+.inspect-pill {
+  font-size: 10px; font-weight: 700; color: var(--org);
+  border: 1px solid rgba(247,147,26,.45); background: rgba(247,147,26,.12);
+  padding: 1px 7px; border-radius: 999px; letter-spacing: .04em;
+}
+
+/* Copy button feedback */
+.btn.copied {
+  border-color: var(--grn) !important;
+  color: var(--grn) !important;
+  background: rgba(34,197,94,.14) !important;
+}
+
+/* 31-Day Daily Best Shares Bar Chart (hcukOS-style with log-scale Y axis) */
+.barchart-wrap {
+  display: grid; grid-template-columns: 54px 1fr; gap: 10px; align-items: stretch;
+  margin-top: 12px;
+}
+.barchart-yaxis {
+  display: flex; flex-direction: column; justify-content: space-between;
+  padding: 4px 0 22px 0; text-align: right;
+  font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--dim);
+}
+.barchart-plot {
+  position: relative; height: 184px;
+  display: flex; align-items: flex-end; gap: 4px;
+  padding: 6px 4px 22px 4px;
+  border-left: 1px solid var(--border); border-bottom: 1px solid var(--border);
+  background: repeating-linear-gradient(
+    to top,
+    rgba(255,255,255,0.03) 0px,
+    rgba(255,255,255,0.03) 1px,
+    transparent 1px,
+    transparent 38px
+  );
+}
+.barchart-plot .bar-col {
+  flex: 1 1 0; min-width: 0; height: 100%;
+  display: flex; flex-direction: column; justify-content: flex-end; align-items: center;
+  position: relative;
+}
+.barchart-plot .bar-fill {
+  width: 100%; max-width: 24px; border-radius: 3px 3px 0 0;
+  background: linear-gradient(180deg, #FDBA4D 0%, #F7931A 100%);
+  transition: opacity .15s, transform .15s;
+}
+.barchart-plot .bar-fill:hover { opacity: 0.9; transform: scaleY(1.02); transform-origin: bottom; }
+.barchart-plot .bar-fill.peak {
+  background: linear-gradient(180deg, #FEF08A 0%, #FACC15 100%);
+  box-shadow: 0 0 10px rgba(250,204,21,.35);
+}
+.barchart-plot .bar-fill.empty {
+  height: 3px !important;
+  background: rgba(148,163,184,0.22);
+  border-radius: 2px;
+}
+.barchart-plot .bar-lbl {
+  position: absolute; bottom: -19px; font-size: 9.5px; color: var(--dim);
+  font-family: 'JetBrains Mono', monospace; white-space: nowrap;
+}
+.chart-legend {
+  display: flex; gap: 14px; flex-wrap: wrap; align-items: center; font-size: 11.5px; color: var(--muted);
+}
+.chart-legend .swatch {
+  display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: middle;
+}
+
+/* Fullscreen Active Pool Ports bar */
+.fs-banner {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center;
+}
+.fs-port-pill {
+  display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px;
+  font-family: 'JetBrains Mono', monospace; color: var(--text);
+}
+.fs-port-pill.off { opacity: 0.45; }
+.fs-port-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+
+/* Coinbase Inspector Modal */
+.modal-backdrop {
+  display: none; position: fixed; inset: 0; z-index: 250;
+  background: rgba(4,7,14,.78); backdrop-filter: blur(4px);
+  align-items: center; justify-content: center; padding: 20px;
+}
+.modal-backdrop.on { display: flex; }
+.modal-card {
+  width: min(820px, 96vw); max-height: 90vh; overflow-y: auto;
+  background: #0d1320; border: 1px solid rgba(247,147,26,.45); border-radius: 14px;
+  padding: 20px 22px; box-shadow: 0 24px 60px rgba(0,0,0,.65);
+}
+.hex-box {
+  background: #070a12; border: 1px solid var(--border); border-radius: 8px;
+  padding: 10px 12px; font-family: 'JetBrains Mono', monospace; font-size: 11.5px;
+  color: #CBD5E1; word-break: break-all; max-height: 120px; overflow-y: auto; line-height: 1.5;
+}
+.badge.b-test {
+  background: rgba(234,179,8,.18); color: #FEF08A; border: 1px solid rgba(234,179,8,.5);
+}

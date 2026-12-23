@@ -17,8 +17,8 @@ import (
 
 func main() {
 	cfg := config.LoadFromEnv()
-	log.Printf("[hcuk-pool] HashChaser BTC Solo Pool v1.0.0-beta.1 starting (network=%s, web=:%d, rpc=%s:%d)",
-		cfg.Network, cfg.WebPort, cfg.BitcoinRPCHost, cfg.BitcoinRPCPort)
+	log.Printf("[hcuk-pool] HashChaser BTC Solo Pool v%s starting (network=%s, web=:%d, rpc=%s:%d)",
+		config.Version, cfg.Network, cfg.WebPort, cfg.BitcoinRPCHost, cfg.BitcoinRPCPort)
 
 	db, err := storage.Open(cfg.DataDir)
 	if err != nil {

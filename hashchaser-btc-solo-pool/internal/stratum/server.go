@@ -184,6 +184,11 @@ func (e *PoolEngine) UnsubscribeEvents(ch chan LiveEvent) {
 	close(ch)
 }
 
+// EmitEvent broadcasts a LiveEvent to all connected WebSocket clients.
+func (e *PoolEngine) EmitEvent(ev LiveEvent) {
+	e.emit(ev)
+}
+
 func (e *PoolEngine) emit(ev LiveEvent) {
 	e.eventMu.RLock()
 	defer e.eventMu.RUnlock()

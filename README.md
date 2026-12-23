@@ -1,12 +1,12 @@
-# HashChaser Umbrel Community App Store — BTC Solo Pool (`v1.0.0-beta.1`)
+# HashChaser Umbrel Community App Store — BTC Solo Pool (`v1.0.0-beta.2`)
 
-> **Beta Pre-Release (`v1.0.0-beta.1`):** This is the initial beta pre-release of **HashChaser BTC Solo Pool** (`Sortem Venor`), verified locally against Bitcoin Core `v28.1.0 -regtest` across all four Bitcoin address formats, Stratum V1 & V2, and all Trusted Family & Friends payout modes. Ready for review and controlled hardware testing before the `v1.0.0` stable tag.
+> **Beta Pre-Release (`v1.0.0-beta.2`):** This is the initial beta pre-release of **HashChaser BTC Solo Pool** (`Sortem Venor`), verified locally against Bitcoin Core `v28.1.0 -regtest` across all four Bitcoin address formats, Stratum V1 & V2, and all Trusted Family & Friends payout modes. Ready for review and controlled hardware testing before the `v1.0.0` stable tag.
 
 An official-compliant **Umbrel Community App Store** repository shipping **HashChaser BTC Solo Pool** — a self-hosted, single-binary Go Bitcoin solo & Trusted Family & Friends mining pool with SQLite persistence and the **Cosmos** dark-theme Web UI.
 
 ---
 
-## Features (`v1.0.0-beta.1`)
+## Features (`v1.0.0-beta.2`)
 
 - **Multi-Port Stratum V1 & V2 Engine**
   - `:4330` — **Cosmos Web UI** + REST & WebSocket API
@@ -40,7 +40,7 @@ hcuk-umbrel-pool/
 ├── TESTING.md                            # Local regtest + Umbrel/Schedar walkthrough
 ├── LICENSE                               # MIT
 └── hashchaser-btc-solo-pool/
-    ├── umbrel-app.yml                    # Umbrel app manifest (v1.0.0-beta.1, depends on bitcoin)
+    ├── umbrel-app.yml                    # Umbrel app manifest (v1.0.0-beta.2, depends on bitcoin)
     ├── docker-compose.yml                # Standard Umbrel env vars & port mappings
     ├── exports.sh                        # Standard Umbrel app exports
     ├── Dockerfile                        # Multi-stage static Go build (pure-Go SQLite)

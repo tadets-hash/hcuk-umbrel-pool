@@ -5,6 +5,8 @@ import (
 	"strconv"
 )
 
+const Version = "1.0.0-beta.2"
+
 type Config struct {
 	DataDir        string
 	WebPort        int
@@ -32,28 +34,35 @@ type PoolSettings struct {
 
 	// Trusted Family & Friends (:4337)
 	// Mode: "" (closed/unselected), "solo", "prop", "pplns", "bonus"
-	FamilyMode          string  `json:"family_mode"`
-	FamilyExternalOpen  bool    `json:"family_external_open"` // false = LAN-only (127.0.0.1 / RFC1918), true = external allowed
-	FamilyFeePct        float64 `json:"family_fee_pct"`       // optional pool fee % in every mode
-	FamilyFeeAddress    string  `json:"family_fee_address"`   // optional payout address for fee
-	FamilyFinderBonus   float64 `json:"family_finder_bonus"`  // applies ONLY to bonus mode
-	FamilyPPLNSWindow   int     `json:"family_pplns_window"`  // N shares for PPLNS
-	FamilyDecayEnabled  bool    `json:"family_decay_enabled"` // 12h idle / 48h decay anti-rented-hash
+	FamilyMode         string  `json:"family_mode"`
+	FamilyExternalOpen bool    `json:"family_external_open"` // false = LAN-only (127.0.0.1 / RFC1918), true = external allowed
+	FamilyFeePct       float64 `json:"family_fee_pct"`       // optional pool fee % in every mode
+	FamilyFeeAddress   string  `json:"family_fee_address"`   // optional payout address for fee
+	FamilyFinderBonus  float64 `json:"family_finder_bonus"`  // applies ONLY to bonus mode
+	FamilyPPLNSWindow  int     `json:"family_pplns_window"`  // N shares for PPLNS
+	FamilyDecayEnabled bool    `json:"family_decay_enabled"` // 12h idle / 48h decay anti-rented-hash
 
 	// Dual coinbase tag
 	LockedTag string `json:"locked_tag"` // always "Sortem Venor"
 	CustomTag string `json:"custom_tag"` // user-editable, e.g. "/HashChaserUK/"
 
 	// Node & UI preferences
-	MempoolURL       string  `json:"mempool_url"`
-	ZMQEnabled       bool    `json:"zmq_enabled"`
-	ElectricityRate  float64 `json:"electricity_rate"`  // GBP per kWh
-	Currency         string  `json:"currency"`          // GBP
-	DashboardView    string  `json:"dashboard_view"`    // "orbit" or "minimalist"
-	DefaultOrbitIcon string  `json:"default_orbit_icon"` // "asteroids", "satellites", "comets", "stars"
-	DonationAddress  string  `json:"donation_address"`
-	DonationLightning string `json:"donation_lightning"` // hcukOS Buy Me a Coffee Lightning address
-	BTCPriceGBP      float64 `json:"btc_price_gbp"`
+	MempoolURL        string  `json:"mempool_url"`
+	ZMQEnabled        bool    `json:"zmq_enabled"`
+	ElectricityRate   float64 `json:"electricity_rate"`  // GBP per kWh
+	Currency          string  `json:"currency"`          // GBP
+	DashboardView     string  `json:"dashboard_view"`    // "orbit" or "minimalist"
+	DefaultOrbitIcon  string  `json:"default_orbit_icon"` // legacy field
+	DonationAddress   string  `json:"donation_address"`
+	DonationLightning string  `json:"donation_lightning"` // hcukOS Buy Me a Coffee Lightning address
+	BTCPriceGBP       float64 `json:"btc_price_gbp"`
+
+	// Cosmos Visuals (persisted in SQLite)
+	CosmosObjectStyle  string `json:"cosmos_object_style"`  // "auto", "satellites", "asteroids", "comets", "dots", "rings"
+	CosmosWorkerLabels string `json:"cosmos_worker_labels"` // "always", "hover", "off"
+	CosmosSharePulses  bool   `json:"cosmos_share_pulses"`  // true / false
+	CosmosOrbitSpeed   string `json:"cosmos_orbit_speed"`   // "slow", "normal", "fast", "still"
+	CosmosBlockStyle   string `json:"cosmos_block_style"`   // "gold", "hcuk", "wireframe"
 }
 
 func DefaultSettings() PoolSettings {
@@ -80,6 +89,11 @@ func DefaultSettings() PoolSettings {
 		DonationAddress:    "bc1q7n70rumyv6lvu8avpml0c3uggvssfu52egum3q",
 		DonationLightning:  "chasingtheblocks@mannabitcoin.com",
 		BTCPriceGBP:        68420.0,
+		CosmosObjectStyle:  "auto",
+		CosmosWorkerLabels: "always",
+		CosmosSharePulses:  true,
+		CosmosOrbitSpeed:   "normal",
+		CosmosBlockStyle:   "gold",
 	}
 }
 

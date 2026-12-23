@@ -14,9 +14,51 @@ function toast(msg) {
   window._toastT = setTimeout(() => { el.style.display = 'none'; }, 2800);
 }
 
-function copyText(txt) {
-  if (navigator.clipboard) navigator.clipboard.writeText(txt).catch(() => {});
-  toast('Copied: ' + txt);
+function fallbackCopyText(txt) {
+  const ta = document.createElement('textarea');
+  ta.value = txt;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.left = '-9999px';
+  ta.style.top = '0';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.focus();
+  ta.select();
+  try { ta.setSelectionRange(0, txt.length); } catch (_) {}
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+  document.body.removeChild(ta);
+  return ok;
+}
+
+function flashCopyBtn(btn) {
+  if (!btn || !btn.tagName) return;
+  if (!btn.dataset.origText) btn.dataset.origText = btn.textContent;
+  btn.textContent = 'Copied!';
+  btn.classList.add('copied');
+  clearTimeout(btn._copyTimer);
+  btn._copyTimer = setTimeout(() => {
+    btn.textContent = btn.dataset.origText || 'Copy';
+    btn.classList.remove('copied');
+  }, 1500);
+}
+
+function copyText(txt, btn) {
+  const str = String(txt == null ? '' : txt);
+  const done = (ok) => {
+    if (ok) {
+      flashCopyBtn(btn);
+      toast('Copied: ' + (str.length > 64 ? str.slice(0, 64) + '…' : str));
+    } else {
+      toast('Copy failed — please select and copy manually');
+    }
+  };
+  if (window.isSecureContext && navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(str).then(() => done(true)).catch(() => done(fallbackCopyText(str)));
+  } else {
+    done(fallbackCopyText(str));
+  }
 }
 
 function fmtHashrate(hps) {
@@ -73,6 +115,11 @@ document.querySelectorAll('#mainTabs .tab').forEach(b => {
 document.getElementById('btnEnterFs').addEventListener('click', () => switchPage('fullscreen'));
 document.getElementById('btnExitFs').addEventListener('click', () => document.getElementById('fsOverlay').classList.remove('on'));
 document.getElementById('btnPureSpace').addEventListener('click', () => document.getElementById('fsOverlay').classList.toggle('pure'));
+document.getElementById('btnFsLabels').addEventListener('click', () => {
+  const ov = document.getElementById('fsOverlay');
+  const off = ov.classList.toggle('no-labels');
+  document.getElementById('btnFsLabels').textContent = off ? 'Labels: OFF' : 'Labels: ON';
+});
 
 // Orbit / Minimalist toggle
 document.querySelectorAll('#viewToggle button').forEach(b => {
@@ -190,14 +237,37 @@ async function loadDashboard() {
     document.getElementById('luckLatency').textContent = (sh.avg_latency_ms || 0).toFixed(2) + ' ms';
 
     // Update Cosmos canvas state
+    const st = d.settings || {};
     window.HCUK_CosmosState = {
       height: d.node.height,
       subsidy_sats: d.node.subsidy_sats,
       fees_sats: d.node.fees_sats,
       difficulty: d.node.difficulty,
       best_share: k.pool_best_share,
-      miners: d.miners || []
+      miners: d.miners || [],
+      visuals: {
+        cosmos_object_style: st.cosmos_object_style || 'auto',
+        cosmos_worker_labels: st.cosmos_worker_labels || 'always',
+        cosmos_share_pulses: st.cosmos_share_pulses !== false,
+        cosmos_orbit_speed: st.cosmos_orbit_speed || 'normal',
+        cosmos_block_style: st.cosmos_block_style || 'gold'
+      }
     };
+    const fsPorts = document.getElementById('fsPortsBanner');
+    if (fsPorts) {
+      const pColors = { Spark: '#38BDF8', Orbit: '#F7931A', Supernova: '#A855F7', SV2: '#22C55E', Family: '#F472B6' };
+      const counts = {};
+      (d.miners || []).forEach(m => { counts[m.port_name] = (counts[m.port_name] || 0) + 1; });
+      fsPorts.innerHTML = (d.port_specs || []).map(ps => {
+        const on = d.ports && d.ports[ps.name];
+        const cnt = counts[ps.name] || 0;
+        const col = on ? (pColors[ps.name] || '#F7931A') : '#64748B';
+        return '<span class="fs-port-pill' + (on ? '' : ' off') + '">' +
+          '<i class="fs-port-dot" style="background:' + col + '"></i>' +
+          ps.name + ' :' + ps.port + (on ? (cnt > 0 ? ' (' + cnt + ')' : ' ON') : ' CLOSED') +
+          '</span>';
+      }).join('<span class="dim">·</span>');
+    }
     document.getElementById('fsHud').textContent =
       document.getElementById('kpiHashrate').textContent + ' · Block ' + Number(d.node.height).toLocaleString() + ' · Best ' + fmtDiff(k.pool_best_share);
 
@@ -235,7 +305,7 @@ async function loadDashboard() {
       const on = d.ports && d.ports[p.name];
       const proto = p.protocol === 'SV2' ? 'stratum2+tcp://' : 'stratum+tcp://';
       const url = proto + host + ':' + p.port;
-      return '<div class="ep-box" data-copy="' + url + '" onclick="copyText(this.dataset.copy)" style="opacity:' + (on ? '1' : '0.45') + '">' +
+      return '<div class="ep-box" data-copy="' + url + '" onclick="copyText(this.dataset.copy, this)" style="opacity:' + (on ? '1' : '0.45') + '">' +
         '<div class="mono" style="font-size:12px"><b>:' + p.port + '</b> ' + p.name + '</div>' +
         '<div class="dim" style="font-size:10.5px;margin-top:2px">' + (on ? '● ON · copy' : '○ CLOSED') + '</div></div>';
     }).join('');
@@ -267,31 +337,68 @@ async function loadBestShares() {
   r1.innerHTML = wins.slice(0, 8).map(w => renderCard(w, false)).join('');
   r2.innerHTML = wins.slice(8, 15).map((w, i) => renderCard(w, i === 6)).join('');
 
-  // Bar Chart (log scale)
+  // Bar Chart (log scale, always rendering EVERY calendar day slot in the window)
   document.getElementById('bsChartTitle').textContent = month
-    ? ('Daily Best Shares · ' + month + ' · Log Scale')
-    : '31-Day Daily Best Shares · Log Scale';
+    ? ('Daily Best Shares · ' + month + ' (UTC) · Log Scale')
+    : '31-Day Daily Best Shares (UTC) · Log Scale';
   const pts = d.daily || [];
-  const chart = document.getElementById('bsBarChart');
-  if (pts.length === 0) {
-    chart.innerHTML = '<div class="muted" style="margin:auto">No accepted shares recorded in this period yet</div>';
-  } else {
-    let maxLog = 0.001;
-    let peakVal = 0;
-    pts.forEach(p => {
-      if (p.best_diff > peakVal) peakVal = p.best_diff;
-      const lv = Math.log10(Math.max(p.best_diff, 0.0001) + 1);
-      if (lv > maxLog) maxLog = lv;
-    });
-    chart.innerHTML = pts.map(p => {
-      const lv = Math.log10(Math.max(p.best_diff, 0.0001) + 1);
-      const pct = Math.max(8, Math.round((lv / maxLog) * 100));
-      const peak = p.best_diff === peakVal && peakVal > 0 ? ' peak' : '';
-      return '<div class="bar-col" title="' + p.day_utc + ': ' + fmtDiff(p.best_diff) + ' by ' + p.worker + '">' +
-        '<div class="bar-fill' + peak + '" style="height:' + pct + '%"></div>' +
-        '<div class="bar-lbl">' + p.day_utc.slice(8) + '</div></div>';
-    }).join('');
+  const byDay = {};
+  let peakVal = 0;
+  pts.forEach(p => {
+    byDay[p.day_utc] = p;
+    if (p.best_diff > peakVal) peakVal = p.best_diff;
+  });
+
+  // Build complete list of calendar days between start_day and end_day (always 31 days for rolling window)
+  const daySlots = [];
+  const parseUTC = (s) => {
+    const parts = String(s || '').split('-').map(Number);
+    return parts.length === 3 ? new Date(Date.UTC(parts[0], parts[1] - 1, parts[2])) : null;
+  };
+  let cur = parseUTC(d.start_day);
+  let end = parseUTC(d.end_day);
+  if (!cur || !end) {
+    end = new Date();
+    end = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate()));
+    cur = new Date(end.getTime() - 30 * 86400000);
   }
+  while (cur <= end && daySlots.length < 32) {
+    daySlots.push(cur.toISOString().slice(0, 10));
+    cur = new Date(cur.getTime() + 86400000);
+  }
+
+  // Compute clean log10 scale bounds (e.g. 1 .. 10^ceil(log10(peak)))
+  const minExp = 0; // 10^0 = 1
+  const maxExp = Math.max(3, Math.ceil(Math.log10(Math.max(peakVal, 1000))));
+  const yTicks = [];
+  const steps = 4;
+  for (let i = steps; i >= 0; i--) {
+    const exp = minExp + (maxExp - minExp) * (i / steps);
+    yTicks.push(fmtDiff(Math.pow(10, exp)));
+  }
+  const yAxisEl = document.getElementById('bsBarYAxis');
+  if (yAxisEl) {
+    yAxisEl.innerHTML = yTicks.map(t => '<span>' + t + '</span>').join('');
+  }
+
+  const chart = document.getElementById('bsBarChart');
+  chart.innerHTML = daySlots.map((day, idx) => {
+    const p = byDay[day];
+    const showLbl = (daySlots.length <= 16) || (idx % 2 === 0) || (idx === daySlots.length - 1);
+    const lbl = showLbl ? day.slice(8) : '';
+    if (!p || !p.best_diff || p.best_diff <= 0) {
+      return '<div class="bar-col" title="' + day + ' (UTC): No share recorded">' +
+        '<div class="bar-fill empty"></div>' +
+        '<div class="bar-lbl">' + lbl + '</div></div>';
+    }
+    const logVal = Math.log10(Math.max(p.best_diff, 1));
+    const pct = Math.max(6, Math.min(100, Math.round(((logVal - minExp) / (maxExp - minExp)) * 100)));
+    const isPeak = p.best_diff === peakVal && peakVal > 0;
+    const tip = day + ' (UTC)\nBest Share: ' + fmtDiff(p.best_diff) + '\nWorker: ' + (p.worker || '—') + (p.port_name ? '\nPort: ' + p.port_name : '');
+    return '<div class="bar-col" title="' + tip + '">' +
+      '<div class="bar-fill' + (isPeak ? ' peak' : '') + '" style="height:' + pct + '%"></div>' +
+      '<div class="bar-lbl">' + lbl + '</div></div>';
+  }).join('');
 
   // Leaderboard
   const lb = document.getElementById('bsLeaderboardBody');
@@ -385,7 +492,7 @@ async function loadBlocks() {
     const matCls = b.mature ? 'pbar mature' : 'pbar';
     const matTxt = b.mature ? '<span class="grn">100/100 Mature</span>' : '<span class="org">' + b.confirmations + '/100 Confirming</span>';
     return '<tr>' +
-      '<td><span class="badge b-orbit">' + b.coin + '</span></td>' +
+      '<td><span class="badge b-orbit">' + b.coin + '</span>' + (b.is_test ? ' <span class="badge b-test">TEST</span>' : '') + '</td>' +
       '<td class="mono">' + dt + '</td>' +
       '<td class="mono muted" title="' + b.payout_wallet + '">' + b.short_wallet + '</td>' +
       '<td><a class="badge b-orbit mono" style="text-decoration:none" target="_blank" href="' + mempoolBase + '/block/' + b.block_hash + '">' + Number(b.height).toLocaleString() + '</a></td>' +
@@ -444,7 +551,7 @@ function renderConnectGuide() {
       '<div class="dim" style="font-size:11.5px;margin-bottom:10px">' + c.diff + '</div>' +
       '<div style="display:flex;gap:6px">' +
         '<input type="text" readonly value="' + url + '" class="mono" style="width:100%;font-size:11px;padding:6px 8px" />' +
-        '<button class="btn sm" data-copy="' + url + '" onclick="copyText(this.dataset.copy)">Copy</button>' +
+        '<button class="btn sm" data-copy="' + url + '" onclick="copyText(this.dataset.copy, this)">Copy</button>' +
       '</div></div>';
   }).join('');
 
@@ -497,6 +604,11 @@ async function loadSettings() {
   document.getElementById('setMempoolUrl').value = s.mempool_url || '';
   document.getElementById('setElecRate').value = s.electricity_rate || 0.225;
   document.getElementById('setZMQ').checked = s.zmq_enabled;
+  document.getElementById('setCosmosObjectStyle').value = s.cosmos_object_style || 'auto';
+  document.getElementById('setCosmosWorkerLabels').value = s.cosmos_worker_labels || 'always';
+  document.getElementById('setCosmosOrbitSpeed').value = s.cosmos_orbit_speed || 'normal';
+  document.getElementById('setCosmosBlockStyle').value = s.cosmos_block_style || 'gold';
+  document.getElementById('setCosmosSharePulses').checked = s.cosmos_share_pulses !== false;
   document.getElementById('setDonationAddr').value = s.donation_address || '';
   document.getElementById('setDonationLightning').value = s.donation_lightning || 'chasingtheblocks@mannabitcoin.com';
 
@@ -551,7 +663,12 @@ async function saveSettings() {
     family_decay_enabled: document.getElementById('setFamDecay').checked,
     mempool_url: document.getElementById('setMempoolUrl').value.trim(),
     electricity_rate: parseFloat(document.getElementById('setElecRate').value) || 0.225,
-    zmq_enabled: document.getElementById('setZMQ').checked
+    zmq_enabled: document.getElementById('setZMQ').checked,
+    cosmos_object_style: document.getElementById('setCosmosObjectStyle').value,
+    cosmos_worker_labels: document.getElementById('setCosmosWorkerLabels').value,
+    cosmos_orbit_speed: document.getElementById('setCosmosOrbitSpeed').value,
+    cosmos_block_style: document.getElementById('setCosmosBlockStyle').value,
+    cosmos_share_pulses: document.getElementById('setCosmosSharePulses').checked
   });
   const r = await fetch('/api/settings', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -611,11 +728,15 @@ function connectWS() {
       try {
         const msg = JSON.parse(ev.data);
         if (msg.type === 'share' && window.HCUK_TriggerShareSpark) {
-          window.HCUK_TriggerShareSpark(msg.payload && msg.payload.port);
+          const p = msg.payload || {};
+          window.HCUK_TriggerShareSpark(p.port, p.worker, p.share_diff);
         }
-        if (msg.type === 'block') {
-          toast('🎉 BLOCK FOUND! Height #' + msg.payload.height);
+        if (msg.type === 'block' || msg.type === 'block_found') {
+          const p = msg.payload || {};
+          if (window.HCUK_TriggerBlockFound) window.HCUK_TriggerBlockFound(p);
+          toast((p.is_test ? '⚡ [TEST] BLOCK FOUND! ' : '🎉 BLOCK FOUND! ') + 'Height #' + Number(p.height || 0).toLocaleString());
           loadDashboard();
+          if (currentPage === 'blocks') loadBlocks();
         }
       } catch (_) {}
     };
@@ -629,3 +750,108 @@ connectWS();
 setInterval(() => {
   if (currentPage === 'dashboard') loadDashboard();
 }, 4000);
+
+
+// ==================== LIVE COINBASE INSPECTOR ====================
+async function openCoinbaseInspector() {
+  const modal = document.getElementById('coinbaseModal');
+  const body = document.getElementById('cbModalBody');
+  modal.classList.add('on');
+  body.innerHTML = '<div class="muted" style="padding:12px 0">Loading live coinbase template…</div>';
+  try {
+    const r = await fetch('/api/coinbase');
+    const d = await r.json();
+    const pct = Math.min(100, Math.round((d.script_sig_bytes / (d.script_sig_max_bytes || 100)) * 100));
+    document.getElementById('cbModalSub').textContent =
+      'Block #' + Number(d.height || 0).toLocaleString() + ' · Mode: ' + String(d.pool_mode || 'solo').toUpperCase() +
+      ' · Preview worker: ' + (d.preview_worker || 'preview');
+
+    const outsHtml = (d.outputs || []).map(o =>
+      '<tr><td><b>' + (o.label || 'Payout') + '</b></td>' +
+      '<td class="mono" style="font-size:11.5px" title="' + o.address + '">' + o.address + '</td>' +
+      '<td class="mono">' + Number(o.percentage || 0).toFixed(2) + '%</td>' +
+      '<td class="mono org">' + Number(o.btc || 0).toFixed(8) + ' BTC</td>' +
+      '<td class="mono dim">' + Number(o.sats || 0).toLocaleString() + '</td></tr>'
+    ).join('');
+
+    window._lastCoinbaseHex = d.coinbase_hex || '';
+    window._lastScriptSigHex = d.script_sig_hex || '';
+
+    body.innerHTML =
+      '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px">' +
+        '<div class="card" style="padding:10px 12px"><div class="dim" style="font-size:10.5px">TEMPLATE HEIGHT</div><div class="mono org" style="font-size:16px;font-weight:700">#' + Number(d.height || 0).toLocaleString() + '</div></div>' +
+        '<div class="card" style="padding:10px 12px"><div class="dim" style="font-size:10.5px">POOL MODE</div><div class="mono" style="font-size:15px;font-weight:700">' + String(d.pool_mode || 'solo').toUpperCase() + '</div></div>' +
+        '<div class="card" style="padding:10px 12px"><div class="dim" style="font-size:10.5px">SEGWIT WITNESS</div><div class="mono ' + (d.has_witness_commitment ? 'grn' : 'muted') + '" style="font-size:14px;font-weight:700">' + (d.has_witness_commitment ? '✓ Commitment Active' : 'None in template') + '</div></div>' +
+      '</div>' +
+
+      '<div style="margin-bottom:14px">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">' +
+          '<span class="ct">Coinbase scriptSig (' + d.locked_tag + ' ' + (d.custom_tag || '') + ')</span>' +
+          '<span class="mono org">' + d.script_sig_bytes + ' / ' + (d.script_sig_max_bytes || 100) + ' bytes (' + pct + '%)</span>' +
+        '</div>' +
+        '<div class="pbar" style="width:100%;height:8px;margin-bottom:8px"><i style="width:' + pct + '%"></i></div>' +
+        '<div class="dim" style="font-size:11px;margin-bottom:4px">ASCII Preview</div>' +
+        '<div class="hex-box" style="margin-bottom:8px;color:#FDBA4D">' + (d.script_sig_ascii || '') + '</div>' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">' +
+          '<span class="dim" style="font-size:11px">scriptSig Hex</span>' +
+          '<button class="btn sm" onclick="copyText(window._lastScriptSigHex, this)">Copy scriptSig</button>' +
+        '</div>' +
+        '<div class="hex-box">' + (d.script_sig_hex || '') + '</div>' +
+      '</div>' +
+
+      '<div style="margin-bottom:14px">' +
+        '<div class="ct" style="margin-bottom:6px">Payout Outputs (' + Number(d.total_btc || 0).toFixed(8) + ' BTC)</div>' +
+        '<table><thead><tr><th>Label</th><th>Address</th><th>Share</th><th>BTC</th><th>Sats</th></tr></thead><tbody>' +
+        (outsHtml || '<tr><td colspan="5" class="muted">No outputs</td></tr>') +
+        '</tbody></table>' +
+      '</div>' +
+
+      '<div>' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">' +
+          '<span class="ct">Assembled Preview Coinbase Transaction (Hex)</span>' +
+          '<button class="btn sm primary" onclick="copyText(window._lastCoinbaseHex, this)">Copy Raw Hex</button>' +
+        '</div>' +
+        '<div class="hex-box">' + (d.coinbase_hex || 'Waiting for block template…') + '</div>' +
+      '</div>';
+  } catch (e) {
+    body.innerHTML = '<div style="color:var(--red)">Failed to load coinbase preview: ' + e.message + '</div>';
+  }
+}
+
+function closeCoinbaseInspector() {
+  document.getElementById('coinbaseModal').classList.remove('on');
+}
+
+// ==================== BETA TEST BLOCK FOUND ====================
+async function simulateTestBlock() {
+  try {
+    const r = await fetch('/api/test/simulate-block', { method: 'POST' });
+    const d = await r.json();
+    if (!r.ok) { toast(d.error || 'Failed to simulate block'); return; }
+    toast('⚡ [TEST] Block Found simulated at #' + Number(d.block.height).toLocaleString() + ' — check Cosmos or Blocks & Earnings!');
+    if (window.HCUK_TriggerBlockFound) {
+      window.HCUK_TriggerBlockFound({
+        height: d.block.height,
+        finder_worker: d.block.finder_worker,
+        port_name: d.block.port_name,
+        is_test: true
+      });
+    }
+    loadDashboard();
+  } catch (e) {
+    toast('Error simulating block: ' + e.message);
+  }
+}
+
+async function clearTestBlocks() {
+  try {
+    const r = await fetch('/api/test/clear-blocks', { method: 'POST' });
+    const d = await r.json();
+    if (!r.ok) { toast(d.error || 'Failed to clear test blocks'); return; }
+    toast('Cleared ' + (d.deleted || 0) + ' test block' + (d.deleted === 1 ? '' : 's') + ' (real blocks untouched)');
+    if (currentPage === 'blocks') loadBlocks();
+    loadDashboard();
+  } catch (e) {
+    toast('Error clearing test blocks: ' + e.message);
+  }
+}

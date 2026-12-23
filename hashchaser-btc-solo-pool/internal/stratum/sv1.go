@@ -29,6 +29,7 @@ type sv1Job struct {
 	outputs          []bitcoin.TxOutput
 	poolMode         string
 	hasWitness       bool
+	diff             float64
 	createdAt        time.Time
 	clean            bool
 }
@@ -55,6 +56,8 @@ type sv1Session struct {
 	addrType        string
 	userAgent       string
 	currentDiff     float64
+	prevDiff        float64
+	prevDiffUntil   time.Time
 	versionRolling  bool
 	versionMask     uint32
 	jobs            map[string]*sv1Job
@@ -173,9 +176,19 @@ func (s *sv1Session) handleRequest(req sv1Request) {
 		if json.Unmarshal(req.Params, &params) == nil && len(params) > 0 && params[0] > 0 {
 			s.mu.Lock()
 			d := math.Max(s.portSpec.MinDiff, math.Min(s.portSpec.MaxDiff, params[0]))
+			if d > s.currentDiff && s.currentDiff > 0 {
+				s.prevDiff = s.currentDiff
+				s.prevDiffUntil = time.Now().UTC().Add(60 * time.Second)
+			}
 			s.currentDiff = d
+			auth := s.authorized
 			s.mu.Unlock()
 			s.sendDifficulty(d)
+			if auth {
+				if tpl, _, _, _ := s.engine.TemplateState(); tpl != nil {
+					s.pushJob(tpl, false)
+				}
+			}
 		}
 		s.sendResult(req.ID, true, nil)
 	default:
@@ -187,17 +200,33 @@ func (s *sv1Session) handleConfigure(req sv1Request) {
 	var params []json.RawMessage
 	_ = json.Unmarshal(req.Params, &params)
 	res := map[string]any{}
+	var opts map[string]any
+	if len(params) >= 2 {
+		_ = json.Unmarshal(params[1], &opts)
+	}
 	if len(params) >= 1 {
 		var exts []string
 		if json.Unmarshal(params[0], &exts) == nil {
 			for _, ext := range exts {
 				if ext == "version-rolling" {
+					mask := VersionRollingMask
+					if opts != nil {
+						if rawMask, ok := opts["version-rolling.mask"].(string); ok {
+							cleaned := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(rawMask), "0x"), "0X")
+							if parsed, err := strconv.ParseUint(cleaned, 16, 32); err == nil {
+								intersected := VersionRollingMask & uint32(parsed)
+								if intersected != 0 {
+									mask = intersected
+								}
+							}
+						}
+					}
 					s.mu.Lock()
 					s.versionRolling = true
-					s.versionMask = VersionRollingMask
+					s.versionMask = mask
 					s.mu.Unlock()
 					res["version-rolling"] = true
-					res["version-rolling.mask"] = fmt.Sprintf("%08x", VersionRollingMask)
+					res["version-rolling.mask"] = fmt.Sprintf("%08x", mask)
 				}
 			}
 		}
@@ -286,6 +315,7 @@ func (s *sv1Session) pushJob(tpl *bitcoin.BlockTemplate, clean bool) {
 		return
 	}
 	addr := s.address
+	jobDiff := s.currentDiff
 	s.mu.Unlock()
 
 	outputs, poolMode, err := s.engine.BuildPayoutOutputsForSession(s.portSpec, addr, tpl)
@@ -340,6 +370,7 @@ func (s *sv1Session) pushJob(tpl *bitcoin.BlockTemplate, clean bool) {
 		outputs:          outputs,
 		poolMode:         poolMode,
 		hasWitness:       hasWitness,
+		diff:             jobDiff,
 		createdAt:        time.Now().UTC(),
 		clean:            clean,
 	}
@@ -393,6 +424,12 @@ func (s *sv1Session) handleSubmit(req sv1Request) {
 	}
 	job, ok := s.jobs[jobID]
 	assignedDiff := s.currentDiff
+	if ok && job.diff > 0 {
+		assignedDiff = job.diff
+	}
+	if s.prevDiff > 0 && recvAt.Before(s.prevDiffUntil) && s.prevDiff < assignedDiff {
+		assignedDiff = s.prevDiff
+	}
 	worker := s.worker
 	addr := s.address
 	en1 := s.extranonce1
@@ -438,7 +475,8 @@ func (s *sv1Session) handleSubmit(req sv1Request) {
 
 	version := job.template.Version
 	if versionBitsHex != "" && vRoll {
-		vb, verr := strconv.ParseUint(versionBitsHex, 16, 32)
+		cleanedVB := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(versionBitsHex), "0x"), "0X")
+		vb, verr := strconv.ParseUint(cleanedVB, 16, 32)
 		if verr == nil {
 			version = (version & ^vMask) | (uint32(vb) & vMask)
 		}
@@ -586,6 +624,10 @@ func (s *sv1Session) maybeAdjustVarDiff() {
 	}
 	changed := math.Abs(newDiff-s.currentDiff)/s.currentDiff > 0.25
 	if changed {
+		if newDiff > s.currentDiff && s.currentDiff > 0 {
+			s.prevDiff = s.currentDiff
+			s.prevDiffUntil = time.Now().UTC().Add(60 * time.Second)
+		}
 		s.currentDiff = newDiff
 	}
 	s.lastVarDiffAt = time.Now().UTC()
@@ -594,6 +636,9 @@ func (s *sv1Session) maybeAdjustVarDiff() {
 
 	if changed {
 		s.sendDifficulty(newDiff)
+		if tpl, _, _, _ := s.engine.TemplateState(); tpl != nil {
+			s.pushJob(tpl, false)
+		}
 	}
 }
 

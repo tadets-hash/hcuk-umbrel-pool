@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -48,6 +49,9 @@ func NewServer(cfg config.Config, db *storage.DB, engine *stratum.PoolEngine) *S
 	mux.HandleFunc("/api/settings", s.handleSettings)
 	mux.HandleFunc("/api/privacy", s.handlePrivacy)
 	mux.HandleFunc("/api/wattage", s.handleWattage)
+	mux.HandleFunc("/api/coinbase", s.handleCoinbase)
+	mux.HandleFunc("/api/test/simulate-block", s.handleTestSimulateBlock)
+	mux.HandleFunc("/api/test/clear-blocks", s.handleTestClearBlocks)
 	mux.HandleFunc("/api/export/best-shares.csv", s.handleExportBestSharesCSV)
 	mux.HandleFunc("/api/export/blocks.csv", s.handleExportBlocksCSV)
 	mux.HandleFunc("/api/ws", s.handleWS)
@@ -95,7 +99,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":         "ok",
-		"version":        "1.0.0-beta.1",
+		"version":        config.Version,
 		"network":        s.engine.Network(),
 		"bitcoin_online": online,
 		"block_height":   height,
@@ -199,7 +203,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"version":        "1.0.0-beta.1",
+		"version":        config.Version,
 		"network":        s.engine.Network(),
 		"uptime_seconds": int64(time.Since(s.engine.StartedAt()).Seconds()),
 		"node": map[string]any{
@@ -348,6 +352,7 @@ func (s *Server) handleBlocks(w http.ResponseWriter, r *http.Request) {
 			"confirmations":  confs,
 			"mature":         confs >= 100,
 			"outputs_json":   b.OutputsJSON,
+			"is_test":        b.IsTest,
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -551,4 +556,258 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+}
+
+
+func (s *Server) handleCoinbase(w http.ResponseWriter, r *http.Request) {
+	tpl, info, online, _ := s.engine.TemplateState()
+	settings := s.engine.Settings()
+	miners := s.engine.ActiveMiners("all")
+
+	height := int64(0)
+	if info != nil {
+		height = info.Blocks + 1
+	}
+	rewardSats := int64(312500000)
+	witnessCommitment := ""
+	if tpl != nil {
+		height = tpl.Height
+		rewardSats = tpl.CoinbaseValue
+		witnessCommitment = tpl.DefaultWitnessCommitment
+	}
+	if height <= 0 {
+		height = 981256
+	}
+
+	// Pick an active miner's address & port for live payout preview, or fallback to donation address
+	previewAddr := settings.DonationAddress
+	if previewAddr == "" {
+		previewAddr = "bc1q7n70rumyv6lvu8avpml0c3uggvssfu52egum3q"
+	}
+	previewWorker := "preview"
+	previewSpec := s.engine.PortSpecs()[1] // Orbit default
+	if len(miners) > 0 {
+		previewAddr = miners[0].Address
+		previewWorker = miners[0].Worker
+		for _, ps := range s.engine.PortSpecs() {
+			if ps.Name == miners[0].PortName {
+				previewSpec = ps
+				break
+			}
+		}
+	}
+
+	var outputs []bitcoin.TxOutput
+	poolMode := "solo"
+	if tpl != nil {
+		if outs, mode, err := s.engine.BuildPayoutOutputsForSession(previewSpec, previewAddr, tpl); err == nil && len(outs) > 0 {
+			outputs = outs
+			poolMode = mode
+		}
+	}
+	if len(outputs) == 0 {
+		if dec, err := bitcoin.DecodeAddress(previewAddr); err == nil {
+			outputs = []bitcoin.TxOutput{{
+				Address:      previewAddr,
+				ValueSats:    rewardSats,
+				ScriptPubKey: dec.ScriptPubKey,
+			}}
+		}
+	}
+
+	bip34 := bitcoin.EncodeBIP34Height(height)
+	tagBytes, scriptLen, maxCustom, tagErr := bitcoin.CoinbaseTagBytes(height, settings.CustomTag)
+	var scriptSigBuf []byte
+	scriptSigBuf = append(scriptSigBuf, bip34...)
+	scriptSigBuf = append(scriptSigBuf, tagBytes...)
+	scriptSigBuf = append(scriptSigBuf, make([]byte, bitcoin.Extranonce1Size+bitcoin.Extranonce2Size)...)
+
+	// Printable ASCII representation of scriptSig
+	asciiRunes := make([]rune, 0, len(scriptSigBuf))
+	for _, b := range scriptSigBuf {
+		if b >= 32 && b <= 126 {
+			asciiRunes = append(asciiRunes, rune(b))
+		} else {
+			asciiRunes = append(asciiRunes, '.')
+		}
+	}
+
+	var coinb1Hex, coinb2Hex, coinbaseHex string
+	if len(outputs) > 0 && tagErr == nil {
+		if cb1, cb2, err := bitcoin.BuildCoinbaseParts(height, settings.CustomTag, outputs, witnessCommitment); err == nil {
+			coinb1Hex = hex.EncodeToString(cb1)
+			coinb2Hex = hex.EncodeToString(cb2)
+			en1 := make([]byte, bitcoin.Extranonce1Size)
+			en2 := make([]byte, bitcoin.Extranonce2Size)
+			assembled := bitcoin.AssembleCoinbaseForBlock(cb1, en1, en2, cb2, witnessCommitment != "")
+			coinbaseHex = hex.EncodeToString(assembled)
+		}
+	}
+
+	var totalOutSats int64
+	for _, o := range outputs {
+		totalOutSats += o.ValueSats
+	}
+	outList := make([]map[string]any, 0, len(outputs))
+	for i, o := range outputs {
+		pct := 0.0
+		if totalOutSats > 0 {
+			pct = (float64(o.ValueSats) / float64(totalOutSats)) * 100.0
+		}
+		lbl := fmt.Sprintf("Payout #%d", i+1)
+		if len(outputs) == 1 {
+			lbl = previewWorker + " (Solo 100%)"
+		} else if settings.FamilyFeeAddress != "" && o.Address == settings.FamilyFeeAddress {
+			lbl = "Pool Fee"
+		} else if o.Address == previewAddr {
+			lbl = previewWorker + " (" + strings.ToUpper(poolMode) + ")"
+		}
+		outList = append(outList, map[string]any{
+			"address":           o.Address,
+			"short_address":     bitcoin.ShortenAddress(o.Address),
+			"label":             lbl,
+			"percentage":        math.Round(pct*100) / 100,
+			"sats":              o.ValueSats,
+			"btc":               float64(o.ValueSats) / 1e8,
+			"script_pubkey_hex": hex.EncodeToString(o.ScriptPubKey),
+		})
+	}
+
+	fullTag := settings.LockedTag
+	if strings.TrimSpace(settings.CustomTag) != "" {
+		fullTag = settings.LockedTag + " " + strings.TrimSpace(settings.CustomTag)
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"node_online":            online,
+		"height":                 height,
+		"pool_mode":              poolMode,
+		"preview_worker":         previewWorker,
+		"locked_tag":             settings.LockedTag,
+		"custom_tag":             settings.CustomTag,
+		"full_tag":               fullTag,
+		"script_sig_ascii":       string(asciiRunes),
+		"script_sig_hex":         hex.EncodeToString(scriptSigBuf),
+		"script_sig_bytes":       scriptLen,
+		"script_sig_max_bytes":   bitcoin.MaxCoinbaseScriptSize,
+		"tag_max_custom_bytes":   maxCustom,
+		"has_witness_commitment": witnessCommitment != "",
+		"witness_commitment_hex": witnessCommitment,
+		"outputs":                outList,
+		"total_sats":             totalOutSats,
+		"total_btc":              float64(totalOutSats) / 1e8,
+		"coinb1_hex":             coinb1Hex,
+		"coinb2_hex":             coinb2Hex,
+		"coinbase_hex":           coinbaseHex,
+	})
+}
+
+func (s *Server) handleTestSimulateBlock(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	// Beta UI simulation ONLY: NEVER calls submitblock or touches Bitcoin Core.
+	tpl, info, _, _ := s.engine.TemplateState()
+	settings := s.engine.Settings()
+	miners := s.engine.ActiveMiners("all")
+
+	height := int64(981256)
+	subsidySats := int64(312500000)
+	feesSats := int64(1490000)
+	if info != nil && info.Blocks > 0 {
+		height = info.Blocks + 1
+	}
+	if tpl != nil {
+		height = tpl.Height
+		var fees int64
+		for _, tx := range tpl.Transactions {
+			fees += tx.Fee
+		}
+		feesSats = fees
+		if tpl.CoinbaseValue > fees {
+			subsidySats = tpl.CoinbaseValue - fees
+		}
+	}
+
+	worker := "Tabit"
+	portName := "Orbit"
+	wallet := settings.DonationAddress
+	if wallet == "" {
+		wallet = "bc1q7n70rumyv6lvu8avpml0c3uggvssfu52egum3q"
+	}
+	if len(miners) > 0 {
+		worker = miners[0].Worker
+		portName = miners[0].PortName
+		if miners[0].Address != "" {
+			wallet = miners[0].Address
+		}
+	}
+
+	now := time.Now().UTC()
+	testHash := fmt.Sprintf("0000000000000000000test%016x%025d", now.UnixNano(), height)
+	if len(testHash) > 64 {
+		testHash = testHash[:64]
+	}
+	testTxid := fmt.Sprintf("testcb%058x", now.UnixNano())
+	if len(testTxid) > 64 {
+		testTxid = testTxid[:64]
+	}
+
+	totalBTC := float64(subsidySats+feesSats) / 1e8
+	fiatGBP := totalBTC * settings.BTCPriceGBP
+	rec := storage.BlockRecord{
+		FoundAt:      now.Unix(),
+		Coin:         "BTC",
+		Height:       height,
+		BlockHash:    testHash,
+		CoinbaseTxID: testTxid,
+		PayoutWallet: wallet,
+		FinderWorker: worker,
+		PortName:     portName,
+		PoolMode:     "test",
+		SubsidySats:  subsidySats,
+		FeesSats:     feesSats,
+		BTCPriceGBP:  settings.BTCPriceGBP,
+		FiatValueGBP: fiatGBP,
+		OutputsJSON:  "[]",
+		IsTest:       true,
+	}
+	if err := s.db.RecordBlock(rec); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+
+	s.engine.EmitEvent(stratum.LiveEvent{
+		Type: "block_found",
+		Payload: map[string]any{
+			"height":        height,
+			"block_hash":    testHash,
+			"finder_worker": worker,
+			"port_name":     portName,
+			"total_btc":     totalBTC,
+			"is_test":       true,
+		},
+	})
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":    true,
+		"block": rec,
+	})
+}
+
+func (s *Server) handleTestClearBlocks(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	deleted, err := s.db.DeleteTestBlocks()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"deleted": deleted,
+	})
 }

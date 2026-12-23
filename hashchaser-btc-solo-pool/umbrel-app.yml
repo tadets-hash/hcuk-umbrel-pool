@@ -4,7 +4,7 @@ name: HashChaser BTC Solo Pool
 tagline: Self-hosted Bitcoin solo & Trusted Family & Friends mining pool with Cosmos UI
 icon: https://raw.githubusercontent.com/tadets-hash/hcuk-umbrel-pool/main/assets/btc-pool-icon.png
 category: bitcoin
-version: "1.0.0-beta.1"
+version: "1.0.0-beta.2"
 port: 4330
 description: >-
   HashChaser BTC Solo Pool ("Sortem Venor") is a self-hosted Bitcoin solo and
@@ -26,10 +26,12 @@ repo: https://github.com/tadets-hash/hcuk-umbrel-pool
 support: https://github.com/tadets-hash/hcuk-umbrel-pool/issues
 gallery: []
 releaseNotes: >-
-  Initial v1.0.0-beta.1 pre-release: multi-port Stratum V1/V2 engine, multi-wallet coinbase
-  builder for all 4 BTC address formats, Trusted Family & Friends pool modes
-  (Solo/PROP/PPLNS/Bonus) with anti-rented-hash decay, SQLite persistence, and
-  the Cosmos dark-theme Web UI.
+  v1.0.0-beta.2 hardware-tested hotfix release: fixes SV1 VarDiff share rejects on BM1370 ASICs
+  (per-job difficulty + 60s grace window + immediate non-clean notify + version-rolling mask intersection),
+  adds HTTP-LAN-safe Copy buttons across the UI, fixes the 31-Day Daily Best Shares bar chart with
+  log-scale Y-axis, replaces static placeholder planets in Cosmos Fullscreen with real pool ports,
+  live worker labels, and outer-forcefield share-pulse impact beams, adds Cosmos Visuals customisation
+  in Settings, adds Beta Test Block Found / Clear Test Blocks controls, and adds the Live Coinbase Inspector.
 dependencies:
   - bitcoin
 path: ""
