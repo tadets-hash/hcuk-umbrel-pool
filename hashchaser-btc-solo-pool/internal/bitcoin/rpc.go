@@ -12,11 +12,12 @@ import (
 )
 
 type RPCClient struct {
-	url    string
-	user   string
-	pass   string
-	client *http.Client
-	reqID  atomic.Int64
+	url            string
+	user           string
+	pass           string
+	client         *http.Client
+	longPollClient *http.Client
+	reqID          atomic.Int64
 }
 
 func NewRPCClient(host string, port int, user, pass string) *RPCClient {
@@ -26,6 +27,9 @@ func NewRPCClient(host string, port int, user, pass string) *RPCClient {
 		pass: pass,
 		client: &http.Client{
 			Timeout: 15 * time.Second,
+		},
+		longPollClient: &http.Client{
+			Timeout: 0, // controlled by context timeout for getblocktemplate longpollid
 		},
 	}
 }
@@ -48,7 +52,7 @@ type rpcResponse struct {
 	ID     int64           `json:"id"`
 }
 
-func (c *RPCClient) Call(ctx context.Context, method string, params []any, out any) error {
+func (c *RPCClient) callWithClient(ctx context.Context, hc *http.Client, method string, params []any, out any) error {
 	if params == nil {
 		params = []any{}
 	}
@@ -69,7 +73,7 @@ func (c *RPCClient) Call(ctx context.Context, method string, params []any, out a
 	if c.user != "" || c.pass != "" {
 		req.SetBasicAuth(c.user, c.pass)
 	}
-	resp, err := c.client.Do(req)
+	resp, err := hc.Do(req)
 	if err != nil {
 		return err
 	}
@@ -93,6 +97,10 @@ func (c *RPCClient) Call(ctx context.Context, method string, params []any, out a
 	return nil
 }
 
+func (c *RPCClient) Call(ctx context.Context, method string, params []any, out any) error {
+	return c.callWithClient(ctx, c.client, method, params, out)
+}
+
 type BlockchainInfo struct {
 	Chain                string  `json:"chain"`
 	Blocks               int64   `json:"blocks"`
@@ -102,6 +110,15 @@ type BlockchainInfo struct {
 	VerificationProgress float64 `json:"verificationprogress"`
 	InitialBlockDownload bool    `json:"initialblockdownload"`
 	Pruned               bool    `json:"pruned"`
+}
+
+type BlockHeader struct {
+	Hash       string  `json:"hash"`
+	Height     int64   `json:"height"`
+	Time       int64   `json:"time"`
+	MedianTime int64   `json:"mediantime"`
+	Difficulty float64 `json:"difficulty"`
+	Bits       string  `json:"bits"`
 }
 
 type TemplateTx struct {
@@ -121,6 +138,7 @@ type BlockTemplate struct {
 	Height                   int64        `json:"height"`
 	CurTime                  uint32       `json:"curtime"`
 	MinTime                  uint32       `json:"mintime"`
+	LongPollID               string       `json:"longpollid"`
 	DefaultWitnessCommitment string       `json:"default_witness_commitment"`
 }
 
@@ -139,6 +157,35 @@ func (c *RPCClient) GetBlockTemplate(ctx context.Context) (*BlockTemplate, error
 		return nil, err
 	}
 	return &tpl, nil
+}
+
+// GetBlockTemplateLongPoll blocks on Bitcoin Core until a new block or significant template change occurs.
+func (c *RPCClient) GetBlockTemplateLongPoll(ctx context.Context, longPollID string) (*BlockTemplate, error) {
+	var tpl BlockTemplate
+	req := map[string]any{"rules": []string{"segwit"}}
+	if longPollID != "" {
+		req["longpollid"] = longPollID
+	}
+	if err := c.callWithClient(ctx, c.longPollClient, "getblocktemplate", []any{req}, &tpl); err != nil {
+		return nil, err
+	}
+	return &tpl, nil
+}
+
+func (c *RPCClient) GetBlockHash(ctx context.Context, height int64) (string, error) {
+	var h string
+	if err := c.Call(ctx, "getblockhash", []any{height}, &h); err != nil {
+		return "", err
+	}
+	return h, nil
+}
+
+func (c *RPCClient) GetBlockHeader(ctx context.Context, hash string) (*BlockHeader, error) {
+	var hdr BlockHeader
+	if err := c.Call(ctx, "getblockheader", []any{hash, true}, &hdr); err != nil {
+		return nil, err
+	}
+	return &hdr, nil
 }
 
 func (c *RPCClient) SubmitBlock(ctx context.Context, blockHex string) (string, error) {

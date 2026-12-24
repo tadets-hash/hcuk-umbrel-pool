@@ -11,7 +11,7 @@
     <div class="brand">
       <img src="/logo.png" alt="HashChaser" />
       <div>
-        <div class="t">HashChaserUK <span>BTC Pool</span> <span class="badge b-orbit" style="font-size:10px;vertical-align:middle;margin-left:4px">v1.0.0-beta.5</span></div>
+        <div class="t">HashChaserUK <span>BTC Pool</span> <span class="badge b-orbit" style="font-size:10px;vertical-align:middle;margin-left:4px">v1.0.0-beta.6</span></div>
         <div class="s">SORTEM VENOR</div>
       </div>
     </div>
@@ -95,7 +95,10 @@
               <div class="ct">Cosmos Orbit View</div>
               <div class="muted" style="font-size:12px;margin-top:2px">Live BTC block template · miners orbit as asteroids, satellites &amp; comets</div>
             </div>
-            <span class="badge b-orbit" id="cosmosNetBadge">MAINNET</span>
+            <div style="display:flex;align-items:center;gap:6px">
+              <button class="btn sm" id="btnDismissCosmosCel" style="display:none" onclick="dismissCosmosCelebrations()">✕ Dismiss Celebration</button>
+              <span class="badge b-orbit" id="cosmosNetBadge">MAINNET</span>
+            </div>
           </div>
           <canvas id="dashCosmos"></canvas>
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
@@ -154,6 +157,34 @@
             </div>
           </div>
 
+          <!-- Difficulty Adjustment & Halving Countdown Card (100% local Bitcoin Core RPC) -->
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+              <div class="ct" id="netCardTitle">Difficulty Adjustment</div>
+              <div class="subtabs" id="netCardTabs">
+                <button class="subtab on" data-nettab="diff" onclick="setNetCardTab('diff')">Difficulty</button>
+                <button class="subtab" data-nettab="halving" onclick="setNetCardTab('halving')">Halving</button>
+              </div>
+            </div>
+            <div id="netCardBody" class="muted" style="font-size:12px;margin-top:8px">Syncing Bitcoin Core epoch headers…</div>
+          </div>
+
+          <!-- Template Switch Speed & Reject Telemetry -->
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+              <div class="ct">Template Switch Speed</div>
+              <span class="badge b-off" id="dashWakeBadge">POLL</span>
+            </div>
+            <div class="tele-grid" id="dashTeleGrid">
+              <div class="tele-box"><div class="lbl">Detect → Template</div><div class="val cyan" id="teleDetectMs">—</div></div>
+              <div class="tele-box"><div class="lbl">Broadcast</div><div class="val grn" id="teleBcastMs">—</div></div>
+              <div class="tele-box"><div class="lbl">Total Switch</div><div class="val org" id="teleTotalMs">—</div></div>
+              <div class="tele-box"><div class="lbl">10-Block Avg</div><div class="val" id="teleAvgMs">—</div></div>
+            </div>
+            <div class="dim" id="dashTeleMeta" style="font-size:11px;margin-top:7px">Waiting for first block-template switch…</div>
+            <div class="reject-pills" id="dashRejectPills"></div>
+          </div>
+
           <div class="card">
             <div style="display:flex;justify-content:space-between;align-items:center">
               <div class="ct">Stratum Endpoints</div>
@@ -205,19 +236,29 @@
         </div>
       </div>
 
-      <!-- Year Heatmap (1 square per day shaded by best share) -->
+      <!-- Year Heatmap (Mon-Sun rows x 53 week columns, log-scale difficulty bands) -->
       <div class="card" style="margin-bottom:14px">
-        <div style="display:flex;justify-content:space-between;align-items:center">
-          <div class="ct">Year Best-Share Heatmap (<span id="hmYearLbl">2026</span> · 1 square per day)</div>
-          <div style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted)">
-            Less <span class="hm-cell" style="width:11px;height:11px;display:inline-block"></span>
-            <span class="hm-cell hm-1" style="width:11px;height:11px;display:inline-block"></span>
-            <span class="hm-cell hm-2" style="width:11px;height:11px;display:inline-block"></span>
-            <span class="hm-cell hm-3" style="width:11px;height:11px;display:inline-block"></span>
-            <span class="hm-cell hm-4" style="width:11px;height:11px;display:inline-block"></span> More
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+          <div class="ct">Year Best-Share Heatmap (<span id="hmYearLbl">2026</span> · Jan → Dec)</div>
+          <div class="hm-legend">
+            <span><i class="hm-cell" style="width:11px;height:11px;display:inline-block"></i> Offline / 0</span>
+            <span><i class="hm-cell hm-1" style="width:11px;height:11px;display:inline-block"></i> &lt; 50M</span>
+            <span><i class="hm-cell hm-2" style="width:11px;height:11px;display:inline-block"></i> 50M – 250M</span>
+            <span><i class="hm-cell hm-3" style="width:11px;height:11px;display:inline-block"></i> 250M – 1G</span>
+            <span><i class="hm-cell hm-4" style="width:11px;height:11px;display:inline-block"></i> 1G+</span>
           </div>
         </div>
-        <div class="heatmap-grid" id="yearHeatmap"></div>
+        <div class="hm-outer">
+          <div class="hm-months" id="yearHeatmapMonths"></div>
+          <div class="hm-body">
+            <div class="hm-days"><span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span><span>Sun</span></div>
+            <div class="heatmap-grid" id="yearHeatmap"></div>
+          </div>
+        </div>
+        <div class="hm-footer" id="yearHeatmapFooter">
+          <span>Active days: <b class="mono">—</b></span>
+          <span>1G+ days: <b class="mono org">—</b></span>
+        </div>
       </div>
 
       <div class="two-col">
@@ -701,6 +742,35 @@
               <span style="font-size:12.5px">Share pulse beams &amp; forcefield impact ripples</span>
               <label class="switch"><input type="checkbox" id="setCosmosSharePulses" checked><span class="slider"></span></label>
             </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0">
+              <div>
+                <div class="dim" style="font-size:11px;margin-bottom:4px">Miner Personal Best Sparks</div>
+                <select id="setCosmosMinerPBDuration" style="width:100%">
+                  <option value="15m">15 minutes</option>
+                  <option value="1h">1 hour (Default)</option>
+                  <option value="4h">4 hours</option>
+                  <option value="12h">12 hours</option>
+                  <option value="24h">24 hours</option>
+                  <option value="dismiss">Until dismissed</option>
+                </select>
+              </div>
+              <div>
+                <div class="dim" style="font-size:11px;margin-bottom:4px">Pool All-Time Best Comet</div>
+                <select id="setCosmosPoolPBDuration" style="width:100%">
+                  <option value="15m">15 minutes</option>
+                  <option value="1h">1 hour</option>
+                  <option value="4h">4 hours (Default)</option>
+                  <option value="12h">12 hours</option>
+                  <option value="24h">24 hours</option>
+                  <option value="dismiss">Until dismissed</option>
+                </select>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+              <button class="btn sm" type="button" onclick="previewMinerPB()">✨ Preview Miner PB Sparks</button>
+              <button class="btn sm" type="button" onclick="previewPoolPB()">☄ Preview Pool PB Comet</button>
+              <button class="btn sm" type="button" onclick="dismissCosmosCelebrations()">✕ Dismiss Active</button>
+            </div>
             <div class="port-row">
               <div>
                 <div style="font-size:12.5px;font-weight:600">Distant Network Pools (LAN Scanner)</div>
@@ -826,7 +896,7 @@
   </div>
 
   <footer class="foot">
-    <span>HashChaserUK BTC Pool · v1.0.0-beta.5</span>
+    <span>HashChaserUK BTC Pool · v1.0.0-beta.6</span>
     <span>Designed, directed, and hardware-tested by @HashChaserUK · Built with Grok Bot</span>
     <span class="orb">SORTEM VENOR</span>
   </footer>

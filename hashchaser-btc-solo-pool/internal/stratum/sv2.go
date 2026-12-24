@@ -299,7 +299,7 @@ func (s *sv2Session) handleFrame(msgType uint8, payload []byte) {
 					txDisp := hex.EncodeToString(bitcoin.ReverseBytes(cbTxid[:]))
 					log.Printf("[sv2] *** BLOCK FOUND & ACCEPTED! Height=%d Hash=%s Worker=%s ***", job.template.Height, bhDisp, worker)
 					s.engine.recordFoundBlock(job.template, bhDisp, txDisp, addr, worker, s.portSpec.Name, "solo", job.outputs)
-					go s.engine.RefreshTemplate()
+					go s.engine.RefreshTemplateWithSource("block_found", time.Now())
 				}
 			}
 		}
@@ -307,6 +307,25 @@ func (s *sv2Session) handleFrame(msgType uint8, payload []byte) {
 }
 
 func (s *sv2Session) pushJob(tpl *bitcoin.BlockTemplate, clean bool) {
+	if tpl == nil {
+		return
+	}
+	if prep := s.engine.PreparedTemplateState(); prep != nil && prep.Template == tpl {
+		s.pushPreparedJob(prep, clean)
+		return
+	}
+	prep, err := s.engine.PrepareTemplate(tpl)
+	if err != nil || prep == nil {
+		return
+	}
+	s.pushPreparedJob(prep, clean)
+}
+
+func (s *sv2Session) pushPreparedJob(prep *PreparedTemplate, clean bool) {
+	if prep == nil || prep.Template == nil {
+		return
+	}
+	tpl := prep.Template
 	s.mu.Lock()
 	if !s.authorized {
 		s.mu.Unlock()
@@ -315,34 +334,22 @@ func (s *sv2Session) pushJob(tpl *bitcoin.BlockTemplate, clean bool) {
 	addr := s.address
 	s.mu.Unlock()
 
-	outputs, poolMode, err := s.engine.BuildPayoutOutputsForSession(s.portSpec, addr, tpl)
+	outputs, poolMode, err := s.engine.BuildPayoutOutputsWithSnapshot(s.portSpec, addr, tpl, prep.FamilyShares, prep.HasFamilySnap)
 	if err != nil {
 		return
 	}
-	settings := s.engine.Settings()
-	coinb1, coinb2, err := bitcoin.BuildCoinbaseParts(tpl.Height, settings.CustomTag, outputs, tpl.DefaultWitnessCommitment)
-	if err != nil {
-		return
+	customTag := prep.CustomTag
+	if customTag == "" {
+		customTag = s.engine.Settings().CustomTag
 	}
-	txids := make([][32]byte, 0, len(tpl.Transactions))
-	for _, tx := range tpl.Transactions {
-		if h, herr := decodeTxidInternal(tx.TxID); herr == nil {
-			txids = append(txids, h)
-		}
-	}
-	merkleBranch := bitcoin.ComputeMerkleBranch(txids)
-	prevInternal, err := decodeTxidInternal(tpl.PreviousBlockHash)
-	if err != nil {
-		return
-	}
-	nbitsVal, err := strconv.ParseUint(tpl.Bits, 16, 32)
+	coinb1, coinb2, err := bitcoin.BuildCoinbaseParts(tpl.Height, customTag, outputs, tpl.DefaultWitnessCommitment)
 	if err != nil {
 		return
 	}
 	en2 := make([]byte, bitcoin.Extranonce2Size)
 	cbNonWit := bitcoin.AssembleCoinbaseNonWitness(coinb1, s.extranonce1, en2, coinb2)
 	cbTxid := bitcoin.DoubleSHA256(cbNonWit)
-	merkleRoot := bitcoin.ComputeMerkleRoot(cbTxid, merkleBranch)
+	merkleRoot := bitcoin.ComputeMerkleRoot(cbTxid, prep.MerkleBranch)
 
 	jobNum := uint32(s.engine.jobSeq.Add(1))
 	job := &sv1Job{
@@ -350,12 +357,12 @@ func (s *sv2Session) pushJob(tpl *bitcoin.BlockTemplate, clean bool) {
 		template:         tpl,
 		coinb1:           coinb1,
 		coinb2:           coinb2,
-		merkleBranch:     merkleBranch,
-		prevHashInternal: prevInternal,
-		nbits:            uint32(nbitsVal),
+		merkleBranch:     prep.MerkleBranch,
+		prevHashInternal: prep.PrevHashInternal,
+		nbits:            prep.NBits,
 		outputs:          outputs,
 		poolMode:         poolMode,
-		hasWitness:       tpl.DefaultWitnessCommitment != "",
+		hasWitness:       prep.HasWitness,
 		createdAt:        time.Now().UTC(),
 		clean:            clean,
 	}
@@ -364,25 +371,32 @@ func (s *sv2Session) pushJob(tpl *bitcoin.BlockTemplate, clean bool) {
 		s.jobs = make(map[uint32]*sv1Job)
 	}
 	s.jobs[jobNum] = job
-	s.mu.Unlock()
-
-	// NewMiningJob: channel_id(4) + job_id(4) + future_job(1=0) + version(4) + merkle_root(32)
+	_ = s.conn.SetWriteDeadline(time.Now().Add(4 * time.Second))
+	// SV2 spec ordering:
+	// - New block (clean=true): send NewMiningJob (future_job=1) then SetNewPrevHash referencing job_id.
+	// - Mid-block fee update (clean=false): send only NewMiningJob (future_job=0).
 	var jobBuf [45]byte
 	binary.LittleEndian.PutUint32(jobBuf[0:4], s.channelID)
 	binary.LittleEndian.PutUint32(jobBuf[4:8], jobNum)
-	jobBuf[8] = 0
+	if clean {
+		jobBuf[8] = 1
+	} else {
+		jobBuf[8] = 0
+	}
 	binary.LittleEndian.PutUint32(jobBuf[9:13], tpl.Version)
 	copy(jobBuf[13:45], merkleRoot[:])
 	_ = writeSV2Frame(s.conn, SV2MsgNewMiningJob, jobBuf[:])
 
-	// SetNewPrevHash: channel_id(4) + job_id(4) + prev_hash(32) + min_ntime(4) + nbits(4)
-	var prevBuf [48]byte
-	binary.LittleEndian.PutUint32(prevBuf[0:4], s.channelID)
-	binary.LittleEndian.PutUint32(prevBuf[4:8], jobNum)
-	copy(prevBuf[8:40], prevInternal[:])
-	binary.LittleEndian.PutUint32(prevBuf[40:44], tpl.CurTime)
-	binary.LittleEndian.PutUint32(prevBuf[44:48], uint32(nbitsVal))
-	_ = writeSV2Frame(s.conn, SV2MsgSetNewPrevHash, prevBuf[:])
+	if clean {
+		var prevBuf [48]byte
+		binary.LittleEndian.PutUint32(prevBuf[0:4], s.channelID)
+		binary.LittleEndian.PutUint32(prevBuf[4:8], jobNum)
+		copy(prevBuf[8:40], prep.PrevHashInternal[:])
+		binary.LittleEndian.PutUint32(prevBuf[40:44], tpl.CurTime)
+		binary.LittleEndian.PutUint32(prevBuf[44:48], prep.NBits)
+		_ = writeSV2Frame(s.conn, SV2MsgSetNewPrevHash, prevBuf[:])
+	}
+	s.mu.Unlock()
 }
 
 func (s *sv2Session) snapshot(now time.Time) MinerSnapshot {

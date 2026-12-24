@@ -159,7 +159,7 @@ func (s *sv1Session) sendJSON(v any) {
 	b = append(b, '\n')
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_ = s.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	_ = s.conn.SetWriteDeadline(time.Now().Add(4 * time.Second))
 	_, _ = s.writer.Write(b)
 	_ = s.writer.Flush()
 }
@@ -333,6 +333,25 @@ func (s *sv1Session) sendDifficulty(diff float64) {
 }
 
 func (s *sv1Session) pushJob(tpl *bitcoin.BlockTemplate, clean bool) {
+	if tpl == nil {
+		return
+	}
+	if prep := s.engine.PreparedTemplateState(); prep != nil && prep.Template == tpl {
+		s.pushPreparedJob(prep, clean)
+		return
+	}
+	prep, err := s.engine.PrepareTemplate(tpl)
+	if err != nil || prep == nil {
+		return
+	}
+	s.pushPreparedJob(prep, clean)
+}
+
+func (s *sv1Session) pushPreparedJob(prep *PreparedTemplate, clean bool) {
+	if prep == nil || prep.Template == nil {
+		return
+	}
+	tpl := prep.Template
 	s.mu.Lock()
 	if !s.authorized {
 		s.mu.Unlock()
@@ -342,43 +361,18 @@ func (s *sv1Session) pushJob(tpl *bitcoin.BlockTemplate, clean bool) {
 	jobDiff := s.currentDiff
 	s.mu.Unlock()
 
-	outputs, poolMode, err := s.engine.BuildPayoutOutputsForSession(s.portSpec, addr, tpl)
+	outputs, poolMode, err := s.engine.BuildPayoutOutputsWithSnapshot(s.portSpec, addr, tpl, prep.FamilyShares, prep.HasFamilySnap)
 	if err != nil {
 		log.Printf("[sv1] build payouts failed for %s: %v", addr, err)
 		return
 	}
-	settings := s.engine.Settings()
-	hasWitness := tpl.DefaultWitnessCommitment != ""
-	coinb1, coinb2, err := bitcoin.BuildCoinbaseParts(tpl.Height, settings.CustomTag, outputs, tpl.DefaultWitnessCommitment)
+	customTag := prep.CustomTag
+	if customTag == "" {
+		customTag = s.engine.Settings().CustomTag
+	}
+	coinb1, coinb2, err := bitcoin.BuildCoinbaseParts(tpl.Height, customTag, outputs, tpl.DefaultWitnessCommitment)
 	if err != nil {
 		log.Printf("[sv1] build coinbase failed: %v", err)
-		return
-	}
-
-	txids := make([][32]byte, 0, len(tpl.Transactions))
-	for _, tx := range tpl.Transactions {
-		h, herr := decodeTxidInternal(tx.TxID)
-		if herr != nil {
-			continue
-		}
-		txids = append(txids, h)
-	}
-	merkleBranch := bitcoin.ComputeMerkleBranch(txids)
-	branchHex := make([]string, len(merkleBranch))
-	for i, h := range merkleBranch {
-		branchHex[i] = hex.EncodeToString(h[:])
-	}
-
-	prevInternal, err := decodeTxidInternal(tpl.PreviousBlockHash)
-	if err != nil {
-		return
-	}
-	stratumPrev, err := bitcoin.StratumPrevHash(tpl.PreviousBlockHash)
-	if err != nil {
-		return
-	}
-	nbitsVal, err := strconv.ParseUint(tpl.Bits, 16, 32)
-	if err != nil {
 		return
 	}
 
@@ -388,12 +382,12 @@ func (s *sv1Session) pushJob(tpl *bitcoin.BlockTemplate, clean bool) {
 		template:         tpl,
 		coinb1:           coinb1,
 		coinb2:           coinb2,
-		merkleBranch:     merkleBranch,
-		prevHashInternal: prevInternal,
-		nbits:            uint32(nbitsVal),
+		merkleBranch:     prep.MerkleBranch,
+		prevHashInternal: prep.PrevHashInternal,
+		nbits:            prep.NBits,
 		outputs:          outputs,
 		poolMode:         poolMode,
-		hasWitness:       hasWitness,
+		hasWitness:       prep.HasWitness,
 		diff:             jobDiff,
 		createdAt:        time.Now().UTC(),
 		clean:            clean,
@@ -412,10 +406,10 @@ func (s *sv1Session) pushJob(tpl *bitcoin.BlockTemplate, clean bool) {
 		"method": "mining.notify",
 		"params": []any{
 			jobID,
-			stratumPrev,
+			prep.StratumPrevHash,
 			hex.EncodeToString(coinb1),
 			hex.EncodeToString(coinb2),
-			branchHex,
+			prep.MerkleBranchHex,
 			fmt.Sprintf("%08x", tpl.Version),
 			tpl.Bits,
 			fmt.Sprintf("%08x", tpl.CurTime),
@@ -618,7 +612,7 @@ func (s *sv1Session) submitFoundBlock(job *sv1Job, header [80]byte, en1, en2 []b
 		job.template.Height, blockHashDisplay, worker, s.portSpec.Name, job.poolMode)
 
 	s.engine.recordFoundBlock(job.template, blockHashDisplay, cbTxidDisplay, addr, worker, s.portSpec.Name, job.poolMode, job.outputs)
-	go s.engine.RefreshTemplate()
+	go s.engine.RefreshTemplateWithSource("block_found", time.Now())
 }
 
 func (s *sv1Session) recordReject(worker, addr string, assignedDiff float64, stale bool, reason string, latencyMs float64) {

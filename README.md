@@ -1,12 +1,22 @@
-# HashChaser Umbrel Community App Store — BTC Solo Pool (`v1.0.0-beta.5`)
+# HashChaser Umbrel Community App Store — BTC Solo Pool (`v1.0.0-beta.6`)
 
-> **Beta Pre-Release (`v1.0.0-beta.5`):** This is the initial beta pre-release of **HashChaserUK BTC Pool** (`Sortem Venor`), verified locally against Bitcoin Core `v28.1.0 -regtest` across all four Bitcoin address formats, Stratum V1 & V2, and all Trusted Family & Friends payout modes. Ready for review and controlled hardware testing before the `v1.0.0` stable tag.
+> **Beta Pre-Release (`v1.0.0-beta.6`):** This is the initial beta pre-release of **HashChaserUK BTC Pool** (`Sortem Venor`), verified locally against Bitcoin Core `v28.1.0 -regtest` across all four Bitcoin address formats, Stratum V1 & V2, and all Trusted Family & Friends payout modes. Ready for review and controlled hardware testing before the `v1.0.0` stable tag.
 
 An official-compliant **Umbrel Community App Store** repository shipping **HashChaserUK BTC Pool** — a self-hosted, single-binary Go Bitcoin solo & Trusted Family & Friends mining pool with SQLite persistence and the **Cosmos** dark-theme Web UI.
 
 ---
 
-## Features (`v1.0.0-beta.5`)
+## Features (`v1.0.0-beta.6`)
+
+### What's new in `v1.0.0-beta.6`
+
+- **Real ZMQ `hashblock` + `longpollid` instant wake**: wires the *ZMQ instant block templates* toggle to a pure-Go ZMTP 3.0 `SUB` client (zero CGo, `linux/amd64` & `linux/arm64` ready) on port `28334`, with automatic `getblocktemplate` `longpollid` fallback and the 2-second poll retained strictly as a safety net.
+- **Pre-built templates, concurrent broadcast & mid-block fee refresh**: moves `getblockchaininfo` off the hot new-block path, pre-computes the shared merkle branch and Trusted Pool (`:4337`) SQLite payout snapshot once per template, fans out SV1 & SV2 jobs concurrently per client with 4-second write timeouts, refreshes mid-block fees every 45 seconds (`clean_jobs=false`), and keeps SV2 `NewMiningJob` / `SetNewPrevHash` ordering spec-compliant.
+- **Transparent Template Switch Speed telemetry**: displays wake source (`ZMQ Live` / `LongPoll` / `Poll Fallback`), millisecond timings (`detect → template`, `broadcast`, `total`, and 10-block rolling average), clients notified, mid-block refresh count, and live reject-reason pills on the Dashboard and Coinbase tab.
+- **Difficulty Adjustment & Halving Countdown card**: 100% local Bitcoin Core RPC toggle card (`Difficulty | Halving`) on the Dashboard showing 2,016-block epoch progress, estimated & previous adjustment %, retarget ETA, and 210,000-block halving countdown.
+- **Best Shares milestone highlighting & upgraded 1-Year Heatmap**: populated `7D`–`365D` milestone cards now highlight cleanly with warm orange/gold borders; the 1-Year Best-Share Heatmap now renders column-first weeks (Mon–Sun × 53 week columns, Jan→Dec) with month headers, weekday labels, log-scale difficulty bands (`Offline / 0`, `< 50M`, `50M – 250M`, `250M – 1G`, `1G+`), hover tooltips, and active / `1G+` day counts.
+- **Cosmos Orbit stability, hashpower orbits & Best-Share celebrations**: deterministically sorts active miners on the Go API, persists per-worker orbit state in `cosmos.js` with wider log-scale hashpower orbits and smooth lerping (eliminating ring-swapping), keeps the block force-field shimmer running through all 100 confirmations, and adds individual miner Personal Best Forge Sparks + global Pool All-Time Best Shooting Star Comet celebrations with configurable durations, Preview, and Dismiss controls.
+- **Crisp `hcukOS`-style table typography**: unified spacing, tabular numerals, and hover alignment across Top Shares, Active Miners, Connection History, Luck & Quality, Blocks, and Coinbase tables.
 
 ### What's new in `v1.0.0-beta.5`
 

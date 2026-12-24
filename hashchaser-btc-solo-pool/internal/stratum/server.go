@@ -9,6 +9,8 @@ import (
 	"log"
 	"math"
 	"net"
+	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -69,12 +71,27 @@ type PoolEngine struct {
 	rpc       *bitcoin.RPCClient
 	startedAt time.Time
 
-	mu        sync.RWMutex
-	settings  config.PoolSettings
-	template  *bitcoin.BlockTemplate
-	chainInfo *bitcoin.BlockchainInfo
-	nodeOnline bool
-	lastErr   string
+	mu          sync.RWMutex
+	settings    config.PoolSettings
+	template    *bitcoin.BlockTemplate
+	prepared    *PreparedTemplate
+	chainInfo   *bitcoin.BlockchainInfo
+	netStats    *bitcoin.NetworkStats
+	nodeOnline  bool
+	lastErr     string
+
+	refreshMu       sync.Mutex
+	lastBroadcastAt time.Time
+	lastTplValue    int64
+	lastTplTxCount  int
+
+	zmqMu          sync.Mutex
+	zmqSub         *bitcoin.ZMQSubscriber
+	zmqCancel      context.CancelFunc
+	longPollActive atomic.Bool
+
+	teleMu    sync.RWMutex
+	telemetry SwitchTelemetry
 
 	listeners map[string]*portListener
 	sessions  map[string]*sv1Session
@@ -137,20 +154,24 @@ func (e *PoolEngine) PortSpecs() []PortSpec {
 
 func (e *PoolEngine) Start() error {
 	// Initial RPC poll (best effort — pool still starts even if bitcoind is warming up)
-	e.RefreshTemplate()
+	e.refreshChainInfo(true)
+	e.RefreshTemplateWithSource("poll", time.Now())
 
-	// Start port listeners according to settings
+	// Start port listeners and ZMQ subscriber according to settings
 	if err := e.ApplySettings(e.Settings()); err != nil {
 		return err
 	}
 
-	// Background template poller
+	// Background template safety poller, chain-info/network-stats loop, and getblocktemplate longpoll watcher
 	go e.templateLoop()
+	go e.chainInfoLoop()
+	go e.longPollLoop()
 	return nil
 }
 
 func (e *PoolEngine) Stop() {
 	e.cancel()
+	e.stopZMQ()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, pl := range e.listeners {
@@ -295,6 +316,7 @@ func (e *PoolEngine) ApplySettings(s config.PoolSettings) error {
 			rolesChanged = true
 		}
 	}
+	e.syncZMQ(s.ZMQEnabled)
 	if rolesChanged || prev.FamilyMode != s.FamilyMode || prev.FamilyFeePct != s.FamilyFeePct ||
 		prev.FamilyFeeAddress != s.FamilyFeeAddress || prev.FamilyFinderBonus != s.FamilyFinderBonus ||
 		prev.FamilyPPLNSWindow != s.FamilyPPLNSWindow || prev.CustomTag != s.CustomTag {
@@ -309,7 +331,18 @@ func (e *PoolEngine) pushJobsToAll() {
 	if tpl == nil {
 		return
 	}
-	e.mu.RLock()
+	prep, err := e.PrepareTemplate(tpl)
+	if err != nil || prep == nil {
+		return
+	}
+	e.mu.Lock()
+	e.prepared = prep
+	sv1List, sv2List := e.snapshotSessionsLocked()
+	e.mu.Unlock()
+	e.broadcastPrepared(prep, false, sv1List, sv2List)
+}
+
+func (e *PoolEngine) snapshotSessionsLocked() ([]*sv1Session, []*sv2Session) {
 	sv1List := make([]*sv1Session, 0, len(e.sessions))
 	for _, s := range e.sessions {
 		sv1List = append(sv1List, s)
@@ -318,13 +351,30 @@ func (e *PoolEngine) pushJobsToAll() {
 	for _, s := range e.sv2Sess {
 		sv2List = append(sv2List, s)
 	}
-	e.mu.RUnlock()
+	return sv1List, sv2List
+}
+
+func (e *PoolEngine) broadcastPrepared(prep *PreparedTemplate, clean bool, sv1List []*sv1Session, sv2List []*sv2Session) int {
+	total := len(sv1List) + len(sv2List)
+	if total == 0 || prep == nil {
+		return 0
+	}
+	var wg sync.WaitGroup
+	wg.Add(total)
 	for _, s := range sv1List {
-		s.pushJob(tpl, false)
+		go func(sess *sv1Session) {
+			defer wg.Done()
+			sess.pushPreparedJob(prep, clean)
+		}(s)
 	}
 	for _, s := range sv2List {
-		s.pushJob(tpl, false)
+		go func(sess *sv2Session) {
+			defer wg.Done()
+			sess.pushPreparedJob(prep, clean)
+		}(s)
 	}
+	wg.Wait()
+	return total
 }
 
 func (e *PoolEngine) ensurePortOpen(spec PortSpec) error {
@@ -457,6 +507,77 @@ func (e *PoolEngine) nextJobID() string {
 	return fmt.Sprintf("%x", e.jobSeq.Add(1))
 }
 
+func (e *PoolEngine) syncZMQ(enabled bool) {
+	e.zmqMu.Lock()
+	defer e.zmqMu.Unlock()
+	if !enabled || e.cfg.BitcoinRPCHost == "" || e.cfg.BitcoinZMQPort <= 0 {
+		if e.zmqCancel != nil {
+			e.zmqCancel()
+			e.zmqCancel = nil
+			e.zmqSub = nil
+		}
+		return
+	}
+	if e.zmqSub != nil {
+		return
+	}
+	zctx, zcancel := context.WithCancel(e.ctx)
+	sub := bitcoin.NewZMQSubscriber(e.cfg.BitcoinRPCHost, e.cfg.BitcoinZMQPort, "hashblock", func(blockHashHex string, recvAt time.Time) {
+		go e.RefreshTemplateWithSource("zmq", recvAt)
+	})
+	e.zmqSub = sub
+	e.zmqCancel = zcancel
+	go sub.Run(zctx)
+}
+
+func (e *PoolEngine) stopZMQ() {
+	e.zmqMu.Lock()
+	defer e.zmqMu.Unlock()
+	if e.zmqCancel != nil {
+		e.zmqCancel()
+		e.zmqCancel = nil
+		e.zmqSub = nil
+	}
+}
+
+func (e *PoolEngine) SwitchTelemetry() SwitchTelemetry {
+	e.teleMu.RLock()
+	tele := e.telemetry
+	if len(e.telemetry.RecentSwitches) > 0 {
+		tele.RecentSwitches = append([]SwitchSample(nil), e.telemetry.RecentSwitches...)
+	} else {
+		tele.RecentSwitches = []SwitchSample{}
+	}
+	e.teleMu.RUnlock()
+
+	tele.ZMQEnabled = e.Settings().ZMQEnabled
+	tele.LongPollActive = e.longPollActive.Load()
+	e.zmqMu.Lock()
+	sub := e.zmqSub
+	e.zmqMu.Unlock()
+	if sub != nil {
+		st := sub.Status()
+		tele.ZMQConnected = st.Connected
+		tele.ZMQEndpoint = st.Endpoint
+		tele.ZMQError = st.LastError
+	} else if e.cfg.BitcoinRPCHost != "" && e.cfg.BitcoinZMQPort > 0 {
+		tele.ZMQEndpoint = fmt.Sprintf("tcp://%s:%d", e.cfg.BitcoinRPCHost, e.cfg.BitcoinZMQPort)
+	}
+	return tele
+}
+
+func (e *PoolEngine) NetworkStats() *bitcoin.NetworkStats {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.netStats
+}
+
+func (e *PoolEngine) PreparedTemplateState() *PreparedTemplate {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.prepared
+}
+
 func (e *PoolEngine) templateLoop() {
 	interval := 2 * time.Second
 	if e.cfg.Network == "regtest" {
@@ -469,69 +590,261 @@ func (e *PoolEngine) templateLoop() {
 		case <-e.ctx.Done():
 			return
 		case <-ticker.C:
-			e.RefreshTemplate()
+			e.RefreshTemplateWithSource("poll", time.Now())
 		}
 	}
 }
 
+func (e *PoolEngine) chainInfoLoop() {
+	infoTick := time.NewTicker(15 * time.Second)
+	statsTick := time.NewTicker(60 * time.Second)
+	defer infoTick.Stop()
+	defer statsTick.Stop()
+	for {
+		select {
+		case <-e.ctx.Done():
+			return
+		case <-infoTick.C:
+			e.refreshChainInfo(false)
+		case <-statsTick.C:
+			e.refreshChainInfo(true)
+		}
+	}
+}
+
+func (e *PoolEngine) refreshChainInfo(withStats bool) {
+	if e.rpc == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(e.ctx, 8*time.Second)
+	defer cancel()
+	info, err := e.rpc.GetBlockchainInfo(ctx)
+	if err != nil {
+		return
+	}
+	e.mu.Lock()
+	prevBlocks := int64(-1)
+	if e.chainInfo != nil {
+		prevBlocks = e.chainInfo.Blocks
+	}
+	e.chainInfo = info
+	e.nodeOnline = true
+	needStats := withStats || e.netStats == nil || info.Blocks != prevBlocks
+	e.mu.Unlock()
+
+	if needStats {
+		if st, serr := bitcoin.FetchNetworkStats(ctx, e.rpc, info); serr == nil && st != nil {
+			e.mu.Lock()
+			e.netStats = st
+			e.mu.Unlock()
+		}
+	}
+}
+
+// longPollLoop watches Bitcoin Core's getblocktemplate longpollid as an instant-wake mechanism
+// whenever ZMQ is disabled or temporarily unreachable.
+func (e *PoolEngine) longPollLoop() {
+	for {
+		select {
+		case <-e.ctx.Done():
+			return
+		default:
+		}
+
+		// Wait until we have a template with a longpollid
+		e.mu.RLock()
+		lpid := ""
+		if e.template != nil {
+			lpid = e.template.LongPollID
+		}
+		e.mu.RUnlock()
+
+		// If ZMQ is connected, back off quietly and let ZMQ own instant wake
+		zmqUp := false
+		e.zmqMu.Lock()
+		if e.zmqSub != nil {
+			zmqUp = e.zmqSub.Status().Connected
+		}
+		e.zmqMu.Unlock()
+
+		if lpid == "" || zmqUp {
+			e.longPollActive.Store(false)
+			timer := time.NewTimer(3 * time.Second)
+			select {
+			case <-e.ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+				continue
+			}
+		}
+
+		e.longPollActive.Store(true)
+		ctx, cancel := context.WithTimeout(e.ctx, 180*time.Second)
+		tpl, err := e.rpc.GetBlockTemplateLongPoll(ctx, lpid)
+		cancel()
+		if e.ctx.Err() != nil {
+			e.longPollActive.Store(false)
+			return
+		}
+		if err != nil || tpl == nil {
+			e.longPollActive.Store(false)
+			timer := time.NewTimer(3 * time.Second)
+			select {
+			case <-e.ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+				continue
+			}
+		}
+		e.applyFetchedTemplate(tpl, "longpoll", time.Now())
+	}
+}
+
 func (e *PoolEngine) RefreshTemplate() {
+	e.RefreshTemplateWithSource("poll", time.Now())
+}
+
+func (e *PoolEngine) RefreshTemplateWithSource(source string, detectedAt time.Time) {
+	if e.rpc == nil {
+		return
+	}
 	ctx, cancel := context.WithTimeout(e.ctx, 5*time.Second)
 	defer cancel()
 
-	info, err := e.rpc.GetBlockchainInfo(ctx)
-	if err != nil {
-		e.mu.Lock()
-		e.nodeOnline = false
-		e.lastErr = err.Error()
-		e.mu.Unlock()
-		return
-	}
+	// Hot path: call ONLY getblocktemplate (getblockchaininfo runs on chainInfoLoop)
 	tpl, err := e.rpc.GetBlockTemplate(ctx)
 	if err != nil {
 		e.mu.Lock()
-		e.chainInfo = info
-		e.nodeOnline = true
+		if e.template == nil {
+			e.nodeOnline = false
+		}
 		e.lastErr = err.Error()
 		e.mu.Unlock()
 		return
 	}
+	e.applyFetchedTemplate(tpl, source, detectedAt)
+}
+
+func (e *PoolEngine) applyFetchedTemplate(tpl *bitcoin.BlockTemplate, source string, detectedAt time.Time) {
+	if tpl == nil {
+		return
+	}
+	e.refreshMu.Lock()
+	defer e.refreshMu.Unlock()
+
+	e.mu.RLock()
+	prevHashChanged := e.template == nil || e.template.PreviousBlockHash != tpl.PreviousBlockHash || e.template.Height != tpl.Height
+	midBlockRefresh := !prevHashChanged && !e.lastBroadcastAt.IsZero() &&
+		time.Since(e.lastBroadcastAt) >= 45*time.Second &&
+		(tpl.CoinbaseValue != e.lastTplValue || len(tpl.Transactions) != e.lastTplTxCount)
+	curInfo := e.chainInfo
+	e.mu.RUnlock()
+
+	if !prevHashChanged && !midBlockRefresh {
+		e.mu.Lock()
+		e.template = tpl
+		e.nodeOnline = true
+		e.lastErr = ""
+		e.mu.Unlock()
+		return
+	}
+
+	prep, err := e.PrepareTemplate(tpl)
+	if err != nil || prep == nil {
+		return
+	}
+	tplReadyAt := time.Now()
 
 	e.mu.Lock()
-	prevHashChanged := e.template == nil || e.template.PreviousBlockHash != tpl.PreviousBlockHash || e.template.Height != tpl.Height
-	e.chainInfo = info
 	e.template = tpl
+	e.prepared = prep
 	e.nodeOnline = true
 	e.lastErr = ""
-	sv1List := make([]*sv1Session, 0, len(e.sessions))
-	for _, s := range e.sessions {
-		sv1List = append(sv1List, s)
-	}
-	sv2List := make([]*sv2Session, 0, len(e.sv2Sess))
-	for _, s := range e.sv2Sess {
-		sv2List = append(sv2List, s)
-	}
+	e.lastBroadcastAt = tplReadyAt
+	e.lastTplValue = tpl.CoinbaseValue
+	e.lastTplTxCount = len(tpl.Transactions)
+	sv1List, sv2List := e.snapshotSessionsLocked()
 	e.mu.Unlock()
 
+	broadcastStart := time.Now()
+	notified := e.broadcastPrepared(prep, prevHashChanged, sv1List, sv2List)
+	broadcastDone := time.Now()
+
 	if prevHashChanged {
-		for _, s := range sv1List {
-			s.pushJob(tpl, true)
+		detectToTpl := roundMs(tplReadyAt.Sub(detectedAt))
+		if detectToTpl < 0 {
+			detectToTpl = 0
 		}
-		for _, s := range sv2List {
-			s.pushJob(tpl, true)
+		bcastMs := roundMs(broadcastDone.Sub(broadcastStart))
+		totalMs := roundMs(broadcastDone.Sub(detectedAt))
+		if totalMs < bcastMs {
+			totalMs = bcastMs
+		}
+		sample := SwitchSample{
+			Height:             tpl.Height,
+			WakeSource:         source,
+			Timestamp:          broadcastDone.UTC().Unix(),
+			DetectToTemplateMs: detectToTpl,
+			BroadcastMs:        bcastMs,
+			TotalSwitchMs:      totalMs,
+			ClientsNotified:    notified,
+		}
+		e.teleMu.Lock()
+		e.telemetry.WakeSource = source
+		e.telemetry.LastBlockHeight = tpl.Height
+		e.telemetry.LastSwitchAt = sample.Timestamp
+		e.telemetry.DetectToTemplateMs = detectToTpl
+		e.telemetry.BroadcastMs = bcastMs
+		e.telemetry.TotalSwitchMs = totalMs
+		e.telemetry.ClientsNotified = notified
+		e.telemetry.RecentSwitches = append(e.telemetry.RecentSwitches, sample)
+		if len(e.telemetry.RecentSwitches) > 10 {
+			e.telemetry.RecentSwitches = e.telemetry.RecentSwitches[len(e.telemetry.RecentSwitches)-10:]
+		}
+		var sumD, sumB, sumT float64
+		for _, sw := range e.telemetry.RecentSwitches {
+			sumD += sw.DetectToTemplateMs
+			sumB += sw.BroadcastMs
+			sumT += sw.TotalSwitchMs
+		}
+		n := float64(len(e.telemetry.RecentSwitches))
+		e.telemetry.AvgDetectToTemplateMs = math.Round((sumD/n)*100) / 100
+		e.telemetry.AvgBroadcastMs = math.Round((sumB/n)*100) / 100
+		e.telemetry.AvgTotalSwitchMs = math.Round((sumT/n)*100) / 100
+		e.teleMu.Unlock()
+
+		var diff float64
+		if curInfo != nil {
+			diff = curInfo.Difficulty
 		}
 		e.emit(LiveEvent{
 			Type: "template",
 			Payload: map[string]any{
-				"height":         tpl.Height,
-				"coinbase_value": tpl.CoinbaseValue,
-				"difficulty":     info.Difficulty,
+				"height":          tpl.Height,
+				"coinbase_value":  tpl.CoinbaseValue,
+				"difficulty":      diff,
+				"wake_source":     source,
+				"total_switch_ms": totalMs,
 			},
 		})
+		// Refresh chain info & difficulty/halving stats asynchronously off the hot path
+		go e.refreshChainInfo(true)
+	} else if midBlockRefresh {
+		e.teleMu.Lock()
+		e.telemetry.MidBlockRefreshes++
+		e.teleMu.Unlock()
 	}
 }
 
 // BuildPayoutOutputsForSession computes exact coinbase outputs for a worker on a given port.
 func (e *PoolEngine) BuildPayoutOutputsForSession(portSpec PortSpec, workerAddr string, tpl *bitcoin.BlockTemplate) ([]bitcoin.TxOutput, string, error) {
+	return e.BuildPayoutOutputsWithSnapshot(portSpec, workerAddr, tpl, nil, false)
+}
+
+// BuildPayoutOutputsWithSnapshot computes exact coinbase outputs using an optional pre-queried Trusted Pool snapshot.
+func (e *PoolEngine) BuildPayoutOutputsWithSnapshot(portSpec PortSpec, workerAddr string, tpl *bitcoin.BlockTemplate, famShares []bitcoin.MinerShareRecord, hasSnap bool) ([]bitcoin.TxOutput, string, error) {
 	if !e.PortIsFamily(portSpec.Name) {
 		dec, err := bitcoin.DecodeAddress(workerAddr)
 		if err != nil {
@@ -550,12 +863,14 @@ func (e *PoolEngine) BuildPayoutOutputsForSession(portSpec PortSpec, workerAddr 
 		mode = "solo"
 	}
 
-	var miners []bitcoin.MinerShareRecord
-	switch mode {
-	case "prop":
-		miners, _ = e.db.GetFamilySharesPROP()
-	case "pplns", "bonus": // beta.5: Trusted Pool BONUS splits the post-bonus pot by PPLNS shares
-		miners, _ = e.db.GetFamilySharesPPLNS(s.FamilyPPLNSWindow)
+	miners := famShares
+	if !hasSnap && e.db != nil {
+		switch mode {
+		case "prop":
+			miners, _ = e.db.GetFamilySharesPROP()
+		case "pplns", "bonus": // beta.5: Trusted Pool BONUS splits the post-bonus pot by PPLNS shares
+			miners, _ = e.db.GetFamilySharesPPLNS(s.FamilyPPLNSWindow)
+		}
 	}
 
 	outs, err := bitcoin.ComputePayouts(tpl.CoinbaseValue, workerAddr, miners, bitcoin.PayoutConfig{
@@ -595,6 +910,16 @@ func (e *PoolEngine) ActiveMiners(portFilter string) []MinerSnapshot {
 		}
 		out = append(out, snap)
 	}
+	sort.Slice(out, func(i, j int) bool {
+		wi, wj := strings.ToLower(out[i].Worker), strings.ToLower(out[j].Worker)
+		if wi != wj {
+			return wi < wj
+		}
+		if out[i].PortName != out[j].PortName {
+			return out[i].PortName < out[j].PortName
+		}
+		return out[i].ID < out[j].ID
+	})
 	return out
 }
 

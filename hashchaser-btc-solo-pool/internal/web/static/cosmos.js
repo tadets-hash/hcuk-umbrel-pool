@@ -1,4 +1,4 @@
-// HashChaser Cosmos 3D Block & Orbit Renderer (v1.0.0-beta.4)
+// HashChaser Cosmos 3D Block & Orbit Renderer (v1.0.0-beta.6)
 (function () {
   const stars = Array.from({ length: 150 }, () => ({
     x: Math.random(),
@@ -14,7 +14,61 @@
   const blockCelebrations = [];
   const shieldShards = [];
   const workerPositions = new Map(); // workerName -> { x, y, nx, ny, ringIdx, ang, port }
+  const workerOrbitState = new Map(); // workerName -> { phase, speed, tilt, normR, lastBest }
+  const minerPBCelebrations = new Map(); // workerName -> { diff, startedAt, expiresAt }
+  const forgeSparks = []; // { x, y, vx, vy, life, maxLife, color, size }
+  const shootingComets = []; // { x, y, vx, vy, life, maxLife, len, width }
+  let poolPBCelebration = null; // { worker, diff, startedAt, expiresAt, nextCometAt }
+  let lastKnownPoolBest = 0;
+  let poolBestInitialized = false;
   const hoverState = { dash: { x: -999, y: -999 }, fs: { x: -999, y: -999 } };
+
+  function workerHash(name) {
+    let h = 2166136261 >>> 0;
+    const s = String(name || '');
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h >>> 0;
+  }
+
+  function durationToMs(key) {
+    switch (key) {
+      case '15m': return 15 * 60 * 1000;
+      case '1h': return 60 * 60 * 1000;
+      case '4h': return 4 * 60 * 60 * 1000;
+      case '12h': return 12 * 60 * 60 * 1000;
+      case '24h': return 24 * 60 * 60 * 1000;
+      case 'dismiss': return Infinity;
+      default: return 60 * 60 * 1000;
+    }
+  }
+
+  // Map hashrate (H/s) to normalized orbit radius [0..1] on a log10 scale:
+  // kH/s..GH/s rigs orbit closer in, multi-TH/s rigs orbit further out.
+  function hashrateToNormR(hps, fallbackHash) {
+    if (!hps || hps <= 0) {
+      return 0.15 + ((fallbackHash % 100) / 100) * 0.55;
+    }
+    const logH = Math.log10(Math.max(1e3, hps)); // 1 kH/s = 3, 1 TH/s = 12, 30 TH/s = 13.48
+    const norm = (logH - 3.0) / 10.5;
+    return Math.max(0.04, Math.min(0.98, norm));
+  }
+
+  function getOrCreateOrbitState(workerName, hps) {
+    let st = workerOrbitState.get(workerName);
+    const h = workerHash(workerName);
+    const targetR = hashrateToNormR(hps, h);
+    if (!st) {
+      const phase = ((h % 3600) / 3600) * Math.PI * 2;
+      const tilt = (((h >>> 8) % 200) / 200 - 0.5) * 0.44; // stable subtle orbital tilt [-0.22..+0.22]
+      const speed = 0.23 + ((1 - targetR) * 0.16) + (((h >>> 16) % 40) / 1000);
+      st = { phase, speed, tilt, normR: targetR, lastBest: 0 };
+      workerOrbitState.set(workerName, st);
+    }
+    return st;
+  }
 
   let lastFrameT = performance.now() / 1000;
   let simTime = 0;
@@ -74,7 +128,9 @@
       blockStyle: v.cosmos_block_style || 'gold',
       cubeMotion: v.cosmos_cube_motion || 'rotating',
       distantGroup: v.cosmos_distant_group || 'pool',
-      burnInDrift: v.cosmos_burn_in_drift !== false
+      burnInDrift: v.cosmos_burn_in_drift !== false,
+      minerPBDuration: v.cosmos_miner_pb_duration || '1h',
+      poolPBDuration: v.cosmos_pool_pb_duration || '4h'
     };
   }
 
@@ -111,6 +167,51 @@
       diff: shareDiff || 0
     });
     if (shareBeams.length > 60) shareBeams.shift();
+  };
+
+  // Trigger Individual Miner Personal Best celebration: burnt-orange & gold Forge Sparks off that miner's dot
+  window.HCUK_TriggerMinerPB = function (workerName, shareDiff) {
+    if (!workerName) return;
+    const visuals = getVisuals(window.HCUK_CosmosState);
+    const durMs = durationToMs(visuals.minerPBDuration);
+    const now = Date.now();
+    minerPBCelebrations.set(workerName, {
+      diff: shareDiff || 0,
+      startedAt: now,
+      expiresAt: isFinite(durMs) ? (now + durMs) : Infinity
+    });
+  };
+
+  // Trigger Global Pool All-Time Best celebration: Shooting Star / Comet streak + forcefield pulse
+  window.HCUK_TriggerPoolPB = function (workerName, shareDiff) {
+    const visuals = getVisuals(window.HCUK_CosmosState);
+    const durMs = durationToMs(visuals.poolPBDuration);
+    const now = Date.now();
+    poolPBCelebration = {
+      worker: workerName || 'Pool',
+      diff: shareDiff || 0,
+      startedAt: now,
+      expiresAt: isFinite(durMs) ? (now + durMs) : Infinity,
+      nextCometAt: 0
+    };
+    shieldRipples.push({ angle: Math.random() * Math.PI * 2, color: '#FEF08A', t: 0 });
+  };
+
+  // One-click manual Dismiss for all active Cosmos Best-Share celebrations
+  window.HCUK_DismissCosmosCelebrations = function () {
+    minerPBCelebrations.clear();
+    poolPBCelebration = null;
+    forgeSparks.length = 0;
+    shootingComets.length = 0;
+  };
+
+  window.HCUK_HasActiveCelebrations = function () {
+    const now = Date.now();
+    if (poolPBCelebration && now < poolPBCelebration.expiresAt) return true;
+    for (const c of minerPBCelebrations.values()) {
+      if (now < c.expiresAt) return true;
+    }
+    return false;
   };
 
   // Trigger Block Found celebration: winning beam shatters/drops the outer forcefield and penetrates the block cube!
@@ -219,14 +320,33 @@
       ctx.arc(cx, cy, sz * 1.95, 0, Math.PI * 2);
       ctx.fill();
 
-      // Subtle broken-arc halo showing shield is open
+      // Continuous shimmering force-field arcs while counting through all 100 maturity confirmations
       ctx.save();
-      ctx.strokeStyle = 'rgba(254, 240, 138, ' + (0.35 * pulse).toFixed(3) + ')';
-      ctx.lineWidth = 1.4;
-      ctx.setLineDash([10, 18]);
-      ctx.lineDashOffset = -nowT * 14;
+      const shimmerA = 0.45 + 0.35 * Math.sin(nowT * 4.2);
+      ctx.strokeStyle = 'rgba(254, 240, 138, ' + shimmerA.toFixed(3) + ')';
+      ctx.lineWidth = 2.0;
+      ctx.setLineDash([14, 14]);
+      ctx.lineDashOffset = -nowT * 26;
       ctx.beginPath();
-      ctx.arc(cx, cy, shieldR * 1.06, 0, Math.PI * 2);
+      ctx.arc(cx, cy, shieldR * 1.02, 0, Math.PI * 2);
+      ctx.stroke();
+
+      const shimmerB = 0.35 + 0.30 * Math.cos(nowT * 3.1);
+      ctx.strokeStyle = 'rgba(247, 147, 26, ' + shimmerB.toFixed(3) + ')';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([8, 16]);
+      ctx.lineDashOffset = nowT * 20;
+      ctx.beginPath();
+      ctx.arc(cx, cy, shieldR * 1.14, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Travelling shimmer wave pulse
+      const waveProg = (nowT * 0.45) % 1;
+      ctx.strokeStyle = 'rgba(254, 240, 138, ' + ((1 - waveProg) * 0.42).toFixed(3) + ')';
+      ctx.setLineDash([]);
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(cx, cy, shieldR * (0.95 + waveProg * 0.32), 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
@@ -638,21 +758,79 @@
       }
     }
 
-    // Orbit rings
+    // Wider orbit guide rings (inner kH/s-GH/s -> outer multi-TH/s) so miners never crowd the central block
+    const minRx = sz * 2.55, maxRx = Math.min(W * 0.45, sz * 3.92);
+    const minRy = sz * 1.38, maxRy = Math.min(H * 0.41, sz * 2.12);
     const rings = [
-      { rx: sz * 2.35, ry: sz * 1.25, rot: -0.25, color: 'rgba(56,189,248,0.30)' },
-      { rx: sz * 2.95, ry: sz * 1.55, rot: 0.22, color: 'rgba(247,147,26,0.34)' },
-      { rx: sz * 3.48, ry: sz * 1.82, rot: -0.08, color: 'rgba(168,85,247,0.28)' },
+      { rx: minRx, ry: minRy, rot: -0.16, color: 'rgba(56,189,248,0.24)' },
+      { rx: (minRx + maxRx) * 0.5, ry: (minRy + maxRy) * 0.5, rot: 0.12, color: 'rgba(247,147,26,0.28)' },
+      { rx: maxRx, ry: maxRy, rot: -0.06, color: 'rgba(168,85,247,0.24)' },
     ];
     for (const r of rings) {
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate(r.rot);
       ctx.strokeStyle = r.color;
-      ctx.lineWidth = 1.1;
+      ctx.lineWidth = 1.05;
       ctx.beginPath();
       ctx.ellipse(0, 0, r.rx, r.ry, 0, 0, Math.PI * 2);
       ctx.stroke();
+      ctx.restore();
+    }
+
+    // Global Pool Best-Share Shooting Star / Comet celebration across Cosmos backdrop
+    const nowMs = Date.now();
+    if (state && state.best_share > 0) {
+      if (!poolBestInitialized) {
+        lastKnownPoolBest = state.best_share;
+        poolBestInitialized = true;
+      } else if (state.best_share > lastKnownPoolBest * 1.0001) {
+        lastKnownPoolBest = state.best_share;
+        window.HCUK_TriggerPoolPB(state.best_worker || 'Pool', state.best_share);
+      }
+    }
+    if (poolPBCelebration && nowMs >= poolPBCelebration.expiresAt) {
+      poolPBCelebration = null;
+    }
+    if (poolPBCelebration) {
+      // Periodic bright comet streak across backdrop + subtle forcefield golden pulse
+      if (nowMs >= (poolPBCelebration.nextCometAt || 0)) {
+        poolPBCelebration.nextCometAt = nowMs + 3400;
+        const fromLeft = Math.random() > 0.3;
+        const startX = fromLeft ? -40 : W + 40;
+        const startY = H * (0.08 + Math.random() * 0.35);
+        const vx = (fromLeft ? 1 : -1) * (W * 0.55 + Math.random() * 140);
+        const vy = H * (0.14 + Math.random() * 0.22);
+        shootingComets.push({ x: startX, y: startY, vx, vy, life: 0, maxLife: 1.65, len: 88, width: 3.2 });
+        shieldRipples.push({ angle: Math.random() * Math.PI * 2, color: '#FEF08A', t: 0 });
+      }
+    }
+    for (let i = shootingComets.length - 1; i >= 0; i--) {
+      const cm = shootingComets[i];
+      cm.life += dt;
+      if (cm.life >= cm.maxLife) { shootingComets.splice(i, 1); continue; }
+      cm.x += cm.vx * dt;
+      cm.y += cm.vy * dt;
+      const spd = Math.hypot(cm.vx, cm.vy) || 1;
+      const tx = cm.x - (cm.vx / spd) * cm.len;
+      const ty = cm.y - (cm.vy / spd) * cm.len;
+      const fade = Math.sin(Math.min(1, cm.life / cm.maxLife) * Math.PI);
+      ctx.save();
+      const cg = ctx.createLinearGradient(tx, ty, cm.x, cm.y);
+      cg.addColorStop(0, 'rgba(247,147,26,0)');
+      cg.addColorStop(0.55, 'rgba(253,186,77,' + (0.65 * fade).toFixed(3) + ')');
+      cg.addColorStop(1, 'rgba(255,255,255,' + (0.98 * fade).toFixed(3) + ')');
+      ctx.strokeStyle = cg;
+      ctx.lineWidth = cm.width;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(cm.x, cm.y);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,' + fade.toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.arc(cm.x, cm.y, 3.6, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     }
 
@@ -748,11 +926,28 @@
     }
 
     miners.forEach((m, idx) => {
-      const ring = rings[idx % rings.length];
-      const ang = simTime * (0.28 + (idx % 3) * 0.09) + idx * (Math.PI * 2 / miners.length);
-      const lx = Math.cos(ang) * ring.rx;
-      const ly = Math.sin(ang) * ring.ry;
-      const cosR = Math.cos(ring.rot), sinR = Math.sin(ring.rot);
+      const key = m.worker || ('ambient-' + idx);
+      const ost = getOrCreateOrbitState(key, m.hashrate_hps || 0);
+      const targetR = m.ambient
+        ? (idx / Math.max(1, miners.length - 1))
+        : hashrateToNormR(m.hashrate_hps || 0, workerHash(key));
+      // Smoothly lerp orbit radius so hashrate fluctuations glide smoothly with zero jumping
+      ost.normR += (targetR - ost.normR) * Math.min(1, dt * 1.8);
+
+      // Detect live individual miner personal best increase
+      if (!m.ambient && m.worker && m.best_share > 0) {
+        if (ost.lastBest > 0 && m.best_share > ost.lastBest * 1.0001) {
+          window.HCUK_TriggerMinerPB(m.worker, m.best_share);
+        }
+        ost.lastBest = m.best_share;
+      }
+
+      const rx = minRx + (maxRx - minRx) * ost.normR;
+      const ry = minRy + (maxRy - minRy) * ost.normR;
+      const ang = simTime * ost.speed + ost.phase;
+      const lx = Math.cos(ang) * rx;
+      const ly = Math.sin(ang) * ry;
+      const cosR = Math.cos(ost.tilt), sinR = Math.sin(ost.tilt);
       const x = cx + lx * cosR - ly * sinR;
       const y = cy + lx * sinR + ly * cosR;
       const col = portColor(m.port_name);
@@ -762,24 +957,59 @@
           x, y,
           nx: (x - cx) / sz,
           ny: (y - cy) / sz,
-          ringIdx: idx % rings.length,
+          ringIdx: ost.normR < 0.33 ? 0 : (ost.normR < 0.66 ? 1 : 2),
           ang,
           port: m.port_name
         });
       }
 
+      // Check active individual miner Personal Best celebration (Forge Sparks)
+      const pbCel = (!m.ambient && m.worker) ? minerPBCelebrations.get(m.worker) : null;
+      if (pbCel && nowMs >= pbCel.expiresAt) {
+        minerPBCelebrations.delete(m.worker);
+      } else if (pbCel) {
+        // Golden pulsing halo + emit burnt-orange & gold Forge Sparks directly off the miner's dot
+        const pGlow = 0.65 + 0.35 * Math.sin(nowT * 6.5);
+        ctx.save();
+        ctx.strokeStyle = 'rgba(253, 186, 77, ' + (0.85 * pGlow).toFixed(3) + ')';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.arc(x, y, 13 + pGlow * 5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+        if (Math.random() < 0.55) {
+          const sa = Math.random() * Math.PI * 2;
+          const sp = 24 + Math.random() * 52;
+          forgeSparks.push({
+            x, y,
+            vx: Math.cos(sa) * sp,
+            vy: Math.sin(sa) * sp,
+            life: 0,
+            maxLife: 0.45 + Math.random() * 0.45,
+            color: Math.random() > 0.45 ? '#F7931A' : '#FEF08A',
+            size: 1.5 + Math.random() * 1.8
+          });
+          if (forgeSparks.length > 140) forgeSparks.shift();
+        }
+      }
+
       drawMinerObject(ctx, x, y, col, visuals.objectStyle, m.port_name, ang);
 
-      // Worker labels
+      // Worker labels (+ PB badge when celebrating)
       if (!m.ambient && !isPure && !fsLabelsOff) {
         const distPtr = Math.hypot(ptr.x - x, ptr.y - y);
         const hovered = distPtr < 28;
-        const showLabel = visuals.workerLabels === 'always' || (visuals.workerLabels === 'hover' && hovered);
+        const showLabel = visuals.workerLabels === 'always' || (visuals.workerLabels === 'hover' && hovered) || !!pbCel;
         if (showLabel) {
           ctx.textAlign = 'center';
           ctx.fillStyle = hovered ? '#FFFFFF' : '#E2E8F0';
           ctx.font = (fullscreen ? '700 12px' : '600 10.5px') + ' Inter, sans-serif';
           ctx.fillText(m.worker, x, y + (fullscreen ? 21 : 18));
+          if (pbCel) {
+            ctx.fillStyle = '#FDBA4D';
+            ctx.font = '700 9.5px "JetBrains Mono", monospace';
+            ctx.fillText('★ PB ' + fmtDiff(pbCel.diff), x, y - 16);
+          }
           if (fullscreen && m.hashrate_hps > 0) {
             ctx.fillStyle = col;
             ctx.font = '600 10.5px "JetBrains Mono", monospace';
@@ -788,6 +1018,48 @@
         }
       }
     });
+
+    // Update & render Forge Sparks particles
+    for (let i = forgeSparks.length - 1; i >= 0; i--) {
+      const sp = forgeSparks[i];
+      sp.life += dt;
+      if (sp.life >= sp.maxLife) { forgeSparks.splice(i, 1); continue; }
+      sp.x += sp.vx * dt;
+      sp.y += sp.vy * dt;
+      sp.vx *= 0.96;
+      sp.vy *= 0.96;
+      const a = 1 - sp.life / sp.maxLife;
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.fillStyle = sp.color;
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, sp.size * (0.5 + 0.5 * a), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Subtle corner callout during Global Pool PB Comet celebration
+    if (poolPBCelebration && !isPure) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(11, 15, 24, 0.78)';
+      ctx.strokeStyle = 'rgba(253, 186, 77, 0.65)';
+      ctx.lineWidth = 1.1;
+      const txt = '☄ NEW POOL BEST · ' + fmtDiff(poolPBCelebration.diff) + ' (' + poolPBCelebration.worker + ')';
+      ctx.font = '700 11px "JetBrains Mono", monospace';
+      const tw = ctx.measureText(txt).width + 20;
+      const bx = Math.max(12, W - tw - 12);
+      const by = 12;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(bx, by, tw, 24, 12);
+      else ctx.rect(bx, by, tw, 24);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FEF08A';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(txt, bx + 10, by + 12);
+      ctx.restore();
+    }
 
     // Normal share-pulse beams: strike outer shield ring when armed, or reach the open aura when shield is down
     for (let i = shareBeams.length - 1; i >= 0; i--) {

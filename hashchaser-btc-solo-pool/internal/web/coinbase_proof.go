@@ -345,6 +345,8 @@ func (s *Server) handleCoinbaseProof(w http.ResponseWriter, r *http.Request) {
 	proof["clients"] = clients
 	proof["port_roles"] = s.engine.PortRoleList()
 	proof["privacy_locked"] = s.db.IsPrivacyLocked()
+	proof["switch_telemetry"] = s.engine.SwitchTelemetry()
+	proof["reject_reasons"] = s.db.GetRejectBreakdown("all")
 	writeJSON(w, http.StatusOK, proof)
 }
 

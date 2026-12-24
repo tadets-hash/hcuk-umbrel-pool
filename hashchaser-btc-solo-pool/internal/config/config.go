@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-const Version = "1.0.0-beta.5"
+const Version = "1.0.0-beta.6"
 
 type Config struct {
 	DataDir        string
@@ -59,13 +59,15 @@ type PoolSettings struct {
 	BTCPriceGBP       float64 `json:"btc_price_gbp"`
 
 	// Cosmos Visuals (persisted in SQLite)
-	CosmosObjectStyle  string `json:"cosmos_object_style"`  // "auto", "satellites", "asteroids", "comets", "dots", "rings"
-	CosmosWorkerLabels string `json:"cosmos_worker_labels"` // "always", "hover", "off"
-	CosmosSharePulses  bool   `json:"cosmos_share_pulses"`  // true / false
-	CosmosOrbitSpeed   string `json:"cosmos_orbit_speed"`   // "slow", "normal", "fast", "still"
-	CosmosBlockStyle   string `json:"cosmos_block_style"`   // "gold", "hcuk", "wireframe"
-	CosmosCubeMotion   string `json:"cosmos_cube_motion"`   // "rotating" (default) or "static"
-	CosmosBurnInDrift  bool   `json:"cosmos_burn_in_drift"` // OLED burn-in drift in Fullscreen (default true)
+	CosmosObjectStyle     string `json:"cosmos_object_style"`      // "auto", "satellites", "asteroids", "comets", "dots", "rings"
+	CosmosWorkerLabels    string `json:"cosmos_worker_labels"`     // "always", "hover", "off"
+	CosmosSharePulses     bool   `json:"cosmos_share_pulses"`      // true / false
+	CosmosOrbitSpeed      string `json:"cosmos_orbit_speed"`       // "slow", "normal", "fast", "still"
+	CosmosBlockStyle      string `json:"cosmos_block_style"`       // "gold", "hcuk", "wireframe"
+	CosmosCubeMotion      string `json:"cosmos_cube_motion"`       // "rotating" (default) or "static"
+	CosmosBurnInDrift     bool   `json:"cosmos_burn_in_drift"`     // OLED burn-in drift in Fullscreen (default true)
+	CosmosMinerPBDuration string `json:"cosmos_miner_pb_duration"` // "15m", "1h" (default), "4h", "12h", "24h", "dismiss"
+	CosmosPoolPBDuration  string `json:"cosmos_pool_pb_duration"`  // "15m", "1h", "4h" (default), "12h", "24h", "dismiss"
 
 	// LAN Distant Network Pools Scanner (Cosmos Fullscreen)
 	LanScanEnabled     bool   `json:"lan_scan_enabled"`     // default true
@@ -79,38 +81,40 @@ type PoolSettings struct {
 
 func DefaultSettings() PoolSettings {
 	return PoolSettings{
-		SparkEnabled:       true,
-		OrbitEnabled:       true,
-		SupernovaEnabled:   false,
-		SV2Enabled:         true,
-		FamilyMode:         "", // Port :4337 stays CLOSED until Solo/PROP/PPLNS/Bonus is selected
-		FamilyExternalOpen: false,
-		FamilyFeePct:       0,
-		FamilyFeeAddress:   "",
-		FamilyFinderBonus:  25,
-		FamilyPPLNSWindow:  1000,
-		FamilyDecayEnabled: true,
-		LockedTag:          "Sortem Venor",
-		CustomTag:          "/HashChaserUK/",
-		MempoolURL:         "http://umbrel.local:3006",
-		ZMQEnabled:         true,
-		ElectricityRate:    0.225,
-		Currency:           "GBP",
-		DashboardView:      "orbit",
-		DefaultOrbitIcon:   "satellites",
-		DonationAddress:    "bc1q7n70rumyv6lvu8avpml0c3uggvssfu52egum3q",
-		DonationLightning:  "chasingtheblocks@mannabitcoin.com",
-		BTCPriceGBP:        68420.0,
-		CosmosObjectStyle:  "auto",
-		CosmosWorkerLabels: "always",
-		CosmosSharePulses:  true,
-		CosmosOrbitSpeed:   "normal",
-		CosmosBlockStyle:   "gold",
-		CosmosCubeMotion:   "rotating",
-		CosmosBurnInDrift:  true,
-		LanScanEnabled:     true,
-		LanScanCIDR:        "",
-		CosmosDistantGroup: "pool",
+		SparkEnabled:          true,
+		OrbitEnabled:          true,
+		SupernovaEnabled:      false,
+		SV2Enabled:            true,
+		FamilyMode:            "", // Port :4337 stays CLOSED until Solo/PROP/PPLNS/Bonus is selected
+		FamilyExternalOpen:    false,
+		FamilyFeePct:          0,
+		FamilyFeeAddress:      "",
+		FamilyFinderBonus:     25,
+		FamilyPPLNSWindow:     1000,
+		FamilyDecayEnabled:    true,
+		LockedTag:             "Sortem Venor",
+		CustomTag:             "/HashChaserUK/",
+		MempoolURL:            "http://umbrel.local:3006",
+		ZMQEnabled:            true,
+		ElectricityRate:       0.225,
+		Currency:              "GBP",
+		DashboardView:         "orbit",
+		DefaultOrbitIcon:      "satellites",
+		DonationAddress:       "bc1q7n70rumyv6lvu8avpml0c3uggvssfu52egum3q",
+		DonationLightning:     "chasingtheblocks@mannabitcoin.com",
+		BTCPriceGBP:           68420.0,
+		CosmosObjectStyle:     "auto",
+		CosmosWorkerLabels:    "always",
+		CosmosSharePulses:     true,
+		CosmosOrbitSpeed:      "normal",
+		CosmosBlockStyle:      "gold",
+		CosmosCubeMotion:      "rotating",
+		CosmosBurnInDrift:     true,
+		CosmosMinerPBDuration: "1h",
+		CosmosPoolPBDuration:  "4h",
+		LanScanEnabled:        true,
+		LanScanCIDR:           "",
+		CosmosDistantGroup:    "pool",
 	}
 }
 
@@ -149,7 +153,7 @@ func LoadFromEnv() Config {
 		BitcoinRPCPort: envInt("APP_BITCOIN_RPC_PORT", 8332),
 		BitcoinRPCUser: envStr("APP_BITCOIN_RPC_USER", "umbrel"),
 		BitcoinRPCPass: envStr("APP_BITCOIN_RPC_PASS", ""),
-		BitcoinZMQPort: envInt("APP_BITCOIN_ZMQ_HASHBLOCK_PORT", 28332),
+		BitcoinZMQPort: envInt("APP_BITCOIN_ZMQ_HASHBLOCK_PORT", 28334),
 		MempoolURL:     envStr("HCUK_MEMPOOL_URL", "http://umbrel.local:3006"),
 		SparkPort:      envInt("HCUK_SPARK_PORT", 4331),
 		OrbitPort:      envInt("HCUK_ORBIT_PORT", 4333),

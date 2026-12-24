@@ -272,6 +272,7 @@ async function loadDashboard() {
       fees_sats: d.node.fees_sats,
       difficulty: d.node.difficulty,
       best_share: k.pool_best_share,
+      best_worker: k.pool_best_worker || '',
       miners: d.miners || [],
       port_filter: dashPort,
       port_roles: d.port_roles || [],
@@ -285,9 +286,14 @@ async function loadDashboard() {
         cosmos_block_style: st.cosmos_block_style || 'gold',
         cosmos_cube_motion: st.cosmos_cube_motion || 'rotating',
         cosmos_distant_group: st.cosmos_distant_group || 'pool',
-        cosmos_burn_in_drift: st.cosmos_burn_in_drift !== false
+        cosmos_burn_in_drift: st.cosmos_burn_in_drift !== false,
+        cosmos_miner_pb_duration: st.cosmos_miner_pb_duration || '1h',
+        cosmos_pool_pb_duration: st.cosmos_pool_pb_duration || '4h'
       }
     };
+    syncCosmosDismissButton();
+    renderNetworkStatsCard(d.network_stats);
+    renderSwitchTelemetry(d.switch_telemetry, d.reject_reasons);
     updateLanScanStatusLine(d.lan_scan_status);
     const fsPorts = document.getElementById('fsPortsBanner');
     if (fsPorts) {
@@ -363,7 +369,8 @@ async function loadBestShares() {
   const r2 = document.getElementById('msRow2');
   const renderCard = (w, isAllTime) => {
     const isLive24h = (w.days === 1 && w.best_diff > 0);
-    const cls = 'ms-card' + (w.filling ? ' filling' : '') + (isLive24h ? ' live24h' : '') + (isAllTime ? ' alltime' : '');
+    const isPopulated = (!isAllTime && !isLive24h && w.best_diff > 0);
+    const cls = 'ms-card' + (w.filling ? ' filling' : '') + (isPopulated ? ' populated' : '') + (isLive24h ? ' live24h' : '') + (isAllTime ? ' alltime' : '');
     const fillTag = w.filling
       ? '<span class="ms-fill">filling &lt; ' + w.days + 'd</span>'
       : (isLive24h ? '<span class="ms-live">LIVE</span>' : '');
@@ -514,34 +521,82 @@ function toggleTopSharesMore() {
 
 async function loadHeatmap() {
   const year = new Date().getUTCFullYear();
+  const lbl = document.getElementById('hmYearLbl');
+  if (lbl) lbl.textContent = String(year);
   const r = await fetch('/api/heatmap?year=' + year + '&port=' + encodeURIComponent(bsPort));
   const d = await r.json();
   const byDay = {};
-  let maxD = 0;
-  (d.points || []).forEach(p => {
-    byDay[p.day_utc] = p;
-    if (p.best_diff > maxD) maxD = p.best_diff;
-  });
+  (d.points || []).forEach(p => { byDay[p.day_utc] = p; });
+
+  const isLeap = (year % 4 === 0 && year % 100 !== 0) || (year % 400 === 0);
+  const totalDays = isLeap ? 366 : 365;
+  const jan1 = new Date(Date.UTC(year, 0, 1));
+  // Monday-first row index: Mon=0 .. Sun=6
+  const startDow = (jan1.getUTCDay() + 6) % 7;
+
   const grid = document.getElementById('yearHeatmap');
   const cells = [];
-  const start = new Date(Date.UTC(year, 0, 1));
-  for (let i = 0; i < 365; i++) {
-    const dt = new Date(start.getTime() + i * 86400000);
+  for (let pad = 0; pad < startDow; pad++) {
+    cells.push('<div class="hm-cell hm-pad"></div>');
+  }
+
+  let activeDays = 0;
+  let oneGDays = 0;
+  let bestYearDiff = 0;
+  const monthNames = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const monthStartCol = {};
+
+  for (let i = 0; i < totalDays; i++) {
+    const dt = new Date(jan1.getTime() + i * 86400000);
     const key = dt.toISOString().slice(0, 10);
+    const colIdx = Math.floor((startDow + i) / 7);
+    const mIdx = dt.getUTCMonth();
+    if (monthStartCol[mIdx] === undefined && dt.getUTCDate() <= 7) {
+      monthStartCol[mIdx] = colIdx;
+    }
+
     const p = byDay[key];
     let cls = 'hm-cell';
-    let tip = key + ': no shares';
-    if (p && maxD > 0) {
-      const ratio = p.best_diff / maxD;
-      if (ratio > 0.75) cls += ' hm-4';
-      else if (ratio > 0.45) cls += ' hm-3';
-      else if (ratio > 0.15) cls += ' hm-2';
-      else cls += ' hm-1';
-      tip = key + ': Best ' + fmtDiff(p.best_diff) + ' (' + p.worker + ', ' + p.share_count + ' shares)';
+    let tip = key + ' (UTC): Offline / 0 shares';
+    if (p && p.best_diff > 0) {
+      activeDays++;
+      if (p.best_diff > bestYearDiff) bestYearDiff = p.best_diff;
+      // Explicit log-scale difficulty bands: <50M, 50M-250M, 250M-1G, 1G+
+      if (p.best_diff >= 1e9) {
+        cls += ' hm-4';
+        oneGDays++;
+      } else if (p.best_diff >= 250e6) {
+        cls += ' hm-3';
+      } else if (p.best_diff >= 50e6) {
+        cls += ' hm-2';
+      } else {
+        cls += ' hm-1';
+      }
+      tip = key + ' (UTC) · Best ' + fmtDiff(p.best_diff) + ' by ' + (p.worker || '—') + ' (' + (p.share_count || 0) + ' shares)';
     }
-    cells.push('<div class="' + cls + '" title="' + tip + '"></div>');
+    cells.push('<div class="' + cls + '" title="' + escHtml(tip) + '"></div>');
   }
   grid.innerHTML = cells.join('');
+
+  // Render aligned Jan-Dec month headers above the 53 week columns
+  const monthsEl = document.getElementById('yearHeatmapMonths');
+  if (monthsEl) {
+    const totalCols = Math.ceil((startDow + totalDays) / 7);
+    const colLabels = new Array(totalCols).fill('');
+    for (let m = 0; m < 12; m++) {
+      const c = monthStartCol[m];
+      if (c !== undefined && c < totalCols) colLabels[c] = monthNames[m];
+    }
+    monthsEl.innerHTML = '<span></span>' + colLabels.map(lbl => '<span>' + lbl + '</span>').join('');
+  }
+
+  const footEl = document.getElementById('yearHeatmapFooter');
+  if (footEl) {
+    footEl.innerHTML =
+      '<span>Active days in ' + year + ': <b class="mono">' + activeDays + ' / ' + totalDays + '</b></span>' +
+      '<span>1G+ milestone days: <b class="mono org">' + oneGDays + '</b>' +
+      (bestYearDiff > 0 ? ' · Year Peak: <b class="mono org">' + fmtDiff(bestYearDiff) + '</b>' : '') + '</span>';
+  }
 }
 
 function exportBestCSV(scope, quarter) {
@@ -762,6 +817,10 @@ async function loadSettings() {
   document.getElementById('setCosmosCubeMotion').value = s.cosmos_cube_motion || 'rotating';
   document.getElementById('setCosmosBurnInDrift').value = (s.cosmos_burn_in_drift === false) ? 'off' : 'on';
   document.getElementById('setCosmosSharePulses').checked = s.cosmos_share_pulses !== false;
+  const mpbEl = document.getElementById('setCosmosMinerPBDuration');
+  if (mpbEl) mpbEl.value = s.cosmos_miner_pb_duration || '1h';
+  const ppbEl = document.getElementById('setCosmosPoolPBDuration');
+  if (ppbEl) ppbEl.value = s.cosmos_pool_pb_duration || '4h';
   document.getElementById('setLanScanEnabled').checked = s.lan_scan_enabled !== false;
   document.getElementById('setCosmosDistantGroup').value = s.cosmos_distant_group || 'pool';
   document.getElementById('setLanScanCIDR').value = s.lan_scan_cidr || '';
@@ -859,6 +918,8 @@ async function saveSettings() {
     cosmos_cube_motion: document.getElementById('setCosmosCubeMotion').value,
     cosmos_burn_in_drift: document.getElementById('setCosmosBurnInDrift').value !== 'off',
     cosmos_share_pulses: document.getElementById('setCosmosSharePulses').checked,
+    cosmos_miner_pb_duration: (document.getElementById('setCosmosMinerPBDuration') || {}).value || '1h',
+    cosmos_pool_pb_duration: (document.getElementById('setCosmosPoolPBDuration') || {}).value || '4h',
     lan_scan_enabled: document.getElementById('setLanScanEnabled').checked,
     cosmos_distant_group: document.getElementById('setCosmosDistantGroup').value,
     lan_scan_cidr: document.getElementById('setLanScanCIDR').value.trim(),
@@ -1169,7 +1230,8 @@ async function loadCoinbaseTab() {
       '<div class="card"><div class="k">BLOCK REWARD + FEES</div><div class="v mono org">' + escHtml(d.reward_btc) + ' BTC</div><div class="dim" style="font-size:10.5px">subsidy ' + escHtml(d.subsidy_btc) + ' · fees ' + escHtml(d.fees_btc) + '</div></div>' +
       '<div class="card"><div class="k">SELECTED MINER</div><div class="v">' + escHtml(d.finder_worker || '—') + '</div><div class="mono dim" style="font-size:10.5px">' + escHtml(d.finder_short_address || '') + '</div></div>' +
       '<div class="card"><div class="k">PORT</div><div class="v">' + escHtml(portLabel(d.port_name || '')) + ' :' + (d.port || '') + ' ' + roleBadge(d.live_port_role) + '</div></div>' +
-      '<div class="card"><div class="k">PREVIEW</div><div class="v">' + escHtml(roleLbl) + '</div><div class="dim" style="font-size:10.5px">mode ' + escHtml(String(d.pool_mode || 'solo').toUpperCase()) + (d.preview_role === 'family' && d.family_mode_setting ? ' · setting ' + escHtml(String(d.family_mode_setting).toUpperCase()) : '') + '</div></div>';
+      '<div class="card"><div class="k">PREVIEW</div><div class="v">' + escHtml(roleLbl) + '</div><div class="dim" style="font-size:10.5px">mode ' + escHtml(String(d.pool_mode || 'solo').toUpperCase()) + (d.preview_role === 'family' && d.family_mode_setting ? ' · setting ' + escHtml(String(d.family_mode_setting).toUpperCase()) : '') + '</div></div>' +
+      (d.switch_telemetry ? ('<div class="card"><div class="k">TEMPLATE SWITCH</div><div class="v mono cyan">' + Number(d.switch_telemetry.total_switch_ms || 0).toFixed(1) + ' ms</div><div class="dim" style="font-size:10.5px">' + escHtml(String(d.switch_telemetry.wake_source || 'poll').toUpperCase()) + ' · avg ' + Number(d.switch_telemetry.avg_total_switch_ms || 0).toFixed(1) + ' ms</div></div>') : '');
 
     const badge = document.getElementById('cbModeBadge');
     badge.textContent = d.preview_role === 'family' ? (String(d.pool_mode || '') === 'bonus' ? 'TRUSTED POOL BONUS' : 'TRUSTED POOL · ' + String(d.pool_mode || '').toUpperCase()) : 'SOLO';
@@ -1243,3 +1305,157 @@ async function kickClient(id, name) {
 setInterval(() => {
   if (currentPage === 'coinbase') loadCoinbaseTab();
 }, 5000);
+
+// ==================== DIFFICULTY ADJUSTMENT & HALVING CARD ====================
+let netCardTab = 'diff';
+let lastNetStats = null;
+
+function setNetCardTab(tab) {
+  netCardTab = tab === 'halving' ? 'halving' : 'diff';
+  document.querySelectorAll('#netCardTabs .subtab').forEach(b => {
+    b.classList.toggle('on', b.dataset.nettab === netCardTab);
+  });
+  const t = document.getElementById('netCardTitle');
+  if (t) t.textContent = netCardTab === 'halving' ? 'Halving Countdown' : 'Difficulty Adjustment';
+  renderNetworkStatsCard(lastNetStats);
+}
+
+function fmtCountdown(sec) {
+  sec = Math.max(0, Math.floor(sec || 0));
+  if (sec < 3600) return 'In ~' + Math.max(1, Math.round(sec / 60)) + ' min';
+  if (sec < 86400 * 2) return 'In ~' + (sec / 3600).toFixed(1) + ' hours';
+  const days = Math.floor(sec / 86400);
+  if (days < 365) return 'In ~' + days + ' day' + (days === 1 ? '' : 's');
+  const yrs = Math.floor(days / 365);
+  const remDays = days % 365;
+  return 'In ~' + yrs + ' year' + (yrs === 1 ? '' : 's') + ', ' + remDays + ' days';
+}
+
+function fmtDateShortUTC(unixSec) {
+  if (!unixSec) return '—';
+  const d = new Date(unixSec * 1000);
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) +
+    ' · ' + d.toISOString().slice(11, 16) + ' GMT';
+}
+
+function renderNetworkStatsCard(ns) {
+  lastNetStats = ns || lastNetStats;
+  const body = document.getElementById('netCardBody');
+  if (!body) return;
+  if (!lastNetStats || !lastNetStats.available) {
+    body.innerHTML = '<div class="muted" style="font-size:12px">Waiting for Bitcoin Core epoch headers…</div>';
+    return;
+  }
+  const s = lastNetStats;
+  if (netCardTab === 'diff') {
+    const est = Number(s.estimated_change_pct || 0);
+    const estCol = est > 2 ? '#F87171' : (est < -0.5 ? '#4ADE80' : '#FDBA4D');
+    const estArrow = est >= 0 ? '▲' : '▼';
+    const prev = Number(s.previous_change_pct || 0);
+    const prevStr = s.has_previous_change ? ((prev >= 0 ? '+' : '') + prev.toFixed(2) + '%') : '—';
+    const avgMin = ((s.avg_block_time_sec || 600) / 60).toFixed(2);
+    body.innerHTML =
+      '<div style="display:flex;justify-content:space-between;align-items:baseline;font-size:11.5px;margin-top:6px">' +
+        '<span class="mono"><b>' + Number(s.epoch_progress_pct || 0).toFixed(2) + '%</b> of 2,016-block epoch</span>' +
+        '<span class="muted mono">' + Number(s.epoch_blocks_remaining || 0).toLocaleString() + ' blocks left</span>' +
+      '</div>' +
+      '<div class="net-prog-track"><div class="net-prog-fill" style="width:' + Math.min(100, Math.max(1, s.epoch_progress_pct || 0)) + '%"></div></div>' +
+      '<div class="net-stat-grid">' +
+        '<div class="net-stat-box"><div class="lbl">Est. Adjustment</div><div class="val" style="color:' + estCol + '">' + estArrow + ' ' + (est >= 0 ? '+' : '') + est.toFixed(2) + '%</div><div class="sub">Previous: <span class="mono">' + prevStr + '</span></div></div>' +
+        '<div class="net-stat-box"><div class="lbl">Avg Block Time</div><div class="val cyan">' + avgMin + ' min</div><div class="sub">' + Number(s.epoch_blocks_done || 0).toLocaleString() + ' / 2,016 mined</div></div>' +
+        '<div class="net-stat-box"><div class="lbl">Est. Retarget</div><div class="val org">' + fmtCountdown(s.estimated_retarget_seconds) + '</div><div class="sub">' + fmtDateShortUTC(s.estimated_retarget_unix) + '</div></div>' +
+      '</div>';
+  } else {
+    const estDate = s.estimated_halving_unix
+      ? new Date(s.estimated_halving_unix * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+      : '—';
+    body.innerHTML =
+      '<div style="display:flex;justify-content:space-between;align-items:baseline;font-size:11.5px;margin-top:6px">' +
+        '<span class="mono"><b>' + Number(s.halving_progress_pct || 0).toFixed(2) + '%</b> to block #' + Number(s.next_halving_height || 0).toLocaleString() + '</span>' +
+        '<span class="muted mono">' + Number(s.current_subsidy_btc || 3.125) + ' → ' + Number(s.next_subsidy_btc || 1.5625) + ' BTC</span>' +
+      '</div>' +
+      '<div class="net-prog-track"><div class="net-prog-fill halving" style="width:' + Math.min(100, Math.max(1, s.halving_progress_pct || 0)) + '%"></div></div>' +
+      '<div class="net-stat-grid">' +
+        '<div class="net-stat-box"><div class="lbl">Blocks Remaining</div><div class="val org">' + Number(s.halving_blocks_remaining || 0).toLocaleString() + '</div><div class="sub">' + Number(s.halving_blocks_done || 0).toLocaleString() + ' / 210,000 done</div></div>' +
+        '<div class="net-stat-box"><div class="lbl">Est. Halving Date</div><div class="val cyan">' + estDate + '</div><div class="sub">10 min/block baseline</div></div>' +
+        '<div class="net-stat-box"><div class="lbl">Countdown</div><div class="val">' + fmtCountdown(s.estimated_halving_seconds) + '</div><div class="sub">100% local node RPC</div></div>' +
+      '</div>';
+  }
+}
+
+// ==================== TEMPLATE SWITCH SPEED TELEMETRY ====================
+function renderSwitchTelemetry(tele, rejectReasons) {
+  if (!tele) return;
+  const badge = document.getElementById('dashWakeBadge');
+  if (badge) {
+    if (tele.zmq_connected) {
+      badge.textContent = '⚡ ZMQ LIVE';
+      badge.className = 'badge b-sv2';
+    } else if (tele.longpoll_active) {
+      badge.textContent = '↻ LONGPOLL';
+      badge.className = 'badge b-spark';
+    } else {
+      badge.textContent = '⏱ POLL FALLBACK';
+      badge.className = 'badge b-orbit';
+    }
+  }
+  const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  if (tele.last_switch_at > 0) {
+    setTxt('teleDetectMs', Number(tele.detect_to_template_ms || 0).toFixed(1) + ' ms');
+    setTxt('teleBcastMs', Number(tele.broadcast_ms || 0).toFixed(1) + ' ms');
+    setTxt('teleTotalMs', Number(tele.total_switch_ms || 0).toFixed(1) + ' ms');
+    setTxt('teleAvgMs', Number(tele.avg_total_switch_ms || 0).toFixed(1) + ' ms');
+    const meta = document.getElementById('dashTeleMeta');
+    if (meta) {
+      meta.textContent = 'Last block #' + Number(tele.last_block_height || 0).toLocaleString() +
+        ' via ' + String(tele.wake_source || 'poll').toUpperCase() +
+        ' · ' + (tele.clients_notified || 0) + ' client' + (tele.clients_notified === 1 ? '' : 's') + ' notified' +
+        ' · ' + (tele.mid_block_refreshes || 0) + ' mid-block fee refresh' + (tele.mid_block_refreshes === 1 ? '' : 'es');
+    }
+  }
+  const pills = document.getElementById('dashRejectPills');
+  if (pills) {
+    const list = rejectReasons || [];
+    pills.innerHTML = list.length
+      ? list.map(r => '<span class="reject-pill">' + escHtml(r.reason) + ': ' + r.count + '</span>').join('')
+      : '';
+  }
+}
+
+// ==================== COSMOS BEST-SHARE CELEBRATION CONTROLS ====================
+function syncCosmosDismissButton() {
+  const btn = document.getElementById('btnDismissCosmosCel');
+  if (btn && typeof window.HCUK_HasActiveCelebrations === 'function') {
+    btn.style.display = window.HCUK_HasActiveCelebrations() ? 'inline-flex' : 'none';
+  }
+}
+
+function previewMinerPB() {
+  const miners = (window.HCUK_CosmosState && window.HCUK_CosmosState.miners) || [];
+  const target = miners.length ? miners[0].worker : 'Awaiting miners';
+  if (typeof window.HCUK_TriggerMinerPB === 'function') {
+    window.HCUK_TriggerMinerPB(target, 1.85e9);
+  }
+  syncCosmosDismissButton();
+  switchPage('dashboard');
+  toast('Previewing Forge Sparks Miner PB on ' + target + '!');
+}
+
+function previewPoolPB() {
+  const miners = (window.HCUK_CosmosState && window.HCUK_CosmosState.miners) || [];
+  const target = miners.length ? miners[0].worker : 'HashChaser';
+  if (typeof window.HCUK_TriggerPoolPB === 'function') {
+    window.HCUK_TriggerPoolPB(target, 4.2e9);
+  }
+  syncCosmosDismissButton();
+  switchPage('dashboard');
+  toast('Previewing Shooting Star Comet Pool PB!');
+}
+
+function dismissCosmosCelebrations() {
+  if (typeof window.HCUK_DismissCosmosCelebrations === 'function') {
+    window.HCUK_DismissCosmosCelebrations();
+  }
+  syncCosmosDismissButton();
+  toast('Cosmos celebrations dismissed');
+}

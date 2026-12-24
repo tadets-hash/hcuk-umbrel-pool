@@ -194,6 +194,12 @@ func (d *DB) LoadSettings() (config.PoolSettings, error) {
 	if def.CosmosDistantGroup == "" {
 		def.CosmosDistantGroup = baseDef.CosmosDistantGroup
 	}
+	if def.CosmosMinerPBDuration == "" {
+		def.CosmosMinerPBDuration = baseDef.CosmosMinerPBDuration
+	}
+	if def.CosmosPoolPBDuration == "" {
+		def.CosmosPoolPBDuration = baseDef.CosmosPoolPBDuration
+	}
 	def.PortModes = config.NormalizePortModes(def.PortModes)
 	return def, nil
 }
@@ -448,6 +454,47 @@ func (d *DB) GetShareHealth(portFilter string) ShareHealth {
 	_ = d.sql.QueryRow("SELECT COUNT(*) FROM shares WHERE ts >= ? AND "+portWhere, args10...).Scan(&recent)
 	h.SharesPerMin = float64(recent) / 10.0
 	return h
+}
+
+type RejectReasonCount struct {
+	Reason string `json:"reason"`
+	Count  int64  `json:"count"`
+}
+
+// GetRejectBreakdown returns live 24h (or post-reset) rejected/stale share counts grouped by reject_reason.
+func (d *DB) GetRejectBreakdown(portFilter string) []RejectReasonCount {
+	now := time.Now().UTC()
+	cutoff := now.Add(-24 * time.Hour).Unix()
+	if resetTS := d.GetShareHealthResetTS(); resetTS > cutoff {
+		cutoff = resetTS
+	}
+	where := "accepted = 0 AND ts >= ?"
+	args := []any{cutoff}
+	if portFilter != "" && portFilter != "all" {
+		where += " AND port_name = ?"
+		args = append(args, portFilter)
+	}
+	rows, err := d.sql.Query(`
+		SELECT COALESCE(NULLIF(TRIM(reject_reason), ''), CASE WHEN stale = 1 THEN 'stale-job' ELSE 'unknown' END) AS reason,
+		       COUNT(*) AS cnt
+		FROM shares
+		WHERE `+where+`
+		GROUP BY reason
+		ORDER BY cnt DESC, reason ASC
+		LIMIT 10
+	`, args...)
+	if err != nil {
+		return []RejectReasonCount{}
+	}
+	defer rows.Close()
+	out := make([]RejectReasonCount, 0)
+	for rows.Next() {
+		var r RejectReasonCount
+		if err := rows.Scan(&r.Reason, &r.Count); err == nil {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // --- 15 hcukOS-Style Best Shares Milestone Windows ---

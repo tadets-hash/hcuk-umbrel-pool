@@ -325,6 +325,9 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		"lan_peers":         lanPeers,
 		"lan_scan_status":   lanStatus,
 		"top_shares":        topShares,
+		"switch_telemetry":  s.engine.SwitchTelemetry(),
+		"reject_reasons":    s.db.GetRejectBreakdown(portFilter),
+		"network_stats":     s.engine.NetworkStats(),
 	})
 }
 

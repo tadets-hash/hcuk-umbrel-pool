@@ -7,7 +7,7 @@ services:
       APP_PORT: 4330
 
   web:
-    image: ghcr.io/tadets-hash/hcuk-btc-solo-pool:1.0.0-beta.5
+    image: ghcr.io/tadets-hash/hcuk-btc-solo-pool:1.0.0-beta.6
     # Run as root so the pool can create its SQLite DB in ${APP_DATA_DIR}/data,
     # which Docker creates as root:root when the directory is missing.
     user: "0:0"
