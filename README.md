@@ -1,12 +1,16 @@
-# HashChaser Umbrel Community App Store — BTC Solo Pool (`v1.0.0-beta.7`)
+# HashChaser Umbrel Community App Store — BTC Solo Pool (`v1.0.0-beta.8`)
 
-> **Beta Pre-Release (`v1.0.0-beta.7`):** This is the initial beta pre-release of **HashChaserUK BTC Pool** (`Sortem Venor`), verified locally against Bitcoin Core `v28.1.0 -regtest` across all four Bitcoin address formats, Stratum V1 & V2, and all Trusted Family & Friends payout modes. Ready for review and controlled hardware testing before the `v1.0.0` stable tag.
+> **Beta Pre-Release (`v1.0.0-beta.8`):** This is the initial beta pre-release of **HashChaserUK BTC Pool** (`Sortem Venor`), verified locally against Bitcoin Core `v28.1.0 -regtest` across all four Bitcoin address formats, Stratum V1 & V2, and all Trusted Family & Friends payout modes. Ready for review and controlled hardware testing before the `v1.0.0` stable tag.
 
 An official-compliant **Umbrel Community App Store** repository shipping **HashChaserUK BTC Pool** — a self-hosted, single-binary Go Bitcoin solo & Trusted Family & Friends mining pool with SQLite persistence and the **Cosmos** dark-theme Web UI.
 
 ---
 
-## Features (`v1.0.0-beta.7`)
+## Features (`v1.0.0-beta.8`)
+
+### What's new in `v1.0.0-beta.8`
+
+- **Cosmos Active Pool quick-link hotfix**: the Active Pool link in the Cosmos quick-link popover now lands on each pool's live wallet page. DirectPool (BTC and BCH) now links to `https://directpool.io/address/<addr>/` instead of the `/miner/` path that returned 404; Mineshop Solo now links to `https://solo.mineshop.eu/miner/?wallet=<addr>` instead of the Mineshop homepage; AtlasPool now links to `https://atlaspool.io/` instead of its `/miner/` 404. Public Pool, Solo/EU CKPool, Ocean, Braiins, the local HashChaser pool (`:4330/`) and local 5tratumOS links are unchanged. The `.worker` suffix is still stripped from the wallet first.
 
 ### What's new in `v1.0.0-beta.7`
 

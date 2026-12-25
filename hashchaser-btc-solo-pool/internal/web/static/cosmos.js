@@ -1,4 +1,4 @@
-// HashChaser Cosmos 3D Block & Orbit Renderer (v1.0.0-beta.7)
+// HashChaser Cosmos 3D Block & Orbit Renderer (v1.0.0-beta.8)
 (function () {
   const stars = Array.from({ length: 150 }, () => ({
     x: Math.random(),
@@ -1267,7 +1267,7 @@
     const webPort = location.port || '4330';
     if (onThisPool) return { url: location.protocol + '//' + location.hostname + ':' + (webPort || '4330') + '/', label: 'HashChaser Pool' };
     if (!host) return null;
-    if (host.indexOf('directpool') >= 0) return addr ? { url: 'https://directpool.io/miner/' + addr, label: 'DirectPool' } : { url: 'https://directpool.io/', label: 'DirectPool' };
+    if (host.indexOf('directpool') >= 0) return addr ? { url: 'https://directpool.io/address/' + addr + '/', label: 'DirectPool' } : { url: 'https://directpool.io/', label: 'DirectPool' };
     if (host.indexOf('public-pool') >= 0) return addr ? { url: 'https://web.public-pool.io/#/app/' + addr, label: 'Public Pool' } : { url: 'https://web.public-pool.io/', label: 'Public Pool' };
     if (host.indexOf('ckpool') >= 0) {
       const eu = host.indexOf('eu') >= 0;
@@ -1275,13 +1275,12 @@
       return addr ? { url: base + '/users/' + addr, label: eu ? 'EU CKPool' : 'Solo CKPool' } : { url: base + '/', label: eu ? 'EU CKPool' : 'Solo CKPool' };
     }
     if (host.indexOf('mineshop') >= 0) {
-      const coin = host.split('.')[0];
-      const base = (coin === 'bch' || coin === 'btc' || coin === 'dgb') ? ('https://' + coin + '.mineshop.eu') : 'https://mineshop.eu';
-      return { url: base + '/', label: 'Mineshop' };
+      // beta.8: Mineshop Solo miner page (verified HTTP 200); other Mineshop hosts use the same page by default.
+      return addr ? { url: 'https://solo.mineshop.eu/miner/?wallet=' + addr, label: 'Mineshop' } : { url: 'https://solo.mineshop.eu/', label: 'Mineshop' };
     }
     if (host.indexOf('ocean.xyz') >= 0) return addr ? { url: 'https://ocean.xyz/stats/' + addr, label: 'Ocean' } : { url: 'https://ocean.xyz/', label: 'Ocean' };
     if (host.indexOf('braiins') >= 0) return { url: 'https://braiins.com/pool', label: 'Braiins Pool' };
-    if (host.indexOf('atlaspool') >= 0) return addr ? { url: 'https://atlaspool.io/miner/' + addr, label: 'AtlasPool' } : { url: 'https://atlaspool.io/', label: 'AtlasPool' };
+    if (host.indexOf('atlaspool') >= 0) return { url: 'https://atlaspool.io/', label: 'AtlasPool' };
     if (isPrivateHost(host)) {
       const pm = hostPort.match(/:(\d+)$/);
       const port = pm ? parseInt(pm[1], 10) : 0;

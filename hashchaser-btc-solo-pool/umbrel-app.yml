@@ -4,7 +4,7 @@ name: HashChaserUK BTC Pool
 tagline: Self-hosted Bitcoin solo & Trusted Pool Payout mining pool with Cosmos UI
 icon: https://raw.githubusercontent.com/tadets-hash/hcuk-umbrel-pool/main/assets/btc-pool-icon.png
 category: bitcoin
-version: "1.0.0-beta.7"
+version: "1.0.0-beta.8"
 port: 4330
 description: >-
   HashChaserUK BTC Pool ("Sortem Venor") is a self-hosted Bitcoin solo and
@@ -26,6 +26,10 @@ repo: https://github.com/tadets-hash/hcuk-umbrel-pool
 support: https://github.com/tadets-hash/hcuk-umbrel-pool/issues
 gallery: []
 releaseNotes: >-
+  v1.0.0-beta.8: fixes the Cosmos Active Pool quick links so DirectPool (BTC and BCH) opens
+  https://directpool.io/address/<addr>/, Mineshop Solo opens
+  https://solo.mineshop.eu/miner/?wallet=<addr>, and AtlasPool opens https://atlaspool.io/.
+  Other pool links are unchanged.
   v1.0.0-beta.7: frees the ZMQ hot path by replacing the 2s full getblocktemplate safety poll with a
   sub-millisecond getbestblockhash tip check while ZMQ is connected (full template only when the tip
   changed), keeps 45s mid-block fee refreshes on their own timer, uses a 15s full-template fallback
