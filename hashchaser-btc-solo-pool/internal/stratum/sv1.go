@@ -731,6 +731,61 @@ func (s *sv1Session) maybeAdjustVarDiff() {
 	}
 }
 
+const (
+	vardiffIdleTimeoutSec = 30.0
+	lowHashIdleTimeoutSec = 90.0
+)
+
+// maybeIdleStepDown lowers difficulty toward MinDiff when an authorized miner submits
+// no shares for >= 30s (90s for low-hash ESP32 profile). Especially helpful on high-start
+// ports like Supernova (:4335, StartDiff=65536, MinDiff=1024). Once fast shares arrive,
+// maybeAdjustVarDiff steps difficulty smoothly back up toward MaxDiff.
+func (s *sv1Session) maybeIdleStepDown(now time.Time) bool {
+	s.mu.Lock()
+	if !s.authorized {
+		s.mu.Unlock()
+		return false
+	}
+	minD, _ := s.engine.diffLimits(s.portSpec)
+	if s.currentDiff <= minD {
+		s.mu.Unlock()
+		return false
+	}
+	idleTimeout := vardiffIdleTimeoutSec
+	if lowHashProfile(s.userAgent, s.currentDiff) {
+		idleTimeout = lowHashIdleTimeoutSec
+	}
+	ref := s.connectedAt
+	if s.lastVarDiffAt.After(ref) {
+		ref = s.lastVarDiffAt
+	}
+	if s.lastShareAt.After(ref) {
+		ref = s.lastShareAt
+	}
+	if now.Sub(ref).Seconds() < idleTimeout {
+		s.mu.Unlock()
+		return false
+	}
+	newDiff := s.currentDiff * 0.5
+	if newDiff < minD {
+		newDiff = minD
+	}
+	if newDiff >= s.currentDiff {
+		s.mu.Unlock()
+		return false
+	}
+	s.currentDiff = newDiff
+	s.lastVarDiffAt = now
+	s.sharesSinceVD = 0
+	s.mu.Unlock()
+
+	s.sendDifficulty(newDiff)
+	if tpl, _, _, _ := s.engine.TemplateState(); tpl != nil {
+		s.pushJob(tpl, false)
+	}
+	return true
+}
+
 func (s *sv1Session) snapshot(now time.Time) MinerSnapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()

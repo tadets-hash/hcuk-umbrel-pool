@@ -327,7 +327,8 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		"top_shares":        topShares,
 		"switch_telemetry":  s.engine.SwitchTelemetry(),
 		"reject_reasons":    s.db.GetRejectBreakdown(portFilter),
-		"network_stats":     s.engine.NetworkStats(),
+		"network_stats":        s.engine.NetworkStats(),
+		"sv2_authority_pubkey": s.engine.SV2AuthorityPublicKey(),
 	})
 }
 
@@ -469,7 +470,8 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			"tag_script_bytes": tagLen,
 			"tag_max_custom":   maxCustom,
 			"privacy_locked":   s.db.IsPrivacyLocked(),
-			"wattages":         s.db.GetAllMinerWattages(),
+			"wattages":             s.db.GetAllMinerWattages(),
+			"sv2_authority_pubkey": s.engine.SV2AuthorityPublicKey(),
 		})
 	case http.MethodPost, http.MethodPut:
 		var incoming config.PoolSettings

@@ -1,4 +1,4 @@
-// HashChaser Cosmos 3D Block & Orbit Renderer (v1.0.0-beta.10)
+// HashChaser Cosmos 3D Block & Orbit Renderer (v1.0.0-beta.11)
 (function () {
   const stars = Array.from({ length: 150 }, () => ({
     x: Math.random(),
@@ -517,22 +517,41 @@
       if (!groupsMap.has(key)) groupsMap.set(key, []);
       groupsMap.get(key).push(p);
     }
-    const groups = Array.from(groupsMap.entries()).slice(0, 8);
+    const groups = Array.from(groupsMap.entries());
     if (!groups.length) return;
 
-    // Perimeter anchors around deep-space corners/edges, well clear of the central pool rings
-    const anchors = [
+    // Dynamic perimeter anchors: keep classic 8 deep-space spots for <=8 groups,
+    // and smoothly distribute 9..16+ groups around an outer perimeter ellipse without overlap.
+    const baseAnchors = [
       [0.12, 0.22], [0.88, 0.22], [0.12, 0.80], [0.88, 0.80],
       [0.24, 0.14], [0.76, 0.14], [0.24, 0.86], [0.76, 0.86]
     ];
+    let anchors;
+    if (groups.length <= baseAnchors.length) {
+      anchors = baseAnchors;
+    } else {
+      anchors = [];
+      const n = groups.length;
+      for (let i = 0; i < n; i++) {
+        const ang = -Math.PI * 0.78 + (i / n) * Math.PI * 2;
+        const stagger = n > 12 ? ((i % 2 === 0) ? 1.0 : 0.88) : 1.0;
+        const rx = 0.415 * stagger;
+        const ry = 0.385 * stagger;
+        const ax = Math.max(0.075, Math.min(0.925, 0.5 + Math.cos(ang) * rx));
+        const ay = Math.max(0.11, Math.min(0.89, 0.51 + Math.sin(ang) * ry));
+        anchors.push([ax, ay]);
+      }
+    }
 
+    const densityScale = groups.length > 12 ? 0.78 : (groups.length > 8 ? 0.88 : 1.0);
     const hitList = (ptr && ptr.hits) ? ptr.hits : null;
     groups.forEach(([label, devices], gIdx) => {
-      const [ax, ay] = anchors[gIdx % anchors.length];
-      const gx = W * ax + driftX * 0.45;
-      const gy = H * ay + driftY * 0.45;
+      const [ax, ay] = anchors[gIdx];
+      const sphereR = Math.max(10, Math.min(20, Math.min(W, H) * 0.02 * densityScale));
+      const pad = sphereR * 2.4 + 12;
+      const gx = Math.max(pad, Math.min(W - pad, W * ax + driftX * 0.75));
+      const gy = Math.max(pad, Math.min(H - pad, H * ay + driftY * 0.75));
       const col = distantColor(label);
-      const sphereR = Math.max(12, Math.min(20, Math.min(W, H) * 0.02));
       const orbitR = sphereR * 2.25;
       if (hitList) hitList.push({ kind: 'system', label: label, devices: devices, x: gx, y: gy, r: orbitR + 8 });
 
@@ -692,13 +711,15 @@
 
   function applyHudBurnInDrift(fullscreen, enabled, dx, dy) {
     if (!fullscreen) return;
-    const hudShift = enabled ? ('translate(' + (dx * 0.35).toFixed(1) + 'px, ' + (dy * 0.35).toFixed(1) + 'px)') : '';
+    const hudShift = enabled ? ('translate(' + (dx * 0.5).toFixed(1) + 'px, ' + (dy * 0.5).toFixed(1) + 'px)') : '';
     const banner = document.getElementById('fsPortsBanner');
     const hud = document.getElementById('fsHud');
     const topBar = document.querySelector('#fsOverlay .fs-top');
+    const pureExit = document.getElementById('fsPureExit');
     if (banner) banner.style.transform = hudShift;
     if (hud) hud.style.transform = hudShift ? ('translateX(-50%) ' + hudShift) : '';
     if (topBar) topBar.style.transform = hudShift;
+    if (pureExit) pureExit.style.transform = hudShift;
   }
 
   function renderCanvas(canvas, state, fullscreen, dt) {
@@ -724,22 +745,26 @@
 
     ctx.clearRect(0, 0, W, H);
 
-    // Stars
-    for (const s of stars) {
-      const alpha = s.a * (0.65 + 0.35 * Math.sin(nowT * 2.2 * s.sp * 60 + s.x * 20));
-      ctx.fillStyle = 'rgba(226, 232, 240, ' + alpha.toFixed(2) + ')';
-      ctx.beginPath();
-      ctx.arc(s.x * W, s.y * H, s.r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Gentle OLED burn-in Lissajous drift in Fullscreen mode
+    // Gentle OLED/LCD anti-burn-in Lissajous drift in Fullscreen / Screensaver mode (~92s x ~118s)
     let driftX = 0, driftY = 0;
     if (fullscreen && visuals.burnInDrift) {
-      driftX = Math.sin(nowT * 0.021) * 34;
-      driftY = Math.cos(nowT * 0.016) * 22;
+      const ampX = Math.min(36, W * 0.04);
+      const ampY = Math.min(28, H * 0.04);
+      driftX = Math.sin(nowT * 0.068) * ampX;
+      driftY = Math.cos(nowT * 0.053) * ampY;
     }
     applyHudBurnInDrift(fullscreen, visuals.burnInDrift, driftX, driftY);
+
+    // Stars (subtle parallax drift in fullscreen so no background pixel stays static)
+    for (const s of stars) {
+      const alpha = s.a * (0.65 + 0.35 * Math.sin(nowT * 2.2 * s.sp * 60 + s.x * 20));
+      const sx = ((s.x * W + driftX * 0.25) % W + W) % W;
+      const sy = ((s.y * H + driftY * 0.25) % H + H) % H;
+      ctx.fillStyle = 'rgba(226, 232, 240, ' + alpha.toFixed(2) + ')';
+      ctx.beginPath();
+      ctx.arc(sx, sy, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     const fsOverlay = document.getElementById('fsOverlay');
     const isPure = fullscreen && fsOverlay && fsOverlay.classList.contains('pure');
@@ -1272,10 +1297,24 @@
 
   function minerRowHtml(row) {
     const dash = row.ip ? ('<a href="http://' + escHtml(row.ip) + '/" target="_blank" rel="noopener">Miner Dashboard</a>') : '';
-    const pool = row.pool ? ('<a class="cp-pool" href="' + escHtml(row.pool.url) + '" target="_blank" rel="noopener">Active Pool · ' + escHtml(row.pool.label) + '</a>') : '<span class="cp-none">Pool unknown</span>';
+    let poolHtml = '';
+    if (Array.isArray(row.pools) && row.pools.length > 1) {
+      poolHtml = row.pools.map(p => {
+        const pct = p.percent > 0 ? (' · ' + Math.round(p.percent) + '%') : '';
+        const text = (p.link && p.link.label ? p.link.label : (p.label || 'Pool')) + pct;
+        if (p.link && p.link.url) {
+          const isLocal = Boolean(p.isLocal || p.link.url.startsWith('#'));
+          const targetAttr = isLocal ? '' : ' target="_blank" rel="noopener"';
+          return '<a class="cp-pool" href="' + escHtml(p.link.url) + '"' + targetAttr + '>' + escHtml(text) + '</a>';
+        }
+        return '<span class="cp-none">' + escHtml(text) + '</span>';
+      }).join('');
+    } else {
+      poolHtml = row.pool ? ('<a class="cp-pool" href="' + escHtml(row.pool.url) + '" target="_blank" rel="noopener">Active Pool · ' + escHtml(row.pool.label) + '</a>') : '<span class="cp-none">Pool unknown</span>';
+    }
     return '<div class="cp-miner"><div class="cp-name">' + escHtml(row.name || row.ip || 'Miner') + '</div>' +
       '<div class="cp-meta">' + escHtml([row.ip, row.model, row.hashrate].filter(Boolean).join(' · ')) + '</div>' +
-      '<div class="cp-links">' + dash + pool + '</div></div>';
+      '<div class="cp-links">' + dash + poolHtml + '</div></div>';
   }
 
   function openCosmosPopover(title, rows, clientX, clientY) {
@@ -1308,13 +1347,24 @@
       }];
     }
     const devs = hit.kind === 'system' ? (hit.devices || []) : [hit.dev];
-    return devs.filter(Boolean).map(dv => ({
-      name: dv.name || dv.ip,
-      ip: dv.ip,
-      model: dv.model,
-      hashrate: '',
-      pool: activePoolLink(dv.pool_url, dv.wallet || '', false)
-    }));
+    return devs.filter(Boolean).map(dv => {
+      const multi = Array.isArray(dv.all_pools) && dv.all_pools.length > 1
+        ? dv.all_pools.map(ap => ({
+            label: ap.is_local_pool ? 'This Pool' : (ap.pool_label || ap.host || 'Pool'),
+            percent: Number(ap.percent) || 0,
+            isLocal: Boolean(ap.is_local_pool),
+            link: activePoolLink(ap.url || '', ap.wallet || '', Boolean(ap.is_local_pool))
+          }))
+        : null;
+      return {
+        name: dv.name || dv.ip,
+        ip: dv.ip,
+        model: dv.model,
+        hashrate: '',
+        pool: activePoolLink(dv.pool_url, dv.wallet || '', false),
+        pools: multi
+      };
+    });
   }
 
   function hitAt(key, x, y) {

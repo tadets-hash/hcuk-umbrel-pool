@@ -154,6 +154,24 @@ func (d *DB) FirstBootTime() time.Time {
 	return d.startedAt
 }
 
+// GetMeta reads a string value from kv_meta.
+func (d *DB) GetMeta(key string) (string, bool) {
+	var raw string
+	if err := d.sql.QueryRow("SELECT v FROM kv_meta WHERE k = ?", key).Scan(&raw); err != nil {
+		return "", false
+	}
+	return raw, true
+}
+
+// SetMeta writes or updates a key in kv_meta.
+func (d *DB) SetMeta(key, val string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, err := d.sql.Exec(`INSERT INTO kv_meta(k, v) VALUES (?, ?)
+		ON CONFLICT(k) DO UPDATE SET v = excluded.v`, key, val)
+	return err
+}
+
 // --- Settings ---
 
 func (d *DB) LoadSettings() (config.PoolSettings, error) {

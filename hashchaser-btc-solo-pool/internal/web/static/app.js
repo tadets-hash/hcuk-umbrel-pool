@@ -777,7 +777,15 @@ function renderConnectGuide() {
       '<div style="display:flex;gap:6px">' +
         '<input type="text" readonly value="' + url + '" class="mono" style="width:100%;font-size:11px;padding:6px 8px" />' +
         '<button class="btn sm" data-copy="' + url + '" onclick="copyText(this.dataset.copy, this)">Copy</button>' +
-      '</div></div>';
+      '</div>' +
+      (c.name === 'SV2' && lastDash && lastDash.sv2_authority_pubkey
+        ? '<div style="margin-top:8px"><div class="dim" style="font-size:10.5px;margin-bottom:3px;letter-spacing:.3px">Authority Public Key (Noise NX)</div>' +
+          '<div style="display:flex;gap:6px">' +
+            '<input type="text" readonly value="' + escHtml(lastDash.sv2_authority_pubkey) + '" class="mono" style="width:100%;font-size:10.5px;padding:5px 8px" />' +
+            '<button class="btn sm" data-copy="' + escHtml(lastDash.sv2_authority_pubkey) + '" onclick="copyText(this.dataset.copy, this)">Copy</button>' +
+          '</div></div>'
+        : '') +
+      '</div>';
   }).join('');
 
   renderFwTab('hcukos');

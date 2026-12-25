@@ -18,16 +18,29 @@ import (
 	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/config"
 )
 
+// ActivePool describes one active pool connection on a single/multi-pool miner.
+type ActivePool struct {
+	URL         string  `json:"url"`
+	Host        string  `json:"host"`
+	Port        int     `json:"port,omitempty"`
+	User        string  `json:"user,omitempty"`
+	Wallet      string  `json:"wallet,omitempty"`
+	PoolLabel   string  `json:"pool_label"`
+	Percent     float64 `json:"percent,omitempty"`
+	IsLocalPool bool    `json:"is_local_pool,omitempty"`
+}
+
 // Peer represents a live miner discovered on the local LAN pointing at an external pool.
 type Peer struct {
-	IP        string `json:"ip"`
-	Name      string `json:"name"`
-	Model     string `json:"model"`
-	PoolURL   string `json:"pool_url"`
-	Wallet    string `json:"wallet,omitempty"` // stratum user with the .worker suffix stripped (beta.7 quick links)
-	PoolLabel string `json:"pool_label"`
-	Ticker    string `json:"ticker"`
-	Source    string `json:"source"` // "axeos" or "cgminer"
+	IP        string       `json:"ip"`
+	Name      string       `json:"name"`
+	Model     string       `json:"model"`
+	PoolURL   string       `json:"pool_url"`
+	Wallet    string       `json:"wallet,omitempty"` // stratum user with the .worker suffix stripped (beta.7 quick links)
+	PoolLabel string       `json:"pool_label"`
+	Ticker    string       `json:"ticker"`
+	Source    string       `json:"source"` // "axeos", "cgminer", "cyd", "harlolabs", "thor", etc.
+	AllPools  []ActivePool `json:"all_pools,omitempty"`
 }
 
 // Status reports the current state of the background LAN scanner.
@@ -80,7 +93,7 @@ func NewScanner(cfg config.Config, getSettings func() config.PoolSettings, getMi
 		getMinerIPs: getMinerIPs,
 		triggerCh:   make(chan struct{}, 1),
 		httpClient: &http.Client{
-			Timeout: 500 * time.Millisecond,
+			Timeout: 1200 * time.Millisecond,
 		},
 	}
 }
@@ -320,7 +333,28 @@ func (s *Scanner) probeIP(ctx context.Context, ipStr string) []Peer {
 		}
 	}
 
-	// 5. Antminer HTTP: GET /cgi-bin/pools.cgi (only when it answers without auth)
+	// 5. HarloLabs (BS-1, BC04) & hcukOS Nano 3S: GET /api/pools
+	if body, code, ok := s.httpGet(ctx, "http://"+ipStr+"/api/pools"); ok && code == http.StatusOK && len(body) > 2 {
+		if peers := ParseHarloPools(ipStr, body, s.localHosts, s.localPorts); len(peers) > 0 {
+			return peers
+		}
+	}
+
+	// 6. Thor OS (BSB B30): GET /v2/miner/pools
+	if body, code, ok := s.httpGet(ctx, "http://"+ipStr+"/v2/miner/pools"); ok && code == http.StatusOK && len(body) > 2 {
+		if peers := ParseThorPools(ipStr, body, s.localHosts, s.localPorts); len(peers) > 0 {
+			return peers
+		}
+	}
+
+	// 7. CYD (hcukOS CYD): GET /api/status
+	if body, code, ok := s.httpGet(ctx, "http://"+ipStr+"/api/status"); ok && code == http.StatusOK && len(body) > 2 {
+		if peers := ParseCYDStatus(ipStr, body, s.localHosts, s.localPorts); len(peers) > 0 {
+			return peers
+		}
+	}
+
+	// 8. Antminer HTTP: GET /cgi-bin/pools.cgi (only when it answers without auth)
 	if body, code, ok := s.httpGet(ctx, "http://"+ipStr+"/cgi-bin/pools.cgi"); ok && code == http.StatusOK && len(body) > 2 {
 		if peers := ParseGenericPoolsJSON(ipStr, body, "antminer-http", "Antminer", s.localHosts, s.localPorts); len(peers) > 0 {
 			return peers
@@ -470,7 +504,7 @@ func ParseAxeOSInfo(ip string, body []byte, localHosts map[string]bool, localPor
 		name = ip
 	}
 
-	var out []Peer
+	var allPools []ActivePool
 	seenPool := make(map[string]struct{})
 
 	addPool := func(rawURL string, port int, user string) {
@@ -482,9 +516,6 @@ func ParseAxeOSInfo(ip string, body []byte, localHosts map[string]bool, localPor
 		if host == "" {
 			return
 		}
-		if isOurPool(host, parsedPort, localHosts, localPorts) {
-			return
-		}
 		fullURL := rawURL
 		if !strings.Contains(fullURL, ":") && parsedPort > 0 {
 			fullURL = fmt.Sprintf("%s:%d", host, parsedPort)
@@ -494,15 +525,14 @@ func ParseAxeOSInfo(ip string, body []byte, localHosts map[string]bool, localPor
 			return
 		}
 		seenPool[key] = struct{}{}
-		out = append(out, Peer{
-			IP:        ip,
-			Name:      name,
-			Model:     model,
-			PoolURL:   fullURL,
-			Wallet:    walletFromUser(user),
-			PoolLabel: CleanPoolLabel(host),
-			Ticker:    ClassifyTicker(fullURL, user, model),
-			Source:    "axeos",
+		allPools = append(allPools, ActivePool{
+			URL:         fullURL,
+			Host:        host,
+			Port:        parsedPort,
+			User:        user,
+			Wallet:      walletFromUser(user),
+			PoolLabel:   CleanPoolLabel(host),
+			IsLocalPool: isOurPool(host, parsedPort, localHosts, localPorts),
 		})
 	}
 
@@ -514,58 +544,107 @@ func ParseAxeOSInfo(ip string, body []byte, localHosts map[string]bool, localPor
 	if p.StratumURL != "" {
 		addPool(p.StratumURL, p.StratumPort, p.StratumUser)
 	}
+
+	var out []Peer
+	for _, ap := range allPools {
+		if ap.IsLocalPool {
+			continue
+		}
+		out = append(out, Peer{
+			IP:        ip,
+			Name:      name,
+			Model:     model,
+			PoolURL:   ap.URL,
+			Wallet:    ap.Wallet,
+			PoolLabel: ap.PoolLabel,
+			Ticker:    ClassifyTicker(ap.URL, ap.User, model),
+			Source:    "axeos",
+			AllPools:  allPools,
+		})
+	}
 	return out
 }
 
 type cgminerPoolsResp struct {
 	POOLS []struct {
-		URL           string `json:"URL"`
-		User          string `json:"User"`
-		Status        string `json:"Status"`
-		StratumActive bool   `json:"Stratum Active"`
-		Priority      int    `json:"Priority"`
+		URL           string  `json:"URL"`
+		User          string  `json:"User"`
+		Status        string  `json:"Status"`
+		StratumActive bool    `json:"Stratum Active"`
+		Priority      int     `json:"Priority"`
+		Quota         float64 `json:"Quota"`
 	} `json:"POOLS"`
 }
 
-// ParseCGMinerPools extracts the active external pool from a CGMiner JSON pools response.
+// ParseCGMinerPools extracts EVERY active external pool from a CGMiner JSON pools response
+// (keeping multi-pool / dual-mining devices even when our own pool is in slot 0).
 func ParseCGMinerPools(ip string, body []byte, localHosts map[string]bool, localPorts map[int]bool) []Peer {
 	var resp cgminerPoolsResp
 	if err := json.Unmarshal(body, &resp); err != nil || len(resp.POOLS) == 0 {
 		return nil
 	}
-	// Prefer Stratum Active + Alive pool; otherwise first Alive pool
-	bestIdx := -1
-	for i, pl := range resp.POOLS {
-		if pl.URL == "" {
+
+	var active []ActivePool
+	seen := make(map[string]struct{})
+	add := func(urlStr, user string, quota float64) {
+		host, port := extractHostPort(urlStr, 0)
+		if host == "" {
+			return
+		}
+		key := strings.ToLower(host) + ":" + strconv.Itoa(port)
+		if _, dup := seen[key]; dup {
+			return
+		}
+		seen[key] = struct{}{}
+		active = append(active, ActivePool{
+			URL:         urlStr,
+			Host:        host,
+			Port:        port,
+			User:        user,
+			Wallet:      walletFromUser(user),
+			PoolLabel:   CleanPoolLabel(host),
+			Percent:     quota,
+			IsLocalPool: isOurPool(host, port, localHosts, localPorts),
+		})
+	}
+
+	// Pass 1: collect every Alive + Stratum Active pool
+	for _, pl := range resp.POOLS {
+		if pl.URL != "" && pl.StratumActive && strings.EqualFold(pl.Status, "Alive") {
+			add(pl.URL, pl.User, pl.Quota)
+		}
+	}
+	// Pass 2: fallback to first Alive pool (or slot 0) if none reported Stratum Active
+	if len(active) == 0 {
+		for _, pl := range resp.POOLS {
+			if pl.URL != "" && strings.EqualFold(pl.Status, "Alive") {
+				add(pl.URL, pl.User, pl.Quota)
+				break
+			}
+		}
+	}
+	if len(active) == 0 && resp.POOLS[0].URL != "" {
+		add(resp.POOLS[0].URL, resp.POOLS[0].User, resp.POOLS[0].Quota)
+	}
+
+	var out []Peer
+	for _, ap := range active {
+		if ap.IsLocalPool {
 			continue
 		}
-		if pl.StratumActive && strings.EqualFold(pl.Status, "Alive") {
-			bestIdx = i
-			break
-		}
-		if bestIdx == -1 && strings.EqualFold(pl.Status, "Alive") {
-			bestIdx = i
-		}
+		out = append(out, Peer{
+			IP:        ip,
+			Name:      workerFromUser(ap.User, ip),
+			Model:     "CGMiner",
+			PoolURL:   ap.URL,
+			Wallet:    ap.Wallet,
+			PoolLabel: ap.PoolLabel,
+			Ticker:    ClassifyTicker(ap.URL, ap.User, ""),
+			Source:    "cgminer",
+			AllPools:  active,
+		})
 	}
-	if bestIdx == -1 {
-		bestIdx = 0
-	}
-	pl := resp.POOLS[bestIdx]
-	host, port := extractHostPort(pl.URL, 0)
-	if host == "" || isOurPool(host, port, localHosts, localPorts) {
-		return nil
-	}
-	name := workerFromUser(pl.User, ip)
-	return []Peer{{
-		IP:        ip,
-		Name:      name,
-		Model:     "CGMiner",
-		PoolURL:   pl.URL,
-		Wallet:    walletFromUser(pl.User),
-		PoolLabel: CleanPoolLabel(host),
-		Ticker:    ClassifyTicker(pl.URL, pl.User, ""),
-		Source:    "cgminer",
-	}}
+	return out
 }
 
 func extractHostPort(rawURL string, fallbackPort int) (string, int) {

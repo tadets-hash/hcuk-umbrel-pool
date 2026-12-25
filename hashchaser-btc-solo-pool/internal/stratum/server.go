@@ -15,6 +15,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/btcsuite/btcd/btcec/v2"
+	"github.com/btcsuite/btcd/btcec/v2/schnorr"
+
 	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/bitcoin"
 	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/config"
 	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/storage"
@@ -97,6 +100,9 @@ type PoolEngine struct {
 	teleMu    sync.RWMutex
 	telemetry SwitchTelemetry
 
+	sv2AuthorityPriv   *btcec.PrivateKey
+	sv2AuthorityPubKey string
+
 	listeners map[string]*portListener
 	sessions  map[string]*sv1Session
 	sv2Sess   map[string]*sv2Session
@@ -130,7 +136,44 @@ func NewPoolEngine(cfg config.Config, db *storage.DB, rpc *bitcoin.RPCClient) (*
 		ctx:       ctx,
 		cancel:    cancel,
 	}
+	e.initSV2AuthorityKey()
 	return e, nil
+}
+
+func (e *PoolEngine) initSV2AuthorityKey() {
+	const metaKey = "sv2_authority_privkey"
+	var priv *btcec.PrivateKey
+	if e.db != nil {
+		if hexStr, ok := e.db.GetMeta(metaKey); ok {
+			if raw, err := hex.DecodeString(strings.TrimSpace(hexStr)); err == nil && len(raw) == 32 {
+				priv, _ = btcec.PrivKeyFromBytes(raw)
+			}
+		}
+	}
+	if priv == nil {
+		var err error
+		priv, err = btcec.NewPrivateKey()
+		if err != nil {
+			log.Printf("[sv2] authority keygen error: %v", err)
+			return
+		}
+		if e.db != nil {
+			if err := e.db.SetMeta(metaKey, hex.EncodeToString(priv.Serialize())); err != nil {
+				log.Printf("[sv2] authority key persist error: %v", err)
+			}
+		}
+	}
+	var xOnly [32]byte
+	copy(xOnly[:], schnorr.SerializePubKey(priv.PubKey()))
+	e.sv2AuthorityPriv = priv
+	e.sv2AuthorityPubKey = EncodeSV2AuthorityPubKey(xOnly)
+	log.Printf("[sv2] Noise NX authority public key ready (%s)", e.sv2AuthorityPubKey)
+}
+
+// SV2AuthorityPublicKey returns the SRI Base58Check-encoded Stratum V2 Authority Public Key.
+// Never exposes the private key.
+func (e *PoolEngine) SV2AuthorityPublicKey() string {
+	return e.sv2AuthorityPubKey
 }
 
 func (e *PoolEngine) PortSpecs() []PortSpec {
@@ -170,6 +213,7 @@ func (e *PoolEngine) Start() error {
 	go e.templateLoop()
 	go e.chainInfoLoop()
 	go e.longPollLoop()
+	go e.idleVarDiffLoop()
 	return nil
 }
 
@@ -1215,4 +1259,28 @@ func decodeTxidInternal(rpcTxidHex string) ([32]byte, error) {
 	rev := bitcoin.ReverseBytes(b)
 	copy(h[:], rev)
 	return h, nil
+}
+
+// idleVarDiffLoop periodically checks authorized SV1 sessions and steps down difficulty
+// on miners that have submitted no shares for >= 30s (e.g. Supernova :4335 StartDiff=65536).
+func (e *PoolEngine) idleVarDiffLoop() {
+	ticker := time.NewTicker(10 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-e.ctx.Done():
+			return
+		case <-ticker.C:
+			now := time.Now().UTC()
+			e.mu.RLock()
+			list := make([]*sv1Session, 0, len(e.sessions))
+			for _, s := range e.sessions {
+				list = append(list, s)
+			}
+			e.mu.RUnlock()
+			for _, s := range list {
+				s.maybeIdleStepDown(now)
+			}
+		}
+	}
 }

@@ -33,6 +33,7 @@ const (
 type sv2Session struct {
 	engine      *PoolEngine
 	conn        net.Conn
+	noise       *sv2NoiseConn
 	portSpec    PortSpec
 	id          string
 	channelID   uint32
@@ -54,6 +55,20 @@ type sv2Session struct {
 	rejected     int64
 	stale        int64
 	recentShares []shareWindowItem
+}
+
+func (s *sv2Session) writeFrame(msgType uint8, payload []byte) error {
+	if s.noise != nil {
+		return s.noise.WriteSV2Frame(msgType, payload)
+	}
+	return s.writeFrame(msgType, payload)
+}
+
+func (s *sv2Session) readFrame() (uint8, []byte, error) {
+	if s.noise != nil {
+		return s.noise.ReadSV2Frame()
+	}
+	return readSV2Frame(s.conn)
 }
 
 func writeSV2Frame(w io.Writer, msgType uint8, payload []byte) error {
@@ -131,13 +146,38 @@ func (e *PoolEngine) handleSV2Conn(ctx context.Context, conn net.Conn, spec Port
 		}
 	}()
 
+	// Auto-detect Stratum V2 Noise NX handshake vs legacy plaintext SV2 framing.
+	_ = conn.SetReadDeadline(time.Now().Add(30 * time.Second))
+	var first6 [6]byte
+	if _, err := io.ReadFull(conn, first6[:]); err != nil {
+		return
+	}
+	if isLikelyPlaintextSV2Setup(first6) {
+		pldLen := int(first6[3]) | (int(first6[4]) << 8) | (int(first6[5]) << 16)
+		payload := make([]byte, pldLen)
+		if pldLen > 0 {
+			if _, err := io.ReadFull(conn, payload); err != nil {
+				return
+			}
+		}
+		sess.handleFrame(first6[2], payload)
+	} else {
+		nc, err := SV2NoiseResponderHandshake(conn, first6[:], e.sv2AuthorityPriv)
+		if err != nil {
+			log.Printf("[sv2] Noise NX handshake failed from %s: %v", host, err)
+			return
+		}
+		sess.noise = nc
+	}
+
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		default:
 		}
-		msgType, payload, err := readSV2Frame(conn)
+		_ = conn.SetReadDeadline(time.Now().Add(10 * time.Minute))
+		msgType, payload, err := sess.readFrame()
 		if err != nil {
 			return
 		}
@@ -152,7 +192,7 @@ func (s *sv2Session) handleFrame(msgType uint8, payload []byte) {
 		var resp [6]byte
 		binary.LittleEndian.PutUint16(resp[0:2], 2)
 		binary.LittleEndian.PutUint32(resp[2:6], 0)
-		_ = writeSV2Frame(s.conn, SV2MsgSetupConnectionSuccess, resp[:])
+		_ = s.writeFrame(SV2MsgSetupConnectionSuccess, resp[:])
 
 	case SV2MsgOpenStandardMiningChannel:
 		// Payload: request_id (u32 LE) + user_identity (STR0_255: len byte + utf8)
@@ -175,7 +215,7 @@ func (s *sv2Session) handleFrame(msgType uint8, payload []byte) {
 			msg := "invalid-address"
 			errBuf = append(errBuf, byte(len(msg)))
 			errBuf = append(errBuf, []byte(msg)...)
-			_ = writeSV2Frame(s.conn, SV2MsgOpenStandardMiningChannelErr, errBuf)
+			_ = s.writeFrame(SV2MsgOpenStandardMiningChannelErr, errBuf)
 			return
 		}
 
@@ -209,7 +249,7 @@ func (s *sv2Session) handleFrame(msgType uint8, payload []byte) {
 		out = append(out, s.extranonce1...)
 		binary.LittleEndian.PutUint32(u4[:], 0)
 		out = append(out, u4[:]...)
-		_ = writeSV2Frame(s.conn, SV2MsgOpenStandardMiningChannelOk, out)
+		_ = s.writeFrame(SV2MsgOpenStandardMiningChannelOk, out)
 
 		tpl, _, _, _ := s.engine.TemplateState()
 		if tpl != nil {
@@ -282,7 +322,7 @@ func (s *sv2Session) handleFrame(msgType uint8, payload []byte) {
 		binary.LittleEndian.PutUint32(resp[4:8], seqNum)
 		binary.LittleEndian.PutUint32(resp[8:12], 1)
 		binary.LittleEndian.PutUint64(resp[12:20], uint64(math.Max(1, diff)))
-		_ = writeSV2Frame(s.conn, SV2MsgSubmitSharesSuccess, resp[:])
+		_ = s.writeFrame(SV2MsgSubmitSharesSuccess, resp[:])
 
 		if hashBig.Cmp(bitcoin.CompactToBig(job.nbits)) <= 0 {
 			cbBlock := bitcoin.AssembleCoinbaseForBlock(job.coinb1, s.extranonce1, en2, job.coinb2, job.hasWitness)
@@ -385,7 +425,7 @@ func (s *sv2Session) pushPreparedJob(prep *PreparedTemplate, clean bool) {
 	}
 	binary.LittleEndian.PutUint32(jobBuf[9:13], tpl.Version)
 	copy(jobBuf[13:45], merkleRoot[:])
-	_ = writeSV2Frame(s.conn, SV2MsgNewMiningJob, jobBuf[:])
+	_ = s.writeFrame(SV2MsgNewMiningJob, jobBuf[:])
 
 	if clean {
 		var prevBuf [48]byte
@@ -394,7 +434,7 @@ func (s *sv2Session) pushPreparedJob(prep *PreparedTemplate, clean bool) {
 		copy(prevBuf[8:40], prep.PrevHashInternal[:])
 		binary.LittleEndian.PutUint32(prevBuf[40:44], tpl.CurTime)
 		binary.LittleEndian.PutUint32(prevBuf[44:48], prep.NBits)
-		_ = writeSV2Frame(s.conn, SV2MsgSetNewPrevHash, prevBuf[:])
+		_ = s.writeFrame(SV2MsgSetNewPrevHash, prevBuf[:])
 	}
 	s.mu.Unlock()
 }
