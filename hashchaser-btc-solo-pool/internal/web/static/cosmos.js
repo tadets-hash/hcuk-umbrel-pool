@@ -1,4 +1,4 @@
-// HashChaser Cosmos 3D Block & Orbit Renderer (v1.0.0-beta.8)
+// HashChaser Cosmos 3D Block & Orbit Renderer (v1.0.0-beta.9)
 (function () {
   const stars = Array.from({ length: 150 }, () => ({
     x: Math.random(),
@@ -1240,55 +1240,25 @@
 
   // ---------- beta.7: clickable Cosmos quick links (canvas stays clean at rest) ----------
   function stripWorker(user) {
-    const u = String(user || '').trim();
-    const i = u.lastIndexOf('.');
-    return i > 0 ? u.slice(0, i) : u;
+    return window.HCUK_PoolLinks.stripWorker(user);
   }
 
   function poolHostOf(url) {
-    let u = String(url || '').trim().replace(/^[a-z0-9+]+:\/\//i, '');
-    u = u.split('/')[0];
-    return u;
+    return window.HCUK_PoolLinks.poolHostOf(url);
   }
 
   function poolHostName(url) {
-    return poolHostOf(url).replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+    return window.HCUK_PoolLinks.poolHostName(url);
   }
 
   function isPrivateHost(h) {
-    return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.|localhost$|.*\.local$)/i.test(h) || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(h);
+    return window.HCUK_PoolLinks.isPrivateHost(h);
   }
 
   // Map a miner's pool URL + wallet to that pool's live wallet/stats page.
   function activePoolLink(poolURL, wallet, onThisPool) {
-    const hostPort = poolHostOf(poolURL);
-    const host = poolHostName(poolURL).toLowerCase();
-    const addr = encodeURIComponent(stripWorker(wallet || ''));
-    const webPort = location.port || '4330';
-    if (onThisPool) return { url: location.protocol + '//' + location.hostname + ':' + (webPort || '4330') + '/', label: 'HashChaser Pool' };
-    if (!host) return null;
-    if (host.indexOf('directpool') >= 0) return addr ? { url: 'https://directpool.io/address/' + addr + '/', label: 'DirectPool' } : { url: 'https://directpool.io/', label: 'DirectPool' };
-    if (host.indexOf('public-pool') >= 0) return addr ? { url: 'https://web.public-pool.io/#/app/' + addr, label: 'Public Pool' } : { url: 'https://web.public-pool.io/', label: 'Public Pool' };
-    if (host.indexOf('ckpool') >= 0) {
-      const eu = host.indexOf('eu') >= 0;
-      const base = eu ? 'https://eusolo.ckpool.org' : 'https://solo.ckpool.org';
-      return addr ? { url: base + '/users/' + addr, label: eu ? 'EU CKPool' : 'Solo CKPool' } : { url: base + '/', label: eu ? 'EU CKPool' : 'Solo CKPool' };
-    }
-    if (host.indexOf('mineshop') >= 0) {
-      // beta.8: Mineshop Solo miner page (verified HTTP 200); other Mineshop hosts use the same page by default.
-      return addr ? { url: 'https://solo.mineshop.eu/miner/?wallet=' + addr, label: 'Mineshop' } : { url: 'https://solo.mineshop.eu/', label: 'Mineshop' };
-    }
-    if (host.indexOf('ocean.xyz') >= 0) return addr ? { url: 'https://ocean.xyz/stats/' + addr, label: 'Ocean' } : { url: 'https://ocean.xyz/', label: 'Ocean' };
-    if (host.indexOf('braiins') >= 0) return { url: 'https://braiins.com/pool', label: 'Braiins Pool' };
-    if (host.indexOf('atlaspool') >= 0) return { url: 'https://atlaspool.io/', label: 'AtlasPool' };
-    if (isPrivateHost(host)) {
-      const pm = hostPort.match(/:(\d+)$/);
-      const port = pm ? parseInt(pm[1], 10) : 0;
-      if (port >= 4331 && port <= 4337) return { url: 'http://' + host + ':4330/', label: 'HashChaser Pool' };
-      // Other LAN pool hosts (5tratumOS web UI lives on the node itself)
-      return { url: 'http://' + host + '/', label: 'Local pool' };
-    }
-    return { url: 'https://' + host + '/', label: host };
+    const st = window.HCUK_CosmosState || {};
+    return window.HCUK_PoolLinks.resolveActivePoolLink(poolURL, wallet, onThisPool, st.pool_link_overrides || [], location);
   }
 
   let popoverEl = null;

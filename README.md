@@ -1,12 +1,19 @@
-# HashChaser Umbrel Community App Store — BTC Solo Pool (`v1.0.0-beta.8`)
+# HashChaser Umbrel Community App Store — BTC Solo Pool (`v1.0.0-beta.9`)
 
-> **Beta Pre-Release (`v1.0.0-beta.8`):** This is the initial beta pre-release of **HashChaserUK BTC Pool** (`Sortem Venor`), verified locally against Bitcoin Core `v28.1.0 -regtest` across all four Bitcoin address formats, Stratum V1 & V2, and all Trusted Family & Friends payout modes. Ready for review and controlled hardware testing before the `v1.0.0` stable tag.
+> **Beta Pre-Release (`v1.0.0-beta.9`):** This is the initial beta pre-release of **HashChaserUK BTC Pool** (`Sortem Venor`), verified locally against Bitcoin Core `v28.1.0 -regtest` across all four Bitcoin address formats, Stratum V1 & V2, and all Trusted Family & Friends payout modes. Ready for review and controlled hardware testing before the `v1.0.0` stable tag.
 
 An official-compliant **Umbrel Community App Store** repository shipping **HashChaserUK BTC Pool** — a self-hosted, single-binary Go Bitcoin solo & Trusted Family & Friends mining pool with SQLite persistence and the **Cosmos** dark-theme Web UI.
 
 ---
 
-## Features (`v1.0.0-beta.8`)
+## Features (`v1.0.0-beta.9`)
+
+### What's new in `v1.0.0-beta.9`
+
+- **Mineshop BCH:** `bch.solo.mineshop.eu`, and any Mineshop host whose payout is a CashAddr (`bitcoincash:q...` or bare `q...`), now opens `https://solo.mineshop.eu/?coin=bch`. Mineshop's `/miner/` page is BTC-only and rejects CashAddr. BTC `solo.mineshop.eu` still opens `https://solo.mineshop.eu/miner/?wallet=<addr>`.
+- **Paperclip Pool:** a direct `paperclip-xbt.xyz` or `paperclippool.xyz` host opens `https://pool.paperclip-xbt.xyz/address/#address=<addr>`, or `https://pool.paperclip-xbt.xyz/address/` when no address is present.
+- **LAN DATUM Gateway:** a LAN pool on stratum `:23334` opens `http://<host>:7152/`. LAN pools on `:23335`, `:23336` (the Umbrel BLAKE2b DATUM port used by the Goldshell/CGMiner rigs) or `:28915` open `http://<host>:7153/`. HashChaser `:4331`–`:4337` still opens `http://<host>:4330/`. Other LAN pools still open `http://<host>/`.
+- **Custom Pool Link Overrides** in Settings: optional rows of pool host (or `host:port`) → URL template, with an optional label. Templates may use `{address}` for the wallet with `.worker` stripped. Overrides are checked first (exact `host:port`, then host) and stored in the existing SQLite settings record. Nothing is pre-filled.
 
 ### What's new in `v1.0.0-beta.8`
 

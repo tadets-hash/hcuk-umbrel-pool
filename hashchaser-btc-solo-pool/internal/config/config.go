@@ -1,12 +1,13 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
 )
 
-const Version = "1.0.0-beta.8"
+const Version = "1.0.0-beta.9"
 
 type Config struct {
 	DataDir        string
@@ -80,6 +81,18 @@ type PoolSettings struct {
 	// Per-port payout role (beta.4): port name -> "solo" | "family".
 	// Defaults: Spark/Orbit/Supernova/SV2 = solo, Family (:4337) = family.
 	PortModes map[string]string `json:"port_modes"`
+
+	// PoolLinkOverrides (beta.9): optional Cosmos Active Pool link overrides.
+	// Checked before the built-in pool URL map. No personal hosts are baked in.
+	PoolLinkOverrides []PoolLinkOverride `json:"pool_link_overrides,omitempty"`
+}
+
+// PoolLinkOverride maps a miner-reported pool host (or host:port) to a dashboard URL template.
+// URLTemplate may contain {address}, replaced with the wallet after the .worker suffix is stripped.
+type PoolLinkOverride struct {
+	PoolHost    string `json:"pool_host"`
+	URLTemplate string `json:"url_template"`
+	Label       string `json:"label,omitempty"`
 }
 
 func DefaultSettings() PoolSettings {
@@ -181,4 +194,40 @@ func envInt(k string, def int) int {
 		}
 	}
 	return def
+}
+
+const maxPoolLinkOverrides = 40
+
+// NormalizePoolLinkOverrides trims rows, drops blanks, and rejects templates that are not http(s).
+func NormalizePoolLinkOverrides(in []PoolLinkOverride) ([]PoolLinkOverride, error) {
+	if len(in) == 0 {
+		return nil, nil
+	}
+	out := make([]PoolLinkOverride, 0, len(in))
+	for _, row := range in {
+		host := strings.TrimSpace(row.PoolHost)
+		tpl := strings.TrimSpace(row.URLTemplate)
+		label := strings.TrimSpace(row.Label)
+		if host == "" && tpl == "" && label == "" {
+			continue
+		}
+		if host == "" || tpl == "" {
+			return nil, fmt.Errorf("each custom pool link needs both a pool host and a URL template")
+		}
+		low := strings.ToLower(tpl)
+		if !strings.HasPrefix(low, "http://") && !strings.HasPrefix(low, "https://") {
+			return nil, fmt.Errorf("custom pool link URL must start with http:// or https://")
+		}
+		if len(host) > 253 || len(tpl) > 500 || len(label) > 80 {
+			return nil, fmt.Errorf("custom pool link is too long")
+		}
+		out = append(out, PoolLinkOverride{PoolHost: host, URLTemplate: tpl, Label: label})
+		if len(out) > maxPoolLinkOverrides {
+			return nil, fmt.Errorf("too many custom pool links (max %d)", maxPoolLinkOverrides)
+		}
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
 }

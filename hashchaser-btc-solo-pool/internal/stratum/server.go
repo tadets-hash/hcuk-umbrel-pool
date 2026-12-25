@@ -276,6 +276,11 @@ func isValidFamilyMode(m string) bool {
 func (e *PoolEngine) ApplySettings(s config.PoolSettings) error {
 	s.LockedTag = bitcoin.LockedCoinbaseTag
 	s.PortModes = config.NormalizePortModes(s.PortModes)
+	if cleaned, err := config.NormalizePoolLinkOverrides(s.PoolLinkOverrides); err != nil {
+		return err
+	} else {
+		s.PoolLinkOverrides = cleaned
+	}
 	prev := e.Settings()
 	// Validate coinbase tag length against 100-byte limit (assume 4-byte height worst-case)
 	if _, _, _, err := bitcoin.CoinbaseTagBytes(999999, s.CustomTag); err != nil {

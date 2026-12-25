@@ -278,6 +278,7 @@ async function loadDashboard() {
       port_roles: d.port_roles || [],
       active_maturity: d.active_maturity || { active: false, count: 0 },
       lan_peers: d.lan_peers || [],
+      pool_link_overrides: st.pool_link_overrides || [],
       visuals: {
         cosmos_object_style: st.cosmos_object_style || 'auto',
         cosmos_worker_labels: st.cosmos_worker_labels || 'always',
@@ -806,6 +807,44 @@ document.querySelectorAll('#fwTabs button').forEach(b => {
   });
 });
 
+
+function renderPoolLinkOverrides(rows) {
+  const box = document.getElementById('poolLinkOverrideRows');
+  if (!box) return;
+  box.innerHTML = '';
+  (rows || []).forEach(row => addPoolLinkOverrideRow(row));
+}
+
+function addPoolLinkOverrideRow(row) {
+  const box = document.getElementById('poolLinkOverrideRows');
+  if (!box) return;
+  const data = row || {};
+  const el = document.createElement('div');
+  el.className = 'plo-row';
+  el.innerHTML =
+    '<div><div class="dim">Pool host</div><input type="text" class="mono plo-host" placeholder="host or host:port" /></div>' +
+    '<div><div class="dim">URL template</div><input type="text" class="mono plo-url" placeholder="https://…/{address}" /></div>' +
+    '<div><div class="dim">Label (optional)</div><input type="text" class="plo-label" placeholder="Dashboard name" /></div>' +
+    '<button class="btn sm" type="button" aria-label="Remove override">Remove</button>';
+  el.querySelector('.plo-host').value = data.pool_host || '';
+  el.querySelector('.plo-url').value = data.url_template || '';
+  el.querySelector('.plo-label').value = data.label || '';
+  el.querySelector('button').addEventListener('click', () => el.remove());
+  box.appendChild(el);
+}
+
+function collectPoolLinkOverrides() {
+  const rows = [];
+  document.querySelectorAll('#poolLinkOverrideRows .plo-row').forEach(el => {
+    const pool_host = (el.querySelector('.plo-host').value || '').trim();
+    const url_template = (el.querySelector('.plo-url').value || '').trim();
+    const label = (el.querySelector('.plo-label').value || '').trim();
+    if (!pool_host && !url_template && !label) return;
+    rows.push({ pool_host, url_template, label });
+  });
+  return rows;
+}
+
 // ==================== SETTINGS ====================
 async function loadSettings() {
   const r = await fetch('/api/settings');
@@ -844,6 +883,8 @@ async function loadSettings() {
   document.getElementById('setLanScanEnabled').checked = s.lan_scan_enabled !== false;
   document.getElementById('setCosmosDistantGroup').value = s.cosmos_distant_group || 'pool';
   document.getElementById('setLanScanCIDR').value = s.lan_scan_cidr || '';
+  renderPoolLinkOverrides(s.pool_link_overrides || []);
+  if (window.HCUK_CosmosState) window.HCUK_CosmosState.pool_link_overrides = s.pool_link_overrides || [];
   const btcAddr = s.donation_address || 'bc1q7n70rumyv6lvu8avpml0c3uggvssfu52egum3q';
   const lnAddr = s.donation_lightning || 'chasingtheblocks@mannabitcoin.com';
   document.getElementById('setDonationAddr').value = btcAddr;
@@ -944,6 +985,7 @@ async function saveSettings() {
     lan_scan_enabled: document.getElementById('setLanScanEnabled').checked,
     cosmos_distant_group: document.getElementById('setCosmosDistantGroup').value,
     lan_scan_cidr: document.getElementById('setLanScanCIDR').value.trim(),
+    pool_link_overrides: collectPoolLinkOverrides(),
     port_modes: Object.assign({}, portRoleSelection)
   });
   const r = await fetch('/api/settings', {

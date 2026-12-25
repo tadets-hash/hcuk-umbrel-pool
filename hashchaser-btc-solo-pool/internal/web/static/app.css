@@ -576,3 +576,18 @@ html.fs-scroll-lock::-webkit-scrollbar, body.fs-scroll-lock::-webkit-scrollbar {
 }
 .cosmos-popover .cp-links a.cp-pool { border-color: rgba(247, 147, 26, 0.5); color: #FDBA4D; background: rgba(247, 147, 26, 0.08); }
 .cosmos-popover .cp-links span.cp-none { font-size: 11px; color: #64748B; }
+
+
+/* beta.9 Custom Pool Link Overrides */
+.plo-row {
+  display: grid;
+  grid-template-columns: minmax(110px, 0.9fr) minmax(160px, 1.6fr) minmax(90px, 0.7fr) auto;
+  gap: 8px;
+  align-items: end;
+  margin-bottom: 8px;
+}
+.plo-row .dim { font-size: 11px; margin-bottom: 4px; }
+.plo-row input { width: 100%; }
+@media (max-width: 720px) {
+  .plo-row { grid-template-columns: 1fr; }
+}
