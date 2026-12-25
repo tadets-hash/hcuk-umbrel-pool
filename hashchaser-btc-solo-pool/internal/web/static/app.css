@@ -544,3 +544,35 @@ html.fs-scroll-lock::-webkit-scrollbar, body.fs-scroll-lock::-webkit-scrollbar {
 :fullscreen, :fullscreen body { overflow: hidden; scrollbar-width: none; }
 :fullscreen::-webkit-scrollbar { width: 0; height: 0; display: none; }
 #fsOverlay { overflow: hidden; scrollbar-width: none; }
+
+/* beta.7: keep wide data tables inside their cards on iPad / mobile */
+.table-scroll, .table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+  display: block;
+}
+.card { max-width: 100%; }
+.ms-card.stepped-dim { opacity: 0.56; }
+
+/* beta.7: Cosmos quick-link popover (dark glass) */
+.cosmos-popover {
+  position: fixed; z-index: 10050; min-width: 240px; max-width: min(340px, calc(100vw - 16px));
+  max-height: min(420px, calc(100vh - 16px)); overflow-y: auto;
+  background: rgba(11, 15, 24, 0.82); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(247, 147, 26, 0.38); border-radius: 12px; padding: 10px 12px;
+  box-shadow: 0 12px 36px rgba(0,0,0,.55); color: #E2E8F0; font-size: 12px;
+}
+.cosmos-popover .cp-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+.cosmos-popover .cp-title { font-family: 'Orb', sans-serif; font-weight: 700; font-size: 12px; color: #FDBA4D; letter-spacing: .4px; }
+.cosmos-popover .cp-close { background: transparent; border: none; color: #94A3B8; font-size: 16px; cursor: pointer; line-height: 1; padding: 0 2px; }
+.cosmos-popover .cp-miner { border-top: 1px solid rgba(30, 38, 56, 0.9); padding: 7px 0 4px; }
+.cosmos-popover .cp-name { font-weight: 700; }
+.cosmos-popover .cp-meta { color: #94A3B8; font-size: 11px; margin: 2px 0 5px; }
+.cosmos-popover .cp-links { display: flex; gap: 6px; flex-wrap: wrap; }
+.cosmos-popover .cp-links a {
+  font-size: 11px; font-weight: 600; text-decoration: none; padding: 3px 8px; border-radius: 7px;
+  border: 1px solid rgba(56, 189, 248, 0.45); color: #7DD3FC; background: rgba(56, 189, 248, 0.08);
+}
+.cosmos-popover .cp-links a.cp-pool { border-color: rgba(247, 147, 26, 0.5); color: #FDBA4D; background: rgba(247, 147, 26, 0.08); }
+.cosmos-popover .cp-links span.cp-none { font-size: 11px; color: #64748B; }

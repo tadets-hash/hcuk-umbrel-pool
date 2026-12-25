@@ -357,7 +357,10 @@ func (s *Server) handleBestShares(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"windows":     s.db.GetBestShareWindows(portFilter, netDiff),
+		"windows":        s.db.GetBestShareWindows(portFilter, netDiff),
+		"history_days":   math.Round(s.db.HistoryDays(now)*1000) / 1000,
+		"pool_started_ts": s.db.HistoryStart().Unix(),
+		"first_share_ts": s.db.FirstShareTS(),
 		"daily":       s.db.GetDailyBestShares(portFilter, startDay, endDay),
 		"leaderboard": s.db.GetBestSharesLeaderboard(portFilter, netDiff, 20),
 		"top_shares":  s.db.GetTopShares(portFilter, netDiff, 100),

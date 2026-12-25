@@ -1,4 +1,4 @@
-// HashChaser Cosmos 3D Block & Orbit Renderer (v1.0.0-beta.6)
+// HashChaser Cosmos 3D Block & Orbit Renderer (v1.0.0-beta.7)
 (function () {
   const stars = Array.from({ length: 150 }, () => ({
     x: Math.random(),
@@ -16,8 +16,11 @@
   const workerPositions = new Map(); // workerName -> { x, y, nx, ny, ringIdx, ang, port }
   const workerOrbitState = new Map(); // workerName -> { phase, speed, tilt, normR, lastBest }
   const minerPBCelebrations = new Map(); // workerName -> { diff, startedAt, expiresAt }
-  const forgeSparks = []; // { x, y, vx, vy, life, maxLife, color, size }
-  const shootingComets = []; // { x, y, vx, vy, life, maxLife, len, width }
+  // beta.7: pixel-coordinate particles are scoped per canvas (dash vs fs) so Dashboard
+  // coordinates never leak a ghost sparkle cluster onto Fullscreen Cosmos.
+  const forgeSparksByCanvas = { dash: [], fs: [] }; // { x, y, vx, vy, life, maxLife, color, size }
+  const shootingCometsByCanvas = { dash: [], fs: [] }; // { x, y, vx, vy, life, maxLife, len, width }
+  const hitTargets = { dash: [], fs: [] }; // clickable distant systems / orbiting miners
   let poolPBCelebration = null; // { worker, diff, startedAt, expiresAt, nextCometAt }
   let lastKnownPoolBest = 0;
   let poolBestInitialized = false;
@@ -201,8 +204,10 @@
   window.HCUK_DismissCosmosCelebrations = function () {
     minerPBCelebrations.clear();
     poolPBCelebration = null;
-    forgeSparks.length = 0;
-    shootingComets.length = 0;
+    forgeSparksByCanvas.dash.length = 0;
+    forgeSparksByCanvas.fs.length = 0;
+    shootingCometsByCanvas.dash.length = 0;
+    shootingCometsByCanvas.fs.length = 0;
   };
 
   window.HCUK_HasActiveCelebrations = function () {
@@ -521,6 +526,7 @@
       [0.24, 0.14], [0.76, 0.14], [0.24, 0.86], [0.76, 0.86]
     ];
 
+    const hitList = (ptr && ptr.hits) ? ptr.hits : null;
     groups.forEach(([label, devices], gIdx) => {
       const [ax, ay] = anchors[gIdx % anchors.length];
       const gx = W * ax + driftX * 0.45;
@@ -528,6 +534,7 @@
       const col = distantColor(label);
       const sphereR = Math.max(12, Math.min(20, Math.min(W, H) * 0.02));
       const orbitR = sphereR * 2.25;
+      if (hitList) hitList.push({ kind: 'system', label: label, devices: devices, x: gx, y: gy, r: orbitR + 8 });
 
       // Soft distant nebula glow
       const ng = ctx.createRadialGradient(gx, gy, 2, gx, gy, sphereR * 2.6);
@@ -566,6 +573,7 @@
         const cosR = Math.cos(-0.18), sinR = Math.sin(-0.18);
         const dx = gx + lx * cosR - ly * sinR;
         const dy = gy + lx * sinR + ly * cosR;
+        if (hitList) hitList.push({ kind: 'distant-miner', label: label, dev: dev, x: dx, y: dy, r: 12 });
 
         ctx.fillStyle = col + '40';
         ctx.beginPath();
@@ -695,6 +703,11 @@
 
   function renderCanvas(canvas, state, fullscreen, dt) {
     if (!canvas) return;
+    const canvasKey = fullscreen ? 'fs' : 'dash';
+    const forgeSparks = forgeSparksByCanvas[canvasKey];
+    const shootingComets = shootingCometsByCanvas[canvasKey];
+    const hits = hitTargets[canvasKey];
+    hits.length = 0;
     const dpr = window.devicePixelRatio || 1;
     const rect = canvas.getBoundingClientRect();
     if (rect.width < 20 || rect.height < 20) return;
@@ -735,7 +748,9 @@
 
     // Distant live LAN network pools in Fullscreen deep space
     if (fullscreen) {
+      ptr.hits = hits;
       drawDistantLanPools(ctx, W, H, state, visuals, isPure, fsLabelsOff, ptr, driftX, driftY);
+      ptr.hits = null;
     }
 
     const cx = W * 0.5 + driftX;
@@ -953,6 +968,7 @@
       const col = portColor(m.port_name);
 
       if (!m.ambient && m.worker) {
+        hits.push({ kind: 'miner', miner: m, x: x, y: y, r: 18 });
         workerPositions.set(m.worker, {
           x, y,
           nx: (x - cx) / sz,
@@ -1221,6 +1237,155 @@
     }
   };
 
+
+  // ---------- beta.7: clickable Cosmos quick links (canvas stays clean at rest) ----------
+  function stripWorker(user) {
+    const u = String(user || '').trim();
+    const i = u.lastIndexOf('.');
+    return i > 0 ? u.slice(0, i) : u;
+  }
+
+  function poolHostOf(url) {
+    let u = String(url || '').trim().replace(/^[a-z0-9+]+:\/\//i, '');
+    u = u.split('/')[0];
+    return u;
+  }
+
+  function poolHostName(url) {
+    return poolHostOf(url).replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+  }
+
+  function isPrivateHost(h) {
+    return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.|localhost$|.*\.local$)/i.test(h) || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(h);
+  }
+
+  // Map a miner's pool URL + wallet to that pool's live wallet/stats page.
+  function activePoolLink(poolURL, wallet, onThisPool) {
+    const hostPort = poolHostOf(poolURL);
+    const host = poolHostName(poolURL).toLowerCase();
+    const addr = encodeURIComponent(stripWorker(wallet || ''));
+    const webPort = location.port || '4330';
+    if (onThisPool) return { url: location.protocol + '//' + location.hostname + ':' + (webPort || '4330') + '/', label: 'HashChaser Pool' };
+    if (!host) return null;
+    if (host.indexOf('directpool') >= 0) return addr ? { url: 'https://directpool.io/miner/' + addr, label: 'DirectPool' } : { url: 'https://directpool.io/', label: 'DirectPool' };
+    if (host.indexOf('public-pool') >= 0) return addr ? { url: 'https://web.public-pool.io/#/app/' + addr, label: 'Public Pool' } : { url: 'https://web.public-pool.io/', label: 'Public Pool' };
+    if (host.indexOf('ckpool') >= 0) {
+      const eu = host.indexOf('eu') >= 0;
+      const base = eu ? 'https://eusolo.ckpool.org' : 'https://solo.ckpool.org';
+      return addr ? { url: base + '/users/' + addr, label: eu ? 'EU CKPool' : 'Solo CKPool' } : { url: base + '/', label: eu ? 'EU CKPool' : 'Solo CKPool' };
+    }
+    if (host.indexOf('mineshop') >= 0) {
+      const coin = host.split('.')[0];
+      const base = (coin === 'bch' || coin === 'btc' || coin === 'dgb') ? ('https://' + coin + '.mineshop.eu') : 'https://mineshop.eu';
+      return { url: base + '/', label: 'Mineshop' };
+    }
+    if (host.indexOf('ocean.xyz') >= 0) return addr ? { url: 'https://ocean.xyz/stats/' + addr, label: 'Ocean' } : { url: 'https://ocean.xyz/', label: 'Ocean' };
+    if (host.indexOf('braiins') >= 0) return { url: 'https://braiins.com/pool', label: 'Braiins Pool' };
+    if (host.indexOf('atlaspool') >= 0) return addr ? { url: 'https://atlaspool.io/miner/' + addr, label: 'AtlasPool' } : { url: 'https://atlaspool.io/', label: 'AtlasPool' };
+    if (isPrivateHost(host)) {
+      const pm = hostPort.match(/:(\d+)$/);
+      const port = pm ? parseInt(pm[1], 10) : 0;
+      if (port >= 4331 && port <= 4337) return { url: 'http://' + host + ':4330/', label: 'HashChaser Pool' };
+      // Other LAN pool hosts (5tratumOS web UI lives on the node itself)
+      return { url: 'http://' + host + '/', label: 'Local pool' };
+    }
+    return { url: 'https://' + host + '/', label: host };
+  }
+
+  let popoverEl = null;
+  function closeCosmosPopover() {
+    if (popoverEl) { popoverEl.remove(); popoverEl = null; }
+  }
+
+  function escHtml(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function minerRowHtml(row) {
+    const dash = row.ip ? ('<a href="http://' + escHtml(row.ip) + '/" target="_blank" rel="noopener">Miner Dashboard</a>') : '';
+    const pool = row.pool ? ('<a class="cp-pool" href="' + escHtml(row.pool.url) + '" target="_blank" rel="noopener">Active Pool · ' + escHtml(row.pool.label) + '</a>') : '<span class="cp-none">Pool unknown</span>';
+    return '<div class="cp-miner"><div class="cp-name">' + escHtml(row.name || row.ip || 'Miner') + '</div>' +
+      '<div class="cp-meta">' + escHtml([row.ip, row.model, row.hashrate].filter(Boolean).join(' · ')) + '</div>' +
+      '<div class="cp-links">' + dash + pool + '</div></div>';
+  }
+
+  function openCosmosPopover(title, rows, clientX, clientY) {
+    closeCosmosPopover();
+    const el = document.createElement('div');
+    el.className = 'cosmos-popover';
+    el.setAttribute('role', 'dialog');
+    el.innerHTML = '<div class="cp-head"><span class="cp-title">' + escHtml(title) + '</span><button class="cp-close" aria-label="Close">×</button></div>' +
+      (rows.length ? rows.map(minerRowHtml).join('') : '<div class="cp-meta">No miners listed</div>');
+    (document.fullscreenElement || document.webkitFullscreenElement || document.body).appendChild(el);
+    const w = el.offsetWidth, h = el.offsetHeight;
+    let left = clientX + 12, top = clientY + 12;
+    if (left + w > window.innerWidth - 8) left = clientX - w - 12;
+    if (top + h > window.innerHeight - 8) top = clientY - h - 12;
+    el.style.left = Math.max(8, left) + 'px';
+    el.style.top = Math.max(8, top) + 'px';
+    el.querySelector('.cp-close').addEventListener('click', (e) => { e.stopPropagation(); closeCosmosPopover(); });
+    popoverEl = el;
+  }
+
+  function rowsForHit(hit) {
+    if (hit.kind === 'miner') {
+      const m = hit.miner || {};
+      return [{
+        name: m.worker,
+        ip: m.remote_ip,
+        model: m.user_agent || m.port_name,
+        hashrate: m.hashrate_hps > 0 ? fmtHashShort(m.hashrate_hps) : '',
+        pool: activePoolLink('', m.address, true)
+      }];
+    }
+    const devs = hit.kind === 'system' ? (hit.devices || []) : [hit.dev];
+    return devs.filter(Boolean).map(dv => ({
+      name: dv.name || dv.ip,
+      ip: dv.ip,
+      model: dv.model,
+      hashrate: '',
+      pool: activePoolLink(dv.pool_url, dv.wallet || '', false)
+    }));
+  }
+
+  function hitAt(key, x, y) {
+    const list = hitTargets[key] || [];
+    let best = null, bestD = Infinity;
+    // Prefer specific miner dots over the system sphere when both overlap.
+    for (const h of list) {
+      const d = Math.hypot(h.x - x, h.y - y);
+      if (d <= h.r) {
+        const score = (h.kind === 'system' ? d + 1000 : d);
+        if (score < bestD) { bestD = score; best = h; }
+      }
+    }
+    return best;
+  }
+
+  function bindClicks(id, key) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('mousemove', (e) => {
+      const r = el.getBoundingClientRect();
+      el.style.cursor = hitAt(key, e.clientX - r.left, e.clientY - r.top) ? 'pointer' : '';
+    });
+    el.addEventListener('click', (e) => {
+      const r = el.getBoundingClientRect();
+      const hit = hitAt(key, e.clientX - r.left, e.clientY - r.top);
+      if (!hit) { closeCosmosPopover(); return; }
+      e.stopPropagation();
+      const title = hit.kind === 'system' ? (hit.label + ' · distant miners') : (hit.kind === 'distant-miner' ? (hit.dev && (hit.dev.name || hit.dev.ip)) : (hit.miner && hit.miner.worker));
+      openCosmosPopover(title || 'Miner', rowsForHit(hit), e.clientX, e.clientY);
+    });
+  }
+
+  document.addEventListener('click', (e) => {
+    if (popoverEl && !popoverEl.contains(e.target)) closeCosmosPopover();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeCosmosPopover();
+  });
+
   function bindHover(id, key) {
     const el = document.getElementById(id);
     if (!el) return;
@@ -1237,6 +1402,8 @@
   window.addEventListener('DOMContentLoaded', () => {
     bindHover('dashCosmos', 'dash');
     bindHover('fsCosmos', 'fs');
+    bindClicks('dashCosmos', 'dash');
+    bindClicks('fsCosmos', 'fs');
   });
 
   function loop() {

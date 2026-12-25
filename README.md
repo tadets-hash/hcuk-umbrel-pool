@@ -1,12 +1,21 @@
-# HashChaser Umbrel Community App Store — BTC Solo Pool (`v1.0.0-beta.6`)
+# HashChaser Umbrel Community App Store — BTC Solo Pool (`v1.0.0-beta.7`)
 
-> **Beta Pre-Release (`v1.0.0-beta.6`):** This is the initial beta pre-release of **HashChaserUK BTC Pool** (`Sortem Venor`), verified locally against Bitcoin Core `v28.1.0 -regtest` across all four Bitcoin address formats, Stratum V1 & V2, and all Trusted Family & Friends payout modes. Ready for review and controlled hardware testing before the `v1.0.0` stable tag.
+> **Beta Pre-Release (`v1.0.0-beta.7`):** This is the initial beta pre-release of **HashChaserUK BTC Pool** (`Sortem Venor`), verified locally against Bitcoin Core `v28.1.0 -regtest` across all four Bitcoin address formats, Stratum V1 & V2, and all Trusted Family & Friends payout modes. Ready for review and controlled hardware testing before the `v1.0.0` stable tag.
 
 An official-compliant **Umbrel Community App Store** repository shipping **HashChaserUK BTC Pool** — a self-hosted, single-binary Go Bitcoin solo & Trusted Family & Friends mining pool with SQLite persistence and the **Cosmos** dark-theme Web UI.
 
 ---
 
-## Features (`v1.0.0-beta.6`)
+## Features (`v1.0.0-beta.7`)
+
+### What's new in `v1.0.0-beta.7`
+
+- **ZMQ hot-path fix (poll lock contention)**: while ZMQ is connected, the 2-second safety tick now calls the sub-millisecond `getbestblockhash` RPC instead of a full `getblocktemplate`, and only builds a new template when the chain tip actually changed. The 45-second mid-block fee refresh keeps its own timer, a 15-second full-template fallback runs only when ZMQ is disconnected or no template exists yet, and the Bitcoin Core HTTP RPC client reuses persistent keep-alive connections.
+- **Optional Fast-Switch Empty Preview** (Settings, default off): on a ZMQ `hashblock` for a new tip, immediately pushes a 0-tx coinbase-only job (subsidy only, `clean_jobs=true`), then follows with the full fee-bearing template using `clean_jobs=false` so shares found on the preview stay valid. Skipped at 2,016-block difficulty retarget boundaries. Telemetry records `empty_preview_ms` and the follow-up full-template time.
+- **Locked stepped Best Shares highlight rule**: `ALL-TIME BEST` is always highlighted, `24H BEST` from Day 1 once a share exists, and each longer window stays dimmed until pool history passes the previous window (`7D` on Day 2, `30D` on Day 8, `60D` on Day 31, …, `365D` on Day 331). `/api/best-shares` now returns `history_days`, `pool_started_ts`, `first_share_ts` and a per-window `highlight` flag.
+- **iPad / tablet table overflow fix**: Blocks & Earnings, Top Shares, Active Miners, Connection History, Coinbase outputs and Live Stratum Clients tables scroll horizontally inside their cards.
+- **Cosmos fullscreen ghost Forge Sparks fix**: Forge Sparks and shooting comets are scoped per canvas (Dashboard vs Fullscreen).
+- **Clickable Cosmos quick links**: tapping an orbiting miner, or a distant LAN pool/ticker system in Fullscreen, opens a dark-glass popover with each miner's name, IP, model/hashrate, a Miner Dashboard link and an Active Pool wallet link. The canvas stays clean at rest; the popover closes on outside click, `Esc`, or `×`.
 
 ### What's new in `v1.0.0-beta.6`
 

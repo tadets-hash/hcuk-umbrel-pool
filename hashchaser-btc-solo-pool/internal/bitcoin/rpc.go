@@ -26,11 +26,24 @@ func NewRPCClient(host string, port int, user, pass string) *RPCClient {
 		user: user,
 		pass: pass,
 		client: &http.Client{
-			Timeout: 15 * time.Second,
+			Transport: newRPCTransport(),
+			Timeout:   15 * time.Second,
 		},
 		longPollClient: &http.Client{
-			Timeout: 0, // controlled by context timeout for getblocktemplate longpollid
+			Transport: newRPCTransport(),
+			Timeout:   0, // controlled by context timeout for getblocktemplate longpollid
 		},
+	}
+}
+
+// newRPCTransport keeps a small pool of persistent keep-alive HTTP connections to
+// Bitcoin Core so hot-path RPCs (getblocktemplate, getbestblockhash) skip TCP setup.
+func newRPCTransport() *http.Transport {
+	return &http.Transport{
+		Proxy:               http.ProxyFromEnvironment,
+		MaxIdleConns:        16,
+		MaxIdleConnsPerHost: 8,
+		IdleConnTimeout:     90 * time.Second,
 	}
 }
 
@@ -170,6 +183,16 @@ func (c *RPCClient) GetBlockTemplateLongPoll(ctx context.Context, longPollID str
 		return nil, err
 	}
 	return &tpl, nil
+}
+
+// GetBestBlockHash returns the current chain tip hash (display/RPC byte order), a
+// sub-millisecond call used as the lightweight safety check while ZMQ is live.
+func (c *RPCClient) GetBestBlockHash(ctx context.Context) (string, error) {
+	var h string
+	if err := c.Call(ctx, "getbestblockhash", nil, &h); err != nil {
+		return "", err
+	}
+	return h, nil
 }
 
 func (c *RPCClient) GetBlockHash(ctx context.Context, height int64) (string, error) {

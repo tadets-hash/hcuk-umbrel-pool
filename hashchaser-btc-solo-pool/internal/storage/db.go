@@ -508,6 +508,7 @@ type MilestoneWindow struct {
 	Timestamp  int64   `json:"timestamp"`
 	Filling    bool    `json:"filling"`
 	PctOfDiff  float64 `json:"pct_of_diff"`
+	Highlight  bool    `json:"highlight"` // beta.7 locked stepped rolling-window highlight rule
 }
 
 var MilestoneSpec = []struct {
@@ -534,6 +535,8 @@ var MilestoneSpec = []struct {
 func (d *DB) GetBestShareWindows(portFilter string, netDiff float64) []MilestoneWindow {
 	now := time.Now().UTC()
 	poolAgeDays := now.Sub(d.FirstBootTime()).Hours() / 24.0
+	historyDays := d.HistoryDays(now)
+	hasShare := d.HasAcceptedShares()
 	out := make([]MilestoneWindow, 0, len(MilestoneSpec))
 	for _, spec := range MilestoneSpec {
 		w := MilestoneWindow{
@@ -559,6 +562,7 @@ func (d *DB) GetBestShareWindows(portFilter string, netDiff float64) []Milestone
 		if netDiff > 0 && w.BestDiff > 0 {
 			w.PctOfDiff = (w.BestDiff / netDiff) * 100.0
 		}
+		w.Highlight = SteppedMilestoneHighlight(spec.Days, historyDays, hasShare)
 		out = append(out, w)
 	}
 	return out
@@ -908,4 +912,63 @@ func (d *DB) ExportBlocksCSV(startTS, endTS int64) (string, error) {
 	}
 	w.Flush()
 	return sb.String(), w.Error()
+}
+
+// HistoryStart returns the pool history origin: the earlier of the persisted first-boot
+// timestamp and the earliest accepted share timestamp.
+func (d *DB) HistoryStart() time.Time {
+	start := d.FirstBootTime()
+	var minTS sql.NullInt64
+	if err := d.sql.QueryRow("SELECT MIN(ts) FROM shares WHERE accepted = 1").Scan(&minTS); err == nil && minTS.Valid && minTS.Int64 > 0 {
+		if t := time.Unix(minTS.Int64, 0).UTC(); t.Before(start) {
+			start = t
+		}
+	}
+	return start
+}
+
+// HistoryDays returns the pool history age in days.
+func (d *DB) HistoryDays(now time.Time) float64 {
+	days := now.Sub(d.HistoryStart()).Hours() / 24.0
+	if days < 0 {
+		return 0
+	}
+	return days
+}
+
+// FirstShareTS returns the earliest accepted share timestamp (0 if none).
+func (d *DB) FirstShareTS() int64 {
+	var minTS sql.NullInt64
+	if err := d.sql.QueryRow("SELECT MIN(ts) FROM shares WHERE accepted = 1").Scan(&minTS); err == nil && minTS.Valid {
+		return minTS.Int64
+	}
+	return 0
+}
+
+// HasAcceptedShares reports whether any accepted share has ever been recorded.
+func (d *DB) HasAcceptedShares() bool {
+	return d.FirstShareTS() > 0
+}
+
+// SteppedMilestoneHighlight implements HashChaserUK's locked Best Shares rolling-window rule:
+// ALL-TIME is always highlighted; 24H (1D) is highlighted from Day 1 once any share exists;
+// every longer window stays dimmed until history age exceeds the PREVIOUS window boundary
+// (7D on Day 2 / >1d, 30D on Day 8 / >7d, 60D on Day 31 / >30d, ..., 365D on Day 331 / >330d).
+func SteppedMilestoneHighlight(days int, historyDays float64, hasShare bool) bool {
+	if days == 0 {
+		return true
+	}
+	if days == 1 {
+		return hasShare
+	}
+	prev := 1
+	for _, spec := range MilestoneSpec {
+		if spec.Days == days {
+			break
+		}
+		if spec.Days > 0 {
+			prev = spec.Days
+		}
+	}
+	return historyDays > float64(prev)
 }

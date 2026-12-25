@@ -4,7 +4,7 @@ name: HashChaserUK BTC Pool
 tagline: Self-hosted Bitcoin solo & Trusted Pool Payout mining pool with Cosmos UI
 icon: https://raw.githubusercontent.com/tadets-hash/hcuk-umbrel-pool/main/assets/btc-pool-icon.png
 category: bitcoin
-version: "1.0.0-beta.6"
+version: "1.0.0-beta.7"
 port: 4330
 description: >-
   HashChaserUK BTC Pool ("Sortem Venor") is a self-hosted Bitcoin solo and
@@ -26,20 +26,17 @@ repo: https://github.com/tadets-hash/hcuk-umbrel-pool
 support: https://github.com/tadets-hash/hcuk-umbrel-pool/issues
 gallery: []
 releaseNotes: >-
-  v1.0.0-beta.6: wires pure-Go ZMQ hashblock (port 28334) + getblocktemplate longpollid instant wake
-  for sub-second new-block switching (keeping the 2s poll strictly as safety fallback); removes
-  getblockchaininfo from the hot path, pre-computes the shared merkle branch and Trusted Pool SQLite
-  payout snapshot once per template, broadcasts SV1/SV2 jobs concurrently with bounded write timeouts,
-  and adds 45s mid-block fee refreshes (clean_jobs=false); adds live Template Switch Speed telemetry
-  (detect-to-template, broadcast, total ms, 10-block rolling average, and reject-reason breakdown) on
-  the Dashboard and Coinbase tab; adds a 100% local Bitcoin Core Difficulty Adjustment & Halving
-  Countdown toggle card on the Dashboard; fixes Best Shares milestone card highlighting for populated
-  7D-365D windows; upgrades the 1-Year Best-Share Heatmap to column-first weeks (Mon-Sun x 53 cols)
-  with Jan-Dec headers, log-scale difficulty bands, and active/1G+ day summary; fixes Cosmos Orbit
-  ring-swapping via deterministic miner sorting and persistent hashpower-based variable orbits; keeps
-  the block force-field shimmer active across all 100 confirmations; adds Cosmos Personal Best Forge
-  Sparks & Pool All-Time Best Shooting Star Comet celebrations with configurable durations, Preview,
-  and Dismiss controls; applies crisp hcukOS-style table spacing across all pool tables.
+  v1.0.0-beta.7: frees the ZMQ hot path by replacing the 2s full getblocktemplate safety poll with a
+  sub-millisecond getbestblockhash tip check while ZMQ is connected (full template only when the tip
+  changed), keeps 45s mid-block fee refreshes on their own timer, uses a 15s full-template fallback
+  when ZMQ is down, and keeps persistent HTTP keep-alive RPC connections; adds an optional
+  Fast-Switch Empty Preview setting (default off) that pushes a 0-tx coinbase-only job right after a
+  ZMQ hashblock and follows with the full fee-bearing template using clean_jobs=false; applies the
+  locked stepped Best Shares rolling-window highlight rule (All-Time always, 24H from Day 1, each
+  longer window only after history passes the previous window); wraps every wide data table in a
+  horizontal scroll container for iPad and phones; scopes Cosmos Forge Sparks and shooting comets per
+  canvas so Dashboard particles never ghost onto Fullscreen; adds click/tap quick-link popovers on
+  Cosmos orbiting miners and distant LAN pool systems with Miner Dashboard and Active Pool links.
 dependencies:
   - bitcoin
 path: ""

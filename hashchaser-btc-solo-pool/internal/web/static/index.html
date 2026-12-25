@@ -11,7 +11,7 @@
     <div class="brand">
       <img src="/logo.png" alt="HashChaser" />
       <div>
-        <div class="t">HashChaserUK <span>BTC Pool</span> <span class="badge b-orbit" style="font-size:10px;vertical-align:middle;margin-left:4px">v1.0.0-beta.6</span></div>
+        <div class="t">HashChaserUK <span>BTC Pool</span> <span class="badge b-orbit" style="font-size:10px;vertical-align:middle;margin-left:4px">v1.0.0-beta.7</span></div>
         <div class="s">SORTEM VENOR</div>
       </div>
     </div>
@@ -125,6 +125,7 @@
               </div>
             </div>
             <div id="mtab-miners">
+              <div class="table-scroll table-wrap">
               <table>
                 <thead>
                   <tr><th>Miner / Wallet</th><th>Port</th><th>Hashrate</th><th>Share Quality</th><th>Uptime</th></tr>
@@ -133,15 +134,18 @@
                   <tr><td colspan="5" class="muted" style="text-align:center;padding:22px">Waiting for miners to connect…</td></tr>
                 </tbody>
               </table>
+              </div>
               <div class="dim" style="font-size:11px;margin-top:8px">Offline miners auto-hide after 1h; best shares kept forever in SQLite</div>
             </div>
             <div id="mtab-history" style="display:none">
+              <div class="table-scroll table-wrap">
               <table>
                 <thead><tr><th>Time (UTC)</th><th>Worker</th><th>Port</th><th>Event</th><th>IP</th></tr></thead>
                 <tbody id="connHistoryBody">
                   <tr><td colspan="5" class="muted" style="text-align:center;padding:18px">No connection events yet</td></tr>
                 </tbody>
               </table>
+              </div>
             </div>
             <div id="mtab-luck" style="display:none">
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:6px 0">
@@ -268,7 +272,7 @@
             <div class="ct">TOP SHARES · ALL TIME</div>
             <span class="badge b-orbit" id="bsTopCount">0 STORED</span>
           </div>
-          <div style="overflow-x:auto">
+          <div class="table-scroll table-wrap">
             <table>
               <thead><tr><th>RANK</th><th>DIFFICULTY</th><th>% OF DIFF</th><th>DATE &amp; TIME (GMT)</th><th>WORKER</th><th>PORT</th><th>UPTIME</th></tr></thead>
               <tbody id="bsLeaderboardBody"></tbody>
@@ -370,6 +374,7 @@
         <!-- Blocks Table -->
         <div class="card">
           <div class="ct" style="margin-bottom:10px">Blocks Found Log</div>
+          <div class="table-scroll table-wrap">
           <table>
             <thead>
               <tr>
@@ -381,6 +386,7 @@
               <tr><td colspan="8" class="muted" style="text-align:center;padding:24px">No blocks found yet — keep hashing!</td></tr>
             </tbody>
           </table>
+          </div>
         </div>
       </div>
     </section>
@@ -483,7 +489,7 @@
             <div class="ct" id="cbOutputsTitle">Live Coinbase Payout Proof</div>
             <span class="badge b-orbit" id="cbModeBadge">SOLO</span>
           </div>
-          <div style="overflow-x:auto">
+          <div class="table-scroll table-wrap">
           <table>
             <thead><tr><th>#</th><th>Address / Worker</th><th>Label</th><th style="text-align:right">BTC</th><th style="text-align:right">Share</th></tr></thead>
             <tbody id="cbOutputsBody"><tr><td colspan="5" class="muted" style="text-align:center;padding:18px">Loading live coinbase template…</td></tr></tbody>
@@ -513,7 +519,7 @@
           <div class="ct">Live Stratum Client List</div>
           <span class="muted" id="cbClientsCount" style="font-size:12px">0 clients</span>
         </div>
-        <div style="overflow-x:auto">
+        <div class="table-scroll table-wrap">
         <table class="clients-table">
           <thead><tr>
             <th>Worker / Address</th><th>IP</th><th>Port</th><th>Hashrate</th><th>VDiff</th><th>Last Share</th>
@@ -669,6 +675,13 @@
             <div class="port-row">
               <span style="font-size:12.5px">ZMQ instant block templates (pruned-node compatible)</span>
               <label class="switch"><input type="checkbox" id="setZMQ"><span class="slider"></span></label>
+            </div>
+            <div class="port-row">
+              <div>
+                <div style="font-size:12.5px">Fast-Switch Empty Preview (optional)</div>
+                <div class="dim" style="font-size:11px;max-width:640px">When a new block arrives via ZMQ, immediately push a 0-tx coinbase-only job (full 3.125 BTC subsidy, ~1–5 ms) while Bitcoin Core builds the full fee-bearing template (~150 ms later).</div>
+              </div>
+              <label class="switch"><input type="checkbox" id="setFastSwitchPreview"><span class="slider"></span></label>
             </div>
             <div class="port-row" style="margin:0">
               <div>
@@ -896,7 +909,7 @@
   </div>
 
   <footer class="foot">
-    <span>HashChaserUK BTC Pool · v1.0.0-beta.6</span>
+    <span>HashChaserUK BTC Pool · v1.0.0-beta.7</span>
     <span>Designed, directed, and hardware-tested by @HashChaserUK · Built with Grok Bot</span>
     <span class="orb">SORTEM VENOR</span>
   </footer>

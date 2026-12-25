@@ -23,34 +23,34 @@ import (
 const VersionRollingMask uint32 = 0x1fffe000
 
 type PortSpec struct {
-	Name        string  `json:"name"`
-	Port        int     `json:"port"`
-	Protocol    string  `json:"protocol"` // "SV1" or "SV2"
-	StartDiff   float64 `json:"start_diff"`
-	MinDiff     float64 `json:"min_diff"`
-	MaxDiff     float64 `json:"max_diff"`
-	IsFamily    bool    `json:"is_family"`
+	Name      string  `json:"name"`
+	Port      int     `json:"port"`
+	Protocol  string  `json:"protocol"` // "SV1" or "SV2"
+	StartDiff float64 `json:"start_diff"`
+	MinDiff   float64 `json:"min_diff"`
+	MaxDiff   float64 `json:"max_diff"`
+	IsFamily  bool    `json:"is_family"`
 }
 
 type MinerSnapshot struct {
-	ID            string  `json:"id"`
-	Worker        string  `json:"worker"`
-	Address       string  `json:"address"`
-	ShortAddress  string  `json:"short_address"`
-	AddressType   string  `json:"address_type"`
-	PortName      string  `json:"port_name"`
-	UserAgent     string  `json:"user_agent"`
-	RemoteIP      string  `json:"remote_ip"`
-	HashrateHPS   float64 `json:"hashrate_hps"`
-	CurrentDiff   float64 `json:"current_diff"`
-	BestShare     float64 `json:"best_share"`
-	Accepted      int64   `json:"accepted"`
-	Rejected      int64   `json:"rejected"`
-	Stale         int64   `json:"stale"`
-	AvgLatencyMs  float64 `json:"avg_latency_ms"`
-	ConnectedAt   int64   `json:"connected_at"`
-	LastShareAt   int64   `json:"last_share_at"`
-	Online        bool    `json:"online"`
+	ID           string  `json:"id"`
+	Worker       string  `json:"worker"`
+	Address      string  `json:"address"`
+	ShortAddress string  `json:"short_address"`
+	AddressType  string  `json:"address_type"`
+	PortName     string  `json:"port_name"`
+	UserAgent    string  `json:"user_agent"`
+	RemoteIP     string  `json:"remote_ip"`
+	HashrateHPS  float64 `json:"hashrate_hps"`
+	CurrentDiff  float64 `json:"current_diff"`
+	BestShare    float64 `json:"best_share"`
+	Accepted     int64   `json:"accepted"`
+	Rejected     int64   `json:"rejected"`
+	Stale        int64   `json:"stale"`
+	AvgLatencyMs float64 `json:"avg_latency_ms"`
+	ConnectedAt  int64   `json:"connected_at"`
+	LastShareAt  int64   `json:"last_share_at"`
+	Online       bool    `json:"online"`
 }
 
 type LiveEvent struct {
@@ -59,9 +59,9 @@ type LiveEvent struct {
 }
 
 type portListener struct {
-	spec     PortSpec
-	ln       net.Listener
-	cancel   context.CancelFunc
+	spec      PortSpec
+	ln        net.Listener
+	cancel    context.CancelFunc
 	listening bool
 }
 
@@ -71,19 +71,23 @@ type PoolEngine struct {
 	rpc       *bitcoin.RPCClient
 	startedAt time.Time
 
-	mu          sync.RWMutex
-	settings    config.PoolSettings
-	template    *bitcoin.BlockTemplate
-	prepared    *PreparedTemplate
-	chainInfo   *bitcoin.BlockchainInfo
-	netStats    *bitcoin.NetworkStats
-	nodeOnline  bool
-	lastErr     string
+	mu         sync.RWMutex
+	settings   config.PoolSettings
+	template   *bitcoin.BlockTemplate
+	prepared   *PreparedTemplate
+	chainInfo  *bitcoin.BlockchainInfo
+	netStats   *bitcoin.NetworkStats
+	nodeOnline bool
+	lastErr    string
 
 	refreshMu       sync.Mutex
 	lastBroadcastAt time.Time
 	lastTplValue    int64
 	lastTplTxCount  int
+
+	// beta.7 fast-switch empty preview state (guarded by refreshMu)
+	previewActive   bool
+	previewPrevHash string
 
 	zmqMu          sync.Mutex
 	zmqSub         *bitcoin.ZMQSubscriber
@@ -523,7 +527,7 @@ func (e *PoolEngine) syncZMQ(enabled bool) {
 	}
 	zctx, zcancel := context.WithCancel(e.ctx)
 	sub := bitcoin.NewZMQSubscriber(e.cfg.BitcoinRPCHost, e.cfg.BitcoinZMQPort, "hashblock", func(blockHashHex string, recvAt time.Time) {
-		go e.RefreshTemplateWithSource("zmq", recvAt)
+		go e.onZMQHashBlock(blockHashHex, recvAt)
 	})
 	e.zmqSub = sub
 	e.zmqCancel = zcancel
@@ -578,21 +582,155 @@ func (e *PoolEngine) PreparedTemplateState() *PreparedTemplate {
 	return e.prepared
 }
 
+func (e *PoolEngine) zmqConnected() bool {
+	e.zmqMu.Lock()
+	defer e.zmqMu.Unlock()
+	return e.zmqSub != nil && e.zmqSub.Status().Connected
+}
+
+// templateLoop keeps templates fresh without stealing the hot path from ZMQ (beta.7).
+//
+//   - While ZMQ is connected and a template exists, the 2 s safety tick only calls the
+//     sub-millisecond getbestblockhash RPC (no refreshMu, no template build) and runs a full
+//     getblocktemplate ONLY if the tip differs from the current template's previousblockhash.
+//   - Mid-block fee refreshes run on their own 45 s timer (full getblocktemplate).
+//   - If ZMQ is disconnected or no template exists yet, a 15 s full-template fallback runs
+//     (longpollid remains the instant-wake path while ZMQ is down).
 func (e *PoolEngine) templateLoop() {
-	interval := 2 * time.Second
+	safetyEvery := 2 * time.Second
 	if e.cfg.Network == "regtest" {
-		interval = 500 * time.Millisecond
+		safetyEvery = 500 * time.Millisecond
 	}
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
+	safety := time.NewTicker(safetyEvery)
+	fees := time.NewTicker(45 * time.Second)
+	fallback := time.NewTicker(15 * time.Second)
+	defer safety.Stop()
+	defer fees.Stop()
+	defer fallback.Stop()
 	for {
 		select {
 		case <-e.ctx.Done():
 			return
-		case <-ticker.C:
-			e.RefreshTemplateWithSource("poll", time.Now())
+		case <-safety.C:
+			e.safetyTipCheck()
+		case <-fees.C:
+			if e.zmqConnected() {
+				e.RefreshTemplateWithSource("poll", time.Now())
+			}
+		case <-fallback.C:
+			e.mu.RLock()
+			noTpl := e.template == nil
+			e.mu.RUnlock()
+			if !e.zmqConnected() || noTpl {
+				e.RefreshTemplateWithSource("poll", time.Now())
+			}
 		}
 	}
+}
+
+// safetyTipCheck is the lightweight 2 s safety net used while ZMQ is live.
+func (e *PoolEngine) safetyTipCheck() {
+	if e.rpc == nil || !e.zmqConnected() {
+		return
+	}
+	e.mu.RLock()
+	var curPrev string
+	hasTpl := e.template != nil
+	if hasTpl {
+		curPrev = e.template.PreviousBlockHash
+	}
+	e.mu.RUnlock()
+	if !hasTpl {
+		return // handled by the 15 s fallback
+	}
+	ctx, cancel := context.WithTimeout(e.ctx, 3*time.Second)
+	tip, err := e.rpc.GetBestBlockHash(ctx)
+	cancel()
+	if err != nil || tip == "" {
+		return
+	}
+	if !strings.EqualFold(tip, curPrev) {
+		e.RefreshTemplateWithSource("poll", time.Now())
+	}
+}
+
+// onZMQHashBlock handles a ZMQ hashblock notification. When the optional Fast-Switch Empty
+// Preview is enabled, a 0-tx coinbase-only job is pushed immediately (clean=true), then the
+// full fee-bearing template follows with clean=false so preview shares stay valid.
+func (e *PoolEngine) onZMQHashBlock(blockHashHex string, recvAt time.Time) {
+	if e.Settings().FastSwitchEmptyPreview {
+		e.pushEmptyPreview(blockHashHex, recvAt)
+	}
+	e.RefreshTemplateWithSource("zmq", recvAt)
+}
+
+func (e *PoolEngine) pushEmptyPreview(blockHashHex string, detectedAt time.Time) {
+	e.refreshMu.Lock()
+	defer e.refreshMu.Unlock()
+
+	e.mu.RLock()
+	prev := e.template
+	curInfo := e.chainInfo
+	e.mu.RUnlock()
+
+	tpl, ok := BuildEmptyPreviewTemplate(prev, blockHashHex, time.Now())
+	if !ok {
+		return
+	}
+	prep, err := e.PrepareTemplate(tpl)
+	if err != nil || prep == nil {
+		return
+	}
+	readyAt := time.Now()
+
+	e.mu.Lock()
+	e.template = tpl
+	e.prepared = prep
+	e.lastBroadcastAt = readyAt
+	e.lastTplValue = tpl.CoinbaseValue
+	e.lastTplTxCount = 0
+	sv1List, sv2List := e.snapshotSessionsLocked()
+	e.mu.Unlock()
+	e.previewActive = true
+	e.previewPrevHash = tpl.PreviousBlockHash
+
+	broadcastStart := time.Now()
+	notified := e.broadcastPrepared(prep, true, sv1List, sv2List)
+	broadcastDone := time.Now()
+
+	previewMs := roundMs(broadcastDone.Sub(detectedAt))
+	if previewMs < 0 {
+		previewMs = 0
+	}
+	bcastMs := roundMs(broadcastDone.Sub(broadcastStart))
+	e.recordSwitchSample(SwitchSample{
+		Height:             tpl.Height,
+		WakeSource:         "zmq",
+		Timestamp:          broadcastDone.UTC().Unix(),
+		DetectToTemplateMs: previewMs,
+		BroadcastMs:        bcastMs,
+		TotalSwitchMs:      previewMs,
+		ClientsNotified:    notified,
+		EmptyPreview:       true,
+		EmptyPreviewMs:     previewMs,
+	}, previewMs)
+
+	var diff float64
+	if curInfo != nil {
+		diff = curInfo.Difficulty
+	}
+	e.emit(LiveEvent{
+		Type: "template",
+		Payload: map[string]any{
+			"height":           tpl.Height,
+			"coinbase_value":   tpl.CoinbaseValue,
+			"difficulty":       diff,
+			"wake_source":      "zmq",
+			"total_switch_ms":  previewMs,
+			"empty_preview":    true,
+			"empty_preview_ms": previewMs,
+		},
+	})
 }
 
 func (e *PoolEngine) chainInfoLoop() {
@@ -736,6 +874,13 @@ func (e *PoolEngine) applyFetchedTemplate(tpl *bitcoin.BlockTemplate, source str
 
 	e.mu.RLock()
 	prevHashChanged := e.template == nil || e.template.PreviousBlockHash != tpl.PreviousBlockHash || e.template.Height != tpl.Height
+	// beta.7: the full fee-bearing template that follows an empty preview shares the preview's
+	// previousblockhash, so treat it as the follow-up and broadcast it with clean=false.
+	previewFollowUp := e.previewActive && strings.EqualFold(e.previewPrevHash, tpl.PreviousBlockHash) &&
+		e.template != nil && e.template.Height == tpl.Height
+	if previewFollowUp {
+		prevHashChanged = true
+	}
 	midBlockRefresh := !prevHashChanged && !e.lastBroadcastAt.IsZero() &&
 		time.Since(e.lastBroadcastAt) >= 45*time.Second &&
 		(tpl.CoinbaseValue != e.lastTplValue || len(tpl.Transactions) != e.lastTplTxCount)
@@ -769,10 +914,29 @@ func (e *PoolEngine) applyFetchedTemplate(tpl *bitcoin.BlockTemplate, source str
 	e.mu.Unlock()
 
 	broadcastStart := time.Now()
-	notified := e.broadcastPrepared(prep, prevHashChanged, sv1List, sv2List)
+	cleanJobs := prevHashChanged && !previewFollowUp
+	notified := e.broadcastPrepared(prep, cleanJobs, sv1List, sv2List)
 	broadcastDone := time.Now()
+	if e.previewActive {
+		// Any newly applied full template supersedes the preview.
+		e.previewActive = false
+		e.previewPrevHash = ""
+	}
 
-	if prevHashChanged {
+	if previewFollowUp {
+		fullMs := roundMs(broadcastDone.Sub(detectedAt))
+		if fullMs < 0 {
+			fullMs = 0
+		}
+		e.teleMu.Lock()
+		e.telemetry.LastFullTemplateMs = fullMs
+		if n := len(e.telemetry.RecentSwitches); n > 0 && e.telemetry.RecentSwitches[n-1].EmptyPreview &&
+			e.telemetry.RecentSwitches[n-1].Height == tpl.Height {
+			e.telemetry.RecentSwitches[n-1].FullTemplateMs = fullMs
+		}
+		e.teleMu.Unlock()
+		go e.refreshChainInfo(true)
+	} else if prevHashChanged {
 		detectToTpl := roundMs(tplReadyAt.Sub(detectedAt))
 		if detectToTpl < 0 {
 			detectToTpl = 0
@@ -791,29 +955,7 @@ func (e *PoolEngine) applyFetchedTemplate(tpl *bitcoin.BlockTemplate, source str
 			TotalSwitchMs:      totalMs,
 			ClientsNotified:    notified,
 		}
-		e.teleMu.Lock()
-		e.telemetry.WakeSource = source
-		e.telemetry.LastBlockHeight = tpl.Height
-		e.telemetry.LastSwitchAt = sample.Timestamp
-		e.telemetry.DetectToTemplateMs = detectToTpl
-		e.telemetry.BroadcastMs = bcastMs
-		e.telemetry.TotalSwitchMs = totalMs
-		e.telemetry.ClientsNotified = notified
-		e.telemetry.RecentSwitches = append(e.telemetry.RecentSwitches, sample)
-		if len(e.telemetry.RecentSwitches) > 10 {
-			e.telemetry.RecentSwitches = e.telemetry.RecentSwitches[len(e.telemetry.RecentSwitches)-10:]
-		}
-		var sumD, sumB, sumT float64
-		for _, sw := range e.telemetry.RecentSwitches {
-			sumD += sw.DetectToTemplateMs
-			sumB += sw.BroadcastMs
-			sumT += sw.TotalSwitchMs
-		}
-		n := float64(len(e.telemetry.RecentSwitches))
-		e.telemetry.AvgDetectToTemplateMs = math.Round((sumD/n)*100) / 100
-		e.telemetry.AvgBroadcastMs = math.Round((sumB/n)*100) / 100
-		e.telemetry.AvgTotalSwitchMs = math.Round((sumT/n)*100) / 100
-		e.teleMu.Unlock()
+		e.recordSwitchSample(sample, 0)
 
 		var diff float64
 		if curInfo != nil {
@@ -836,6 +978,39 @@ func (e *PoolEngine) applyFetchedTemplate(tpl *bitcoin.BlockTemplate, source str
 		e.telemetry.MidBlockRefreshes++
 		e.teleMu.Unlock()
 	}
+}
+
+// recordSwitchSample stores one new-block switch in the rolling telemetry window.
+func (e *PoolEngine) recordSwitchSample(sample SwitchSample, previewMs float64) {
+	e.teleMu.Lock()
+	defer e.teleMu.Unlock()
+	e.telemetry.WakeSource = sample.WakeSource
+	e.telemetry.LastBlockHeight = sample.Height
+	e.telemetry.LastSwitchAt = sample.Timestamp
+	e.telemetry.DetectToTemplateMs = sample.DetectToTemplateMs
+	e.telemetry.BroadcastMs = sample.BroadcastMs
+	e.telemetry.TotalSwitchMs = sample.TotalSwitchMs
+	e.telemetry.ClientsNotified = sample.ClientsNotified
+	if sample.EmptyPreview {
+		e.telemetry.EmptyPreviewMs = previewMs
+		e.telemetry.LastSwitchEmptyPreview = true
+	} else {
+		e.telemetry.LastSwitchEmptyPreview = false
+	}
+	e.telemetry.RecentSwitches = append(e.telemetry.RecentSwitches, sample)
+	if len(e.telemetry.RecentSwitches) > 10 {
+		e.telemetry.RecentSwitches = e.telemetry.RecentSwitches[len(e.telemetry.RecentSwitches)-10:]
+	}
+	var sumD, sumB, sumT float64
+	for _, sw := range e.telemetry.RecentSwitches {
+		sumD += sw.DetectToTemplateMs
+		sumB += sw.BroadcastMs
+		sumT += sw.TotalSwitchMs
+	}
+	n := float64(len(e.telemetry.RecentSwitches))
+	e.telemetry.AvgDetectToTemplateMs = math.Round((sumD/n)*100) / 100
+	e.telemetry.AvgBroadcastMs = math.Round((sumB/n)*100) / 100
+	e.telemetry.AvgTotalSwitchMs = math.Round((sumT/n)*100) / 100
 }
 
 // BuildPayoutOutputsForSession computes exact coinbase outputs for a worker on a given port.

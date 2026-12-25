@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-const Version = "1.0.0-beta.6"
+const Version = "1.0.0-beta.7"
 
 type Config struct {
 	DataDir        string
@@ -28,10 +28,10 @@ type Config struct {
 
 type PoolSettings struct {
 	// Stratum ports
-	SparkEnabled     bool   `json:"spark_enabled"`
-	OrbitEnabled     bool   `json:"orbit_enabled"`
-	SupernovaEnabled bool   `json:"supernova_enabled"`
-	SV2Enabled       bool   `json:"sv2_enabled"`
+	SparkEnabled     bool `json:"spark_enabled"`
+	OrbitEnabled     bool `json:"orbit_enabled"`
+	SupernovaEnabled bool `json:"supernova_enabled"`
+	SV2Enabled       bool `json:"sv2_enabled"`
 
 	// Trusted Family & Friends (:4337)
 	// Mode: "" (closed/unselected), "solo", "prop", "pplns", "bonus"
@@ -48,15 +48,18 @@ type PoolSettings struct {
 	CustomTag string `json:"custom_tag"` // user-editable, e.g. "/HashChaserUK/"
 
 	// Node & UI preferences
-	MempoolURL        string  `json:"mempool_url"`
-	ZMQEnabled        bool    `json:"zmq_enabled"`
-	ElectricityRate   float64 `json:"electricity_rate"`  // GBP per kWh
-	Currency          string  `json:"currency"`          // GBP
-	DashboardView     string  `json:"dashboard_view"`    // "orbit" or "minimalist"
-	DefaultOrbitIcon  string  `json:"default_orbit_icon"` // legacy field
-	DonationAddress   string  `json:"donation_address"`
-	DonationLightning string  `json:"donation_lightning"` // hcukOS Buy Me a Coffee Lightning address
-	BTCPriceGBP       float64 `json:"btc_price_gbp"`
+	MempoolURL string `json:"mempool_url"`
+	ZMQEnabled bool   `json:"zmq_enabled"`
+	// FastSwitchEmptyPreview (beta.7, default false): on ZMQ hashblock, push a 0-tx
+	// coinbase-only job immediately while Bitcoin Core builds the full template.
+	FastSwitchEmptyPreview bool    `json:"fast_switch_empty_preview"`
+	ElectricityRate        float64 `json:"electricity_rate"`   // GBP per kWh
+	Currency               string  `json:"currency"`           // GBP
+	DashboardView          string  `json:"dashboard_view"`     // "orbit" or "minimalist"
+	DefaultOrbitIcon       string  `json:"default_orbit_icon"` // legacy field
+	DonationAddress        string  `json:"donation_address"`
+	DonationLightning      string  `json:"donation_lightning"` // hcukOS Buy Me a Coffee Lightning address
+	BTCPriceGBP            float64 `json:"btc_price_gbp"`
 
 	// Cosmos Visuals (persisted in SQLite)
 	CosmosObjectStyle     string `json:"cosmos_object_style"`      // "auto", "satellites", "asteroids", "comets", "dots", "rings"

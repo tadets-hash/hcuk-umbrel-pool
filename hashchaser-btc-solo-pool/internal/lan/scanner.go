@@ -24,6 +24,7 @@ type Peer struct {
 	Name      string `json:"name"`
 	Model     string `json:"model"`
 	PoolURL   string `json:"pool_url"`
+	Wallet    string `json:"wallet,omitempty"` // stratum user with the .worker suffix stripped (beta.7 quick links)
 	PoolLabel string `json:"pool_label"`
 	Ticker    string `json:"ticker"`
 	Source    string `json:"source"` // "axeos" or "cgminer"
@@ -498,6 +499,7 @@ func ParseAxeOSInfo(ip string, body []byte, localHosts map[string]bool, localPor
 			Name:      name,
 			Model:     model,
 			PoolURL:   fullURL,
+			Wallet:    walletFromUser(user),
 			PoolLabel: CleanPoolLabel(host),
 			Ticker:    ClassifyTicker(fullURL, user, model),
 			Source:    "axeos",
@@ -559,6 +561,7 @@ func ParseCGMinerPools(ip string, body []byte, localHosts map[string]bool, local
 		Name:      name,
 		Model:     "CGMiner",
 		PoolURL:   pl.URL,
+		Wallet:    walletFromUser(pl.User),
 		PoolLabel: CleanPoolLabel(host),
 		Ticker:    ClassifyTicker(pl.URL, pl.User, ""),
 		Source:    "cgminer",
@@ -651,4 +654,14 @@ func ClassifyTicker(poolURL, user, model string) string {
 	default:
 		return "OTHER"
 	}
+}
+
+// walletFromUser strips the ".worker" suffix from a stratum username so pool wallet links
+// point straight at the hashing wallet/account.
+func walletFromUser(user string) string {
+	u := strings.TrimSpace(user)
+	if idx := strings.LastIndex(u, "."); idx > 0 {
+		return u[:idx]
+	}
+	return u
 }

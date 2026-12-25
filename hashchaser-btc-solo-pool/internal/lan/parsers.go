@@ -51,6 +51,7 @@ func peerFromCandidate(ip, name, model, source string, p poolCandidate, localHos
 		Name:      name,
 		Model:     model,
 		PoolURL:   p.URL,
+		Wallet:    walletFromUser(p.User),
 		PoolLabel: CleanPoolLabel(host),
 		Ticker:    ClassifyTicker(p.URL, p.User, model),
 		Source:    source,

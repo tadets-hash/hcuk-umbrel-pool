@@ -359,6 +359,10 @@ async function loadDashboard() {
 }
 
 // ==================== BEST SHARES ====================
+function wins0HasShare(wins) {
+  return (wins || []).some(w => (w.days === 0) && w.best_diff > 0);
+}
+
 async function loadBestShares() {
   const month = document.getElementById('bsMonthSelect').value;
   const r = await fetch('/api/best-shares?port=' + encodeURIComponent(bsPort) + (month ? '&month=' + month : ''));
@@ -367,10 +371,24 @@ async function loadBestShares() {
   // 15 Milestone Windows
   const r1 = document.getElementById('msRow1');
   const r2 = document.getElementById('msRow2');
+  const historyDays = (typeof d.history_days === 'number') ? d.history_days : 0;
+  const hasAnyShare = (d.first_share_ts > 0) || wins0HasShare(d.windows);
+  // Locked stepped rule (beta.7): ALL-TIME always; 24H from Day 1 once any share exists;
+  // each longer window stays dimmed until history exceeds the PREVIOUS window boundary.
+  const steppedActive = (w, isAllTime) => {
+    if (typeof w.highlight === 'boolean') return w.highlight;
+    if (isAllTime || w.days === 0) return true;
+    if (w.days === 1) return hasAnyShare || w.best_diff > 0;
+    const order = [1, 7, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330, 365];
+    const i = order.indexOf(w.days);
+    const prev = i > 0 ? order[i - 1] : 1;
+    return historyDays > prev;
+  };
   const renderCard = (w, isAllTime) => {
-    const isLive24h = (w.days === 1 && w.best_diff > 0);
-    const isPopulated = (!isAllTime && !isLive24h && w.best_diff > 0);
-    const cls = 'ms-card' + (w.filling ? ' filling' : '') + (isPopulated ? ' populated' : '') + (isLive24h ? ' live24h' : '') + (isAllTime ? ' alltime' : '');
+    const active = steppedActive(w, isAllTime);
+    const isLive24h = (w.days === 1 && active);
+    const isPopulated = (!isAllTime && !isLive24h && active);
+    const cls = 'ms-card' + (active ? '' : ' filling stepped-dim') + (isPopulated ? ' populated' : '') + (isLive24h ? ' live24h' : '') + (isAllTime ? ' alltime' : '');
     const fillTag = w.filling
       ? '<span class="ms-fill">filling &lt; ' + w.days + 'd</span>'
       : (isLive24h ? '<span class="ms-live">LIVE</span>' : '');
@@ -810,6 +828,8 @@ async function loadSettings() {
   document.getElementById('setMempoolUrl').value = s.mempool_url || '';
   document.getElementById('setElecRate').value = s.electricity_rate || 0.225;
   document.getElementById('setZMQ').checked = s.zmq_enabled;
+  const fspEl = document.getElementById('setFastSwitchPreview');
+  if (fspEl) fspEl.checked = s.fast_switch_empty_preview === true;
   document.getElementById('setCosmosObjectStyle').value = s.cosmos_object_style || 'auto';
   document.getElementById('setCosmosWorkerLabels').value = s.cosmos_worker_labels || 'always';
   document.getElementById('setCosmosOrbitSpeed').value = s.cosmos_orbit_speed || 'normal';
@@ -911,6 +931,7 @@ async function saveSettings() {
     mempool_url: document.getElementById('setMempoolUrl').value.trim(),
     electricity_rate: parseFloat(document.getElementById('setElecRate').value) || 0.225,
     zmq_enabled: document.getElementById('setZMQ').checked,
+    fast_switch_empty_preview: !!(document.getElementById('setFastSwitchPreview') || {}).checked,
     cosmos_object_style: document.getElementById('setCosmosObjectStyle').value,
     cosmos_worker_labels: document.getElementById('setCosmosWorkerLabels').value,
     cosmos_orbit_speed: document.getElementById('setCosmosOrbitSpeed').value,
@@ -1069,9 +1090,9 @@ async function openCoinbaseInspector() {
 
       '<div style="margin-bottom:14px">' +
         '<div class="ct" style="margin-bottom:6px">Payout Outputs (' + Number(d.total_btc || 0).toFixed(8) + ' BTC)</div>' +
-        '<table><thead><tr><th>Label</th><th>Address</th><th>Share</th><th>BTC</th><th>Sats</th></tr></thead><tbody>' +
+        '<div class="table-scroll table-wrap"><table><thead><tr><th>Label</th><th>Address</th><th>Share</th><th>BTC</th><th>Sats</th></tr></thead><tbody>' +
         (outsHtml || '<tr><td colspan="5" class="muted">No outputs</td></tr>') +
-        '</tbody></table>' +
+        '</tbody></table></div>' +
       '</div>' +
 
       '<div>' +

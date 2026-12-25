@@ -36,27 +36,33 @@ type SwitchSample struct {
 	BroadcastMs        float64 `json:"broadcast_ms"`
 	TotalSwitchMs      float64 `json:"total_switch_ms"`
 	ClientsNotified    int     `json:"clients_notified"`
+	EmptyPreview       bool    `json:"empty_preview,omitempty"`
+	EmptyPreviewMs     float64 `json:"empty_preview_ms,omitempty"`
+	FullTemplateMs     float64 `json:"full_template_ms,omitempty"`
 }
 
 // SwitchTelemetry exposes live block-template switch speed & wake-source transparency to the UI.
 type SwitchTelemetry struct {
-	WakeSource            string         `json:"wake_source"`
-	ZMQEnabled            bool           `json:"zmq_enabled"`
-	ZMQConnected          bool           `json:"zmq_connected"`
-	ZMQEndpoint           string         `json:"zmq_endpoint"`
-	ZMQError              string         `json:"zmq_error,omitempty"`
-	LongPollActive        bool           `json:"longpoll_active"`
-	LastBlockHeight       int64          `json:"last_block_height"`
-	LastSwitchAt          int64          `json:"last_switch_at"`
-	DetectToTemplateMs    float64        `json:"detect_to_template_ms"`
-	BroadcastMs           float64        `json:"broadcast_ms"`
-	TotalSwitchMs         float64        `json:"total_switch_ms"`
-	ClientsNotified       int            `json:"clients_notified"`
-	AvgDetectToTemplateMs float64        `json:"avg_detect_to_template_ms"`
-	AvgBroadcastMs        float64        `json:"avg_broadcast_ms"`
-	AvgTotalSwitchMs      float64        `json:"avg_total_switch_ms"`
-	MidBlockRefreshes     int64          `json:"mid_block_refreshes"`
-	RecentSwitches        []SwitchSample `json:"recent_switches"`
+	WakeSource             string         `json:"wake_source"`
+	ZMQEnabled             bool           `json:"zmq_enabled"`
+	ZMQConnected           bool           `json:"zmq_connected"`
+	ZMQEndpoint            string         `json:"zmq_endpoint"`
+	ZMQError               string         `json:"zmq_error,omitempty"`
+	LongPollActive         bool           `json:"longpoll_active"`
+	LastBlockHeight        int64          `json:"last_block_height"`
+	LastSwitchAt           int64          `json:"last_switch_at"`
+	DetectToTemplateMs     float64        `json:"detect_to_template_ms"`
+	BroadcastMs            float64        `json:"broadcast_ms"`
+	TotalSwitchMs          float64        `json:"total_switch_ms"`
+	ClientsNotified        int            `json:"clients_notified"`
+	AvgDetectToTemplateMs  float64        `json:"avg_detect_to_template_ms"`
+	AvgBroadcastMs         float64        `json:"avg_broadcast_ms"`
+	AvgTotalSwitchMs       float64        `json:"avg_total_switch_ms"`
+	MidBlockRefreshes      int64          `json:"mid_block_refreshes"`
+	EmptyPreviewMs         float64        `json:"empty_preview_ms"`
+	LastFullTemplateMs     float64        `json:"last_full_template_ms"`
+	LastSwitchEmptyPreview bool           `json:"last_switch_empty_preview"`
+	RecentSwitches         []SwitchSample `json:"recent_switches"`
 }
 
 func roundMs(d time.Duration) float64 {
