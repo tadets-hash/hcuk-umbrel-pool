@@ -4,7 +4,7 @@ name: HashChaserUK BTC Pool
 tagline: Self-hosted Bitcoin solo & Trusted Pool Payout mining pool with Cosmos UI
 icon: https://raw.githubusercontent.com/tadets-hash/hcuk-umbrel-pool/main/assets/btc-pool-icon.png
 category: bitcoin
-version: "1.0.0-beta.9"
+version: "1.0.0-beta.10"
 port: 4330
 description: >-
   HashChaserUK BTC Pool ("Sortem Venor") is a self-hosted Bitcoin solo and
@@ -26,6 +26,11 @@ repo: https://github.com/tadets-hash/hcuk-umbrel-pool
 support: https://github.com/tadets-hash/hcuk-umbrel-pool/issues
 gallery: []
 releaseNotes: >-
+  v1.0.0-beta.10: Mineshop BCH Active Pool links now open
+  https://solo.mineshop.eu/miner/bch/?wallet=<addr>, with any leading bitcoincash:
+  prefix and the .worker suffix stripped. If no address is present, the link falls
+  back to https://solo.mineshop.eu/?coin=bch. BTC Mineshop still opens
+  https://solo.mineshop.eu/miner/?wallet=<addr>.
   v1.0.0-beta.9: sends Mineshop BCH (bch.solo.mineshop.eu or a CashAddr payout) to
   https://solo.mineshop.eu/?coin=bch, maps direct Paperclip hosts to
   https://pool.paperclip-xbt.xyz/address/#address=<addr>, opens LAN DATUM gateways on

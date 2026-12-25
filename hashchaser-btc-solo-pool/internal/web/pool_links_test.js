@@ -1,4 +1,4 @@
-// Unit checks for the Cosmos Active Pool link resolver (beta.9).
+// Unit checks for the Cosmos Active Pool link resolver (beta.10).
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -31,10 +31,14 @@ const bare = 'qz546qaykxq68u5ysnvma5aza9fglfnnfswrw';
 eq('mineshop btc', resolve('solo.mineshop.eu:3333', btc + '.worker', false, [], loc),
   'https://solo.mineshop.eu/miner/?wallet=' + btc, 'Mineshop');
 eq('mineshop bch host', resolve('bch.solo.mineshop.eu:3333', cash + '.Meissa', false, [], loc),
-  'https://solo.mineshop.eu/?coin=bch', 'Mineshop BCH');
+  'https://solo.mineshop.eu/miner/bch/?wallet=' + bare, 'Mineshop BCH');
 eq('mineshop cashaddr on btc host', resolve('solo.mineshop.eu:3333', cash, false, [], loc),
-  'https://solo.mineshop.eu/?coin=bch', 'Mineshop BCH');
+  'https://solo.mineshop.eu/miner/bch/?wallet=' + bare, 'Mineshop BCH');
 eq('mineshop bare cashaddr', resolve('stratum+tcp://bch.solo.mineshop.eu:3333', bare + '.Saiph', false, [], loc),
+  'https://solo.mineshop.eu/miner/bch/?wallet=' + bare, 'Mineshop BCH');
+eq('mineshop bch uppercase prefix', resolve('bch.solo.mineshop.eu:3333', 'BITCOINCASH:' + bare + '.Meissa', false, [], loc),
+  'https://solo.mineshop.eu/miner/bch/?wallet=' + bare, 'Mineshop BCH');
+eq('mineshop bch no address', resolve('bch.solo.mineshop.eu:3333', '', false, [], loc),
   'https://solo.mineshop.eu/?coin=bch', 'Mineshop BCH');
 
 eq('paperclippool', resolve('pool.paperclippool.xyz:28915', btc + '.rig', false, [], loc),

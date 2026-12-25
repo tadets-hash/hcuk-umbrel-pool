@@ -1,4 +1,4 @@
-// HashChaser Cosmos Active Pool link resolver (v1.0.0-beta.9)
+// HashChaser Cosmos Active Pool link resolver (v1.0.0-beta.10)
 // Shared by the Cosmos quick-link popover. Custom overrides come from Settings.
 (function (root) {
   function stripWorker(user) {
@@ -107,11 +107,15 @@
       return addr ? { url: base + '/users/' + addr, label: eu ? 'EU CKPool' : 'Solo CKPool' } : { url: base + '/', label: eu ? 'EU CKPool' : 'Solo CKPool' };
     }
     if (host.indexOf('mineshop') >= 0) {
-      // beta.9: Mineshop's /miner/ page is BTC-only and rejects CashAddr.
-      // bch.solo.mineshop.eu, or any Mineshop host paid to a CashAddr, opens the BCH view.
+      // beta.10: Mineshop's /miner/ page is BTC-only and rejects CashAddr.
+      // bch.solo.mineshop.eu, or any Mineshop host paid to a CashAddr, opens the BCH miner page.
+      // Strip a leading bitcoincash: prefix (case-insensitive). .worker is already stripped.
       const bchHost = host.indexOf('bch') >= 0;
       if (bchHost || isCashAddr(rawAddr)) {
-        return { url: 'https://solo.mineshop.eu/?coin=bch', label: 'Mineshop BCH' };
+        let bchAddr = String(rawAddr || '').trim();
+        if (bchAddr.toLowerCase().indexOf('bitcoincash:') === 0) bchAddr = bchAddr.slice('bitcoincash:'.length);
+        if (!bchAddr) return { url: 'https://solo.mineshop.eu/?coin=bch', label: 'Mineshop BCH' };
+        return { url: 'https://solo.mineshop.eu/miner/bch/?wallet=' + encodeURIComponent(bchAddr), label: 'Mineshop BCH' };
       }
       return addr ? { url: 'https://solo.mineshop.eu/miner/?wallet=' + addr, label: 'Mineshop' } : { url: 'https://solo.mineshop.eu/', label: 'Mineshop' };
     }

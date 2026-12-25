@@ -1,4 +1,4 @@
-// HashChaser Cosmos 3D Block & Orbit Renderer (v1.0.0-beta.9)
+// HashChaser Cosmos 3D Block & Orbit Renderer (v1.0.0-beta.10)
 (function () {
   const stars = Array.from({ length: 150 }, () => ({
     x: Math.random(),
