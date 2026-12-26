@@ -518,7 +518,7 @@ func (nc *sv2NoiseConn) WriteSV2Frame(msgType uint8, payload []byte) error {
 	defer nc.encMu.Unlock()
 
 	var hdr [6]byte
-	binary.LittleEndian.PutUint16(hdr[0:2], 0) // extension_type = 0
+	binary.LittleEndian.PutUint16(hdr[0:2], sv2FrameExtensionType(msgType))
 	hdr[2] = msgType
 	l := len(payload)
 	hdr[3] = byte(l & 0xff)
@@ -545,27 +545,34 @@ func (nc *sv2NoiseConn) WriteSV2Frame(msgType uint8, payload []byte) error {
 
 // ReadSV2Frame reads and decrypts a single SV2 message.
 func (nc *sv2NoiseConn) ReadSV2Frame() (uint8, []byte, error) {
+	_, mt, pld, err := nc.ReadSV2FrameWithExt()
+	return mt, pld, err
+}
+
+// ReadSV2FrameWithExt reads and decrypts a single SV2 message, also returning its 16-bit extension_type.
+func (nc *sv2NoiseConn) ReadSV2FrameWithExt() (uint16, uint8, []byte, error) {
 	nc.decMu.Lock()
 	defer nc.decMu.Unlock()
 
 	var encHdr [SV2NoiseHeaderCiphertextLen]byte
 	if _, err := io.ReadFull(nc.rw, encHdr[:]); err != nil {
-		return 0, nil, err
+		return 0, 0, nil, err
 	}
 	hdr, err := nc.dec.decrypt(nil, encHdr[:])
 	if err != nil {
-		return 0, nil, fmt.Errorf("sv2 noise header decrypt: %w", err)
+		return 0, 0, nil, fmt.Errorf("sv2 noise header decrypt: %w", err)
 	}
 	if len(hdr) != 6 {
-		return 0, nil, errors.New("sv2 noise: bad decrypted header size")
+		return 0, 0, nil, errors.New("sv2 noise: bad decrypted header size")
 	}
+	extType := binary.LittleEndian.Uint16(hdr[0:2])
 	msgType := hdr[2]
 	pldLen := int(hdr[3]) | (int(hdr[4]) << 8) | (int(hdr[5]) << 16)
 	if pldLen > 1<<20 {
-		return 0, nil, io.ErrShortBuffer
+		return 0, 0, nil, io.ErrShortBuffer
 	}
 	if pldLen == 0 {
-		return msgType, nil, nil
+		return extType, msgType, nil, nil
 	}
 	out := make([]byte, 0, pldLen)
 	for len(out) < pldLen {
@@ -576,15 +583,15 @@ func (nc *sv2NoiseConn) ReadSV2Frame() (uint8, []byte, error) {
 		}
 		encChunk := make([]byte, chunkPlain+chacha20poly1305.Overhead)
 		if _, err := io.ReadFull(nc.rw, encChunk); err != nil {
-			return 0, nil, err
+			return 0, 0, nil, err
 		}
 		plain, err := nc.dec.decrypt(nil, encChunk)
 		if err != nil {
-			return 0, nil, fmt.Errorf("sv2 noise payload decrypt: %w", err)
+			return 0, 0, nil, fmt.Errorf("sv2 noise payload decrypt: %w", err)
 		}
 		out = append(out, plain...)
 	}
-	return msgType, out, nil
+	return extType, msgType, out, nil
 }
 
 // SV2NoiseResponderHandshake executes the server side of SRI's Noise NX handshake.
@@ -782,4 +789,13 @@ func isLikelyPlaintextSV2Setup(hdr [6]byte) bool {
 	}
 	pldLen := int(hdr[3]) | (int(hdr[4]) << 8) | (int(hdr[5]) << 16)
 	return pldLen >= 6 && pldLen <= 4096
+}
+
+// sv2FrameExtensionType returns 0x8000 (channel_msg bit set) for SV2 channel-scoped
+// messages per SV2 Spec 03-Protocol-Overview §3.2.1 & 08-Message-Types.md, else 0x0000.
+func sv2FrameExtensionType(msgType uint8) uint16 {
+	if msgType == 0x03 || (msgType >= 0x15 && msgType <= 0x24) {
+		return 0x8000
+	}
+	return 0x0000
 }

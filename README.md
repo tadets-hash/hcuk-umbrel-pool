@@ -1,14 +1,14 @@
-# HashChaser Umbrel Community App Store — BTC Solo Pool (`v1.0.0-beta.11`)
+# HashChaser Umbrel Community App Store — BTC Solo Pool (`v1.0.0-beta.12`)
 
-> **Beta Pre-Release (`v1.0.0-beta.11`):** This is the initial beta pre-release of **HashChaserUK BTC Pool** (`Sortem Venor`), verified locally against Bitcoin Core `v28.1.0 -regtest` across all four Bitcoin address formats, Stratum V1 & V2, and all Trusted Family & Friends payout modes. Ready for review and controlled hardware testing before the `v1.0.0` stable tag.
+> **Beta Pre-Release (`v1.0.0-beta.12`):** This is the initial beta pre-release of **HashChaserUK BTC Pool** (`Sortem Venor`), verified locally against Bitcoin Core `v28.1.0 -regtest` across all four Bitcoin address formats, Stratum V1 & V2, and all Trusted Family & Friends payout modes. Ready for review and controlled hardware testing before the `v1.0.0` stable tag.
 
 An official-compliant **Umbrel Community App Store** repository shipping **HashChaserUK BTC Pool** — a self-hosted, single-binary Go Bitcoin solo & Trusted Family & Friends mining pool with SQLite persistence and the **Cosmos** dark-theme Web UI.
 
 ---
 
-## Features (`v1.0.0-beta.11`)
+## Features (`v1.0.0-beta.12`)
 
-### What's new in `v1.0.0-beta.11`
+### What's new in `v1.0.0-beta.12`
 
 - **Mineshop BCH miner page:** `bch.solo.mineshop.eu`, and any Mineshop host paid to a CashAddr, now opens `https://solo.mineshop.eu/miner/bch/?wallet=<addr>`. A leading `bitcoincash:` prefix is stripped case-insensitively, and `.worker` is stripped first, so `bitcoincash:qz546...` becomes `wallet=qz546...`. If no address is present, the link falls back to `https://solo.mineshop.eu/?coin=bch`. BTC `solo.mineshop.eu` still opens `https://solo.mineshop.eu/miner/?wallet=<addr>`.
 

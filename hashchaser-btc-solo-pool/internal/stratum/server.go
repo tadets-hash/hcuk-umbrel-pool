@@ -1277,8 +1277,15 @@ func (e *PoolEngine) idleVarDiffLoop() {
 			for _, s := range e.sessions {
 				list = append(list, s)
 			}
+			sv2List := make([]*sv2Session, 0, len(e.sv2Sess))
+			for _, s := range e.sv2Sess {
+				sv2List = append(sv2List, s)
+			}
 			e.mu.RUnlock()
 			for _, s := range list {
+				s.maybeIdleStepDown(now)
+			}
+			for _, s := range sv2List {
 				s.maybeIdleStepDown(now)
 			}
 		}
