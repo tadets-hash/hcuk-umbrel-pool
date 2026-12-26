@@ -1,4 +1,4 @@
-// HashChaser Cosmos Active Pool link resolver (v1.0.0-beta.12)
+// HashChaser Cosmos Active Pool link resolver (v1.0.0-beta.13)
 // Shared by the Cosmos quick-link popover. Custom overrides come from Settings.
 (function (root) {
   function stripWorker(user) {

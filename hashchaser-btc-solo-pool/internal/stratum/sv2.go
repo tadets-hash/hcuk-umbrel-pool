@@ -49,6 +49,7 @@ type sv2Session struct {
 	remoteIP    string
 
 	mu             sync.Mutex
+	writeMu        sync.Mutex
 	authorized     bool
 	isExtended     bool
 	extranonceSize uint16
@@ -73,11 +74,49 @@ type sv2Session struct {
 	recentShares   []shareWindowItem
 }
 
+type sv2Frame struct {
+	msgType uint8
+	payload []byte
+}
+
 func (s *sv2Session) writeFrame(msgType uint8, payload []byte) error {
-	if s.noise != nil {
-		return s.noise.WriteSV2Frame(msgType, payload)
+	return s.writeFrames(sv2Frame{msgType: msgType, payload: payload})
+}
+
+// writeFrames serializes SV2 writes on the connection, refreshes and clears the TCP write
+// deadline around every write, and closes the session if a write fails so a Noise NX cipher
+// state can never continue with a drifted send nonce.
+func (s *sv2Session) writeFrames(frames ...sv2Frame) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	if s.conn != nil {
+		_ = s.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+		defer func() {
+			_ = s.conn.SetWriteDeadline(time.Time{})
+		}()
 	}
-	return writeSV2Frame(s.conn, msgType, payload)
+	for _, f := range frames {
+		var err error
+		if s.noise != nil {
+			err = s.noise.WriteSV2Frame(f.msgType, f.payload)
+		} else {
+			err = writeSV2Frame(s.conn, f.msgType, f.payload)
+		}
+		if err != nil {
+			s.mu.Lock()
+			worker := s.worker
+			s.mu.Unlock()
+			if worker == "" {
+				worker = s.remoteIP
+			}
+			log.Printf("[sv2] write frame 0x%02x failed for %s (%s): %v", f.msgType, worker, s.id, err)
+			if s.conn != nil {
+				_ = s.conn.Close()
+			}
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *sv2Session) readFrame() (uint8, []byte, error) {
@@ -153,13 +192,19 @@ func (e *PoolEngine) handleSV2Conn(ctx context.Context, conn net.Conn, spec Port
 		e.mu.Lock()
 		delete(e.sv2Sess, sess.id)
 		e.mu.Unlock()
-		if sess.authorized {
+		sess.mu.Lock()
+		wasAuth := sess.authorized
+		worker := sess.worker
+		addr := sess.address
+		ua := sess.userAgent
+		sess.mu.Unlock()
+		if wasAuth {
 			e.db.RecordConnectionEvent(storage.ConnectionEvent{
-				Worker:    sess.worker,
-				Address:   sess.address,
+				Worker:    worker,
+				Address:   addr,
 				PortName:  spec.Name,
 				Event:     "disconnected",
-				UserAgent: sess.userAgent,
+				UserAgent: ua,
 				RemoteIP:  sess.remoteIP,
 			})
 		}
@@ -760,12 +805,13 @@ func (s *sv2Session) pushPreparedJob(prep *PreparedTemplate, clean bool) {
 		s.seenShares = make(map[string]struct{})
 	}
 	s.jobs[jobNum] = job
-	_ = s.conn.SetWriteDeadline(time.Now().Add(4 * time.Second))
+	s.mu.Unlock()
 
 	// SV2 Spec 5.3.15 / 5.3.16 / 5.3.17:
 	// - clean=true (initial channel job or new block): send future job with ntime_start = OPTION[U32] None (0x00, 1 byte),
 	//   followed immediately by SetNewPrevHash (0x20) referencing job_id.
 	// - clean=false (mid-block fee/template refresh): send active job with ntime_start = OPTION[U32] Some (0x01 + u32 LE, 5 bytes).
+	var frames []sv2Frame
 	var u4 [4]byte
 	if extended {
 		// NewExtendedMiningJob (0x1f):
@@ -804,7 +850,7 @@ func (s *sv2Session) pushPreparedJob(prep *PreparedTemplate, clean bool) {
 		buf = append(buf, u2[:]...)
 		buf = append(buf, coinb2...)
 
-		_ = s.writeFrame(SV2MsgNewExtendedMiningJob, buf)
+		frames = append(frames, sv2Frame{msgType: SV2MsgNewExtendedMiningJob, payload: buf})
 	} else {
 		// NewMiningJob (0x15):
 		//   channel_id(4) + job_id(4) + ntime_start(OPTION[U32]: 1B or 5B) + version(4) + merkle_root(32)
@@ -823,20 +869,20 @@ func (s *sv2Session) pushPreparedJob(prep *PreparedTemplate, clean bool) {
 		binary.LittleEndian.PutUint32(u4[:], tpl.Version)
 		buf = append(buf, u4[:]...)
 		buf = append(buf, merkleRoot[:]...)
-		_ = s.writeFrame(SV2MsgNewMiningJob, buf)
+		frames = append(frames, sv2Frame{msgType: SV2MsgNewMiningJob, payload: buf})
 	}
 
 	if clean {
 		// SetNewPrevHash (0x20): channel_id(4) + job_id(4) + prev_hash(32) + min_ntime(4) + nbits(4) = 48 bytes
-		var prevBuf [48]byte
+		prevBuf := make([]byte, 48)
 		binary.LittleEndian.PutUint32(prevBuf[0:4], s.channelID)
 		binary.LittleEndian.PutUint32(prevBuf[4:8], jobNum)
 		copy(prevBuf[8:40], prep.PrevHashInternal[:])
 		binary.LittleEndian.PutUint32(prevBuf[40:44], tpl.CurTime)
 		binary.LittleEndian.PutUint32(prevBuf[44:48], prep.NBits)
-		_ = s.writeFrame(SV2MsgSetNewPrevHash, prevBuf[:])
+		frames = append(frames, sv2Frame{msgType: SV2MsgSetNewPrevHash, payload: prevBuf})
 	}
-	s.mu.Unlock()
+	_ = s.writeFrames(frames...)
 }
 
 func (s *sv2Session) snapshot(now time.Time) MinerSnapshot {

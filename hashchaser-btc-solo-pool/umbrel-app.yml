@@ -4,7 +4,7 @@ name: HashChaserUK BTC Pool
 tagline: Self-hosted Bitcoin solo & Trusted Pool Payout mining pool with Cosmos UI
 icon: https://raw.githubusercontent.com/tadets-hash/hcuk-umbrel-pool/main/assets/btc-pool-icon.png
 category: bitcoin
-version: "1.0.0-beta.12"
+version: "1.0.0-beta.13"
 port: 4330
 description: >-
   HashChaserUK BTC Pool ("Sortem Venor") is a self-hosted Bitcoin solo and
@@ -26,31 +26,7 @@ repo: https://github.com/tadets-hash/hcuk-umbrel-pool
 support: https://github.com/tadets-hash/hcuk-umbrel-pool/issues
 gallery: []
 releaseNotes: >-
-  v1.0.0-beta.12: Mineshop BCH Active Pool links now open
-  https://solo.mineshop.eu/miner/bch/?wallet=<addr>, with any leading bitcoincash:
-  prefix and the .worker suffix stripped. If no address is present, the link falls
-  back to https://solo.mineshop.eu/?coin=bch. BTC Mineshop still opens
-  https://solo.mineshop.eu/miner/?wallet=<addr>.
-  v1.0.0-beta.9: sends Mineshop BCH (bch.solo.mineshop.eu or a CashAddr payout) to
-  https://solo.mineshop.eu/?coin=bch, maps direct Paperclip hosts to
-  https://pool.paperclip-xbt.xyz/address/#address=<addr>, opens LAN DATUM gateways on
-  :7152 (stratum :23334) or :7153 (stratum :23335/:23336/:28915), and adds optional
-  Custom Pool Link Overrides in Settings.
-  v1.0.0-beta.8: fixes the Cosmos Active Pool quick links so DirectPool (BTC and BCH) opens
-  https://directpool.io/address/<addr>/, Mineshop Solo opens
-  https://solo.mineshop.eu/miner/?wallet=<addr>, and AtlasPool opens https://atlaspool.io/.
-  Other pool links are unchanged.
-  v1.0.0-beta.7: frees the ZMQ hot path by replacing the 2s full getblocktemplate safety poll with a
-  sub-millisecond getbestblockhash tip check while ZMQ is connected (full template only when the tip
-  changed), keeps 45s mid-block fee refreshes on their own timer, uses a 15s full-template fallback
-  when ZMQ is down, and keeps persistent HTTP keep-alive RPC connections; adds an optional
-  Fast-Switch Empty Preview setting (default off) that pushes a 0-tx coinbase-only job right after a
-  ZMQ hashblock and follows with the full fee-bearing template using clean_jobs=false; applies the
-  locked stepped Best Shares rolling-window highlight rule (All-Time always, 24H from Day 1, each
-  longer window only after history passes the previous window); wraps every wide data table in a
-  horizontal scroll container for iPad and phones; scopes Cosmos Forge Sparks and shooting comets per
-  canvas so Dashboard particles never ghost onto Fullscreen; adds click/tap quick-link popovers on
-  Cosmos orbiting miners and distant LAN pool systems with Miner Dashboard and Active Pool links.
+  v1.0.0-beta.13: Stratum V2 Noise NX write-deadline & concurrency fix — refreshes and clears TCP write deadlines on every SV2 frame write (fixing silent i/o timeout on SubmitShares.Success and SetTarget and eliminating the 45-90s AEAD nonce-drift disconnects on BitForge Standard and Extended channels).
 dependencies:
   - bitcoin
 path: ""

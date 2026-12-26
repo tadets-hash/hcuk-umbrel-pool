@@ -526,6 +526,15 @@ func (nc *sv2NoiseConn) WriteSV2Frame(msgType uint8, payload []byte) error {
 	hdr[5] = byte((l >> 16) & 0xff)
 
 	encHdr := nc.enc.encrypt(nil, hdr[:])
+	if len(payload) <= SV2NoiseMaxPlaintextChunk {
+		out := make([]byte, 0, len(encHdr)+len(payload)+chacha20poly1305.Overhead)
+		out = append(out, encHdr...)
+		if len(payload) > 0 {
+			out = append(out, nc.enc.encrypt(nil, payload)...)
+		}
+		_, err := nc.rw.Write(out)
+		return err
+	}
 	if _, err := nc.rw.Write(encHdr); err != nil {
 		return err
 	}

@@ -1,12 +1,16 @@
-# HashChaser Umbrel Community App Store — BTC Solo Pool (`v1.0.0-beta.12`)
+# HashChaser Umbrel Community App Store — BTC Solo Pool (`v1.0.0-beta.13`)
 
-> **Beta Pre-Release (`v1.0.0-beta.12`):** This is the initial beta pre-release of **HashChaserUK BTC Pool** (`Sortem Venor`), verified locally against Bitcoin Core `v28.1.0 -regtest` across all four Bitcoin address formats, Stratum V1 & V2, and all Trusted Family & Friends payout modes. Ready for review and controlled hardware testing before the `v1.0.0` stable tag.
+> **Beta Pre-Release (`v1.0.0-beta.13`):** This is the initial beta pre-release of **HashChaserUK BTC Pool** (`Sortem Venor`), verified locally against Bitcoin Core `v28.1.0 -regtest` across all four Bitcoin address formats, Stratum V1 & V2, and all Trusted Family & Friends payout modes. Ready for review and controlled hardware testing before the `v1.0.0` stable tag.
 
 An official-compliant **Umbrel Community App Store** repository shipping **HashChaserUK BTC Pool** — a self-hosted, single-binary Go Bitcoin solo & Trusted Family & Friends mining pool with SQLite persistence and the **Cosmos** dark-theme Web UI.
 
 ---
 
-## Features (`v1.0.0-beta.12`)
+## Features (`v1.0.0-beta.13`)
+
+### What's new in `v1.0.0-beta.13`
+
+- **Stratum V2 Noise NX write-deadline & concurrency fix (`:4336`):** `writeFrames` now serializes all SV2 frame writes under a dedicated `writeMu`, refreshes and clears the TCP write deadline on every write (instead of leaving an expired 4s deadline from `pushPreparedJob`), coalesces Noise NX header + payload chunks into a single write, and closes the session cleanly on write errors so ChaCha20-Poly1305 nonces can never drift. Fixes both the synchronised 45–90s BitForge disconnects on fee-refresh ticks and the missing `SubmitShares.Success` (`0x1c`) / `SetTarget` (`0x21`) updates.
 
 ### What's new in `v1.0.0-beta.12`
 
