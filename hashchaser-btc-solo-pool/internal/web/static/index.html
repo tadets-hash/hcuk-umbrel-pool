@@ -11,7 +11,7 @@
     <div class="brand">
       <img src="/logo.png" alt="HashChaser" />
       <div>
-        <div class="t">HashChaserUK <span>BTC Pool</span> <span class="badge b-orbit" style="font-size:10px;vertical-align:middle;margin-left:4px">v1.0.0-beta.13</span></div>
+        <div class="t"><span class="hcuk-wordmark"><span class="wm-hc">hc</span><span class="wm-uk">uk</span><span class="wm-pool">POOL</span></span> <span style="font-size:12px;color:var(--muted);font-weight:600;margin-left:4px">BTC</span> <span class="badge b-orbit" style="font-size:10px;vertical-align:middle;margin-left:4px">v1.0.0-beta.14</span></div>
         <div class="s">SORTEM VENOR</div>
       </div>
     </div>
@@ -548,23 +548,23 @@
           <div class="card">
             <div class="ct" style="margin-bottom:10px">Stratum Ports &amp; Tuning</div>
             <div class="port-row">
-              <div><span class="mono org">:4331</span> <span class="badge b-spark">Spark</span> <span class="muted" style="font-size:12px">SV1 · ESP32 / low-diff</span></div>
+              <div><span class="mono org">:4331</span> <span class="badge b-spark">Spark</span> <span class="muted" style="font-size:12px">SV1 + SV2 auto-detect · ESP32 / low-diff</span></div>
               <div class="port-ctl"><div class="rolepill" data-roleport="Spark"><button data-role="solo">Solo</button><button data-role="family">Trusted Pool</button></div><label class="switch"><input type="checkbox" id="setSpark"><span class="slider"></span></label></div>
             </div>
             <div class="port-row">
-              <div><span class="mono org">:4333</span> <span class="badge b-orbit">Orbit</span> <span class="muted" style="font-size:12px">SV1 · Home ASICs auto-VarDiff</span></div>
+              <div><span class="mono org">:4333</span> <span class="badge b-orbit">Orbit</span> <span class="muted" style="font-size:12px">SV1 + SV2 auto-detect · Home ASICs auto-VarDiff</span></div>
               <div class="port-ctl"><div class="rolepill" data-roleport="Orbit"><button data-role="solo">Solo</button><button data-role="family">Trusted Pool</button></div><label class="switch"><input type="checkbox" id="setOrbit"><span class="slider"></span></label></div>
             </div>
             <div class="port-row">
-              <div><span class="mono org">:4335</span> <span class="badge b-supernova">Supernova</span> <span class="muted" style="font-size:12px">SV1 · High-diff rentals (default OFF)</span></div>
+              <div><span class="mono org">:4335</span> <span class="badge b-supernova">Supernova</span> <span class="muted" style="font-size:12px">SV1 + SV2 auto-detect · High-diff rentals (default OFF)</span></div>
               <div class="port-ctl"><div class="rolepill" data-roleport="Supernova"><button data-role="solo">Solo</button><button data-role="family">Trusted Pool</button></div><label class="switch"><input type="checkbox" id="setSupernova"><span class="slider"></span></label></div>
             </div>
             <div class="port-row">
-              <div><span class="mono org">:4336</span> <span class="badge b-sv2">Stratum V2</span> <span class="muted" style="font-size:12px">SV2 · auto-VarDiff</span></div>
+              <div><span class="mono org">:4336</span> <span class="badge b-sv2">Stratum V2</span> <span class="muted" style="font-size:12px">SV2 Solo alias · auto-VarDiff</span></div>
               <div class="port-ctl"><div class="rolepill" data-roleport="SV2"><button data-role="solo">Solo</button><button data-role="family">Trusted Pool</button></div><label class="switch"><input type="checkbox" id="setSV2"><span class="slider"></span></label></div>
             </div>
             <div class="port-row">
-              <div><span class="mono org">:4337</span> <span class="badge b-family">Trusted Pool</span> <span class="muted" style="font-size:12px">SV1 · Trusted Pool Payout (opens once a mode is selected below)</span></div>
+              <div><span class="mono org">:4337</span> <span class="badge b-family">Trusted Pool</span> <span class="muted" style="font-size:12px">SV1 + SV2 auto-detect · Trusted Pool Payout (opens once a mode is selected below)</span></div>
               <div class="port-ctl"><div class="rolepill" data-roleport="Family"><button data-role="solo">Solo</button><button data-role="family">Trusted Pool</button></div></div>
             </div>
             <div class="dim" style="font-size:11px;margin-top:8px">Each port pays out as <b>Solo</b> (block finder takes the full reward) or <b>Trusted Pool</b> (Trusted Pool Payout split using the mode below). Trusted Pool ports use smart User-Agent starting difficulty with the full VarDiff range, so ESP32/CYD miners and multi-TH ASICs can share one port. Changes apply live.</div>
@@ -716,6 +716,13 @@
                   <option value="always">Always Visible</option>
                   <option value="hover">On Hover Only</option>
                   <option value="off">Hidden</option>
+                </select>
+              </div>
+              <div>
+                <div class="dim" style="font-size:11px;margin-bottom:4px">Orbit Style</div>
+                <select id="setCosmosOrbitStyle" style="width:100%">
+                  <option value="multi3d">Multi-Axis 3D (Default)</option>
+                  <option value="flat">Classic Flat Plane</option>
                 </select>
               </div>
               <div>
@@ -907,7 +914,7 @@
     <div class="fs-top">
       <button class="btn sm" id="btnFsLabels">Labels: ON</button>
       <button class="btn sm" id="btnPureSpace">Pure Space (Zero Text)</button>
-      <button class="btn sm primary" id="btnExitFs">✕ Exit Fullscreen</button>
+      <button class="btn sm fs-exit-ghost" id="btnExitFs" title="Exit Fullscreen (Esc)" aria-label="Exit Fullscreen">✕</button>
     </div>
     <canvas id="fsCosmos"></canvas>
     <div class="fs-hud" id="fsHud">0.00 TH/s · Block 0 · Best 0</div>
@@ -928,7 +935,7 @@
   </div>
 
   <footer class="foot">
-    <span>HashChaserUK BTC Pool · v1.0.0-beta.13</span>
+    <span><span class="hcuk-wordmark" style="font-size:11.5px"><span class="wm-hc">hc</span><span class="wm-uk">uk</span><span class="wm-pool">POOL</span></span> · BTC v1.0.0-beta.14</span>
     <span>Designed, directed, and hardware-tested by @HashChaserUK · Built with Grok Bot</span>
     <span class="orb">SORTEM VENOR</span>
   </footer>

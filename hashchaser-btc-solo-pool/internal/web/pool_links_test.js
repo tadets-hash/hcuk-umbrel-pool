@@ -70,6 +70,12 @@ eq('override host match', resolve('stratum+tcp://192.168.1.20:23336', btc + '.Ba
 eq('override exact host:port wins', resolve('192.168.1.20:23334', btc, false, overrides, loc),
   'http://192.168.1.20:7152/', 'DATUM SHA');
 
+eq('harlolabs eu builtin', resolve('stratum+tcp://eu.harlolabs.com:3334', btc + '.Maia', false, [], loc),
+  'https://pool.harlolabs.com/myaccount/workers', 'HarloLabs Pool');
+eq('harlolabs custom override wins', resolve('eu.harlolabs.com:3334', btc, false,
+  [{ pool_host: 'eu.harlolabs.com', url_template: 'https://custom.harlo.example/{address}', label: 'Custom Harlo' }], loc),
+  'https://custom.harlo.example/' + btc, 'Custom Harlo');
+
 eq('directpool unchanged', resolve('stratum.directpool.io:3333', btc, false, [], loc),
   'https://directpool.io/address/' + btc + '/', 'DirectPool');
 eq('on this pool unchanged', resolve('', btc, true, overrides, loc),

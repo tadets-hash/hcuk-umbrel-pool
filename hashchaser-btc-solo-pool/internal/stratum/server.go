@@ -1,6 +1,7 @@
 package stratum
 
 import (
+	"bufio"
 	"context"
 	"encoding/binary"
 	"encoding/hex"
@@ -191,11 +192,11 @@ func (e *PoolEngine) PortSpecs() []PortSpec {
 		famStart, famMin = 0.0005, 0.0001
 	}
 	return []PortSpec{
-		{Name: "Spark", Port: e.cfg.SparkPort, Protocol: "SV1", StartDiff: sparkStart, MinDiff: sparkMin, MaxDiff: 65536},
-		{Name: "Orbit", Port: e.cfg.OrbitPort, Protocol: "SV1", StartDiff: orbitStart, MinDiff: orbitMin, MaxDiff: 1e9},
-		{Name: "Supernova", Port: e.cfg.SupernovaPort, Protocol: "SV1", StartDiff: novaStart, MinDiff: novaMin, MaxDiff: 1e12},
+		{Name: "Spark", Port: e.cfg.SparkPort, Protocol: "SV1+SV2", StartDiff: sparkStart, MinDiff: sparkMin, MaxDiff: 65536},
+		{Name: "Orbit", Port: e.cfg.OrbitPort, Protocol: "SV1+SV2", StartDiff: orbitStart, MinDiff: orbitMin, MaxDiff: 1e9},
+		{Name: "Supernova", Port: e.cfg.SupernovaPort, Protocol: "SV1+SV2", StartDiff: novaStart, MinDiff: novaMin, MaxDiff: 1e12},
 		{Name: "SV2", Port: e.cfg.SV2Port, Protocol: "SV2", StartDiff: sv2Start, MinDiff: sv2Min, MaxDiff: 1e12},
-		{Name: "Family", Port: e.cfg.FamilyPort, Protocol: "SV1", StartDiff: famStart, MinDiff: famMin, MaxDiff: 1e12, IsFamily: true},
+		{Name: "Family", Port: e.cfg.FamilyPort, Protocol: "SV1+SV2", StartDiff: famStart, MinDiff: famMin, MaxDiff: 1e12, IsFamily: true},
 	}
 }
 
@@ -523,12 +524,58 @@ func (e *PoolEngine) acceptLoop(ctx context.Context, pl *portListener) {
 			}
 		}
 
-		if pl.spec.Protocol == "SV2" {
-			go e.handleSV2Conn(ctx, conn, pl.spec)
-		} else {
-			go e.handleSV1Conn(ctx, conn, pl.spec)
+		go e.dispatchConn(ctx, conn, pl.spec)
+	}
+}
+
+// peekConn wraps a net.Conn with a buffered reader so initial protocol-detection
+// peek bytes are transparently replayed to the chosen SV1 or SV2 handler.
+type peekConn struct {
+	net.Conn
+	br *bufio.Reader
+}
+
+func (c *peekConn) Read(p []byte) (int, error) {
+	return c.br.Read(p)
+}
+
+// isLikelySV1Prefix returns true when the leading bytes of a connection look like
+// plaintext JSON-RPC (starts with '{' followed by printable ASCII / whitespace),
+// distinguishing SV1 from binary SV2 Noise NX handshakes and plaintext SV2 frames.
+func isLikelySV1Prefix(b []byte) bool {
+	if len(b) == 0 || b[0] != '{' {
+		return false
+	}
+	for _, c := range b[1:] {
+		if (c < 0x20 || c > 0x7e) && c != '\t' && c != '\r' && c != '\n' {
+			return false
 		}
 	}
+	return true
+}
+
+// dispatchConn auto-detects Stratum V1 (plaintext JSON-RPC) vs Stratum V2
+// (Noise NX or plaintext SV2) on any listening port, inheriting that port's
+// exact PortSpec (difficulty tier and Solo/Trusted Family coinbase role).
+func (e *PoolEngine) dispatchConn(ctx context.Context, conn net.Conn, spec PortSpec) {
+	br := bufio.NewReaderSize(conn, 4096)
+	pc := &peekConn{Conn: conn, br: br}
+	_ = conn.SetReadDeadline(time.Now().Add(15 * time.Second))
+	peeked, err := br.Peek(6)
+	if err != nil && len(peeked) == 0 {
+		// Fallback to a 1-byte peek for minimal/slow first writes
+		peeked, err = br.Peek(1)
+	}
+	_ = conn.SetReadDeadline(time.Time{})
+	if len(peeked) == 0 && err != nil {
+		_ = conn.Close()
+		return
+	}
+	if isLikelySV1Prefix(peeked) {
+		e.handleSV1Conn(ctx, pc, spec)
+		return
+	}
+	e.handleSV2Conn(ctx, pc, spec)
 }
 
 // IsPrivateLANIP returns true for loopback, RFC1918 private LANs, and Tailscale CGNAT (100.64.0.0/10).

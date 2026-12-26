@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-const Version = "1.0.0-beta.13"
+const Version = "1.0.0-beta.14"
 
 type Config struct {
 	DataDir        string
@@ -67,6 +67,7 @@ type PoolSettings struct {
 	CosmosWorkerLabels    string `json:"cosmos_worker_labels"`     // "always", "hover", "off"
 	CosmosSharePulses     bool   `json:"cosmos_share_pulses"`      // true / false
 	CosmosOrbitSpeed      string `json:"cosmos_orbit_speed"`       // "slow", "normal", "fast", "still"
+	CosmosOrbitStyle      string `json:"cosmos_orbit_style"`       // "multi3d" (default) or "flat"
 	CosmosBlockStyle      string `json:"cosmos_block_style"`       // "gold", "hcuk", "wireframe"
 	CosmosCubeMotion      string `json:"cosmos_cube_motion"`       // "rotating" (default) or "static"
 	CosmosBurnInDrift     bool   `json:"cosmos_burn_in_drift"`     // OLED burn-in drift in Fullscreen (default true)
@@ -123,6 +124,7 @@ func DefaultSettings() PoolSettings {
 		CosmosWorkerLabels:    "always",
 		CosmosSharePulses:     true,
 		CosmosOrbitSpeed:      "normal",
+		CosmosOrbitStyle:      "multi3d",
 		CosmosBlockStyle:      "gold",
 		CosmosCubeMotion:      "rotating",
 		CosmosBurnInDrift:     true,

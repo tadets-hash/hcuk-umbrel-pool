@@ -113,7 +113,7 @@ func TestPrepareTemplateAndSwitchTelemetry(t *testing.T) {
 		PortName:     "Orbit",
 		Accepted:     false,
 		Stale:        false,
-		RejectReason: "low-difficulty-share",
+		RejectReason: "difficulty-too-low",
 	})
 	reasons := db.GetRejectBreakdown("all")
 	if len(reasons) != 2 {

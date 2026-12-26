@@ -87,7 +87,7 @@ func (e *PoolEngine) StratumClients() []StratumClient {
 			RemoteIP: snap.RemoteIP, PortName: s.portSpec.Name, Port: s.portSpec.Port, Protocol: "SV2",
 			HashrateHPS: snap.HashrateHPS, CurrentDiff: s.currentDiff,
 			Accepted: s.accepted, Rejected: s.rejected, Stale: s.stale,
-			UserAgent: s.userAgent, ConnectedAt: snap.ConnectedAt, Authorized: s.authorized,
+			LastReject: s.lastReject, UserAgent: s.userAgent, ConnectedAt: snap.ConnectedAt, Authorized: s.authorized,
 		}
 		if s.lastShareAt.IsZero() {
 			c.LastShareAgeS = -1

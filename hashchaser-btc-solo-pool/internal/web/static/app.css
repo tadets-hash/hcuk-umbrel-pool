@@ -591,3 +591,54 @@ html.fs-scroll-lock::-webkit-scrollbar, body.fs-scroll-lock::-webkit-scrollbar {
 @media (max-width: 720px) {
   .plo-row { grid-template-columns: 1fr; }
 }
+
+/* Unified hcukPOOL wordmark branding (beta.14) */
+.hcuk-wordmark {
+  font-family: 'Orbitron', sans-serif;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  display: inline-flex;
+  align-items: baseline;
+}
+.hcuk-wordmark .wm-hc { color: #FFFFFF; }
+.hcuk-wordmark .wm-uk { color: #EF3B4D; }
+.hcuk-wordmark .wm-pool { color: #F7931A; }
+
+/* Fullscreen & Pure Space auto-hiding controls + discreet ghost exit (beta.14) */
+#fsOverlay .fs-top {
+  transition: opacity 0.45s ease;
+}
+#fsOverlay.fs-idle .fs-top {
+  opacity: 0;
+  pointer-events: none;
+}
+.fs-exit-ghost {
+  background: rgba(11, 15, 24, 0.38);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: rgba(226, 232, 240, 0.58);
+  padding: 5px 10px;
+  min-width: 32px;
+  font-size: 13px;
+  line-height: 1;
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+.fs-exit-ghost:hover {
+  background: rgba(239, 59, 77, 0.24);
+  border-color: rgba(239, 59, 77, 0.55);
+  color: #FFFFFF;
+}
+
+/* Cyber Teal hcukOS ecosystem badge in Cosmos popover (beta.14) */
+.cp-badge-hcukos {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #2DD4BF;
+  border: 1px solid rgba(45, 212, 191, 0.5);
+  background: rgba(45, 212, 191, 0.12);
+  vertical-align: middle;
+}

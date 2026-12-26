@@ -1,12 +1,21 @@
-# HashChaser Umbrel Community App Store — BTC Solo Pool (`v1.0.0-beta.13`)
+# HashChaser Umbrel Community App Store — BTC Solo Pool (`v1.0.0-beta.14`)
 
-> **Beta Pre-Release (`v1.0.0-beta.13`):** This is the initial beta pre-release of **HashChaserUK BTC Pool** (`Sortem Venor`), verified locally against Bitcoin Core `v28.1.0 -regtest` across all four Bitcoin address formats, Stratum V1 & V2, and all Trusted Family & Friends payout modes. Ready for review and controlled hardware testing before the `v1.0.0` stable tag.
+> **Beta Pre-Release (`v1.0.0-beta.14`):** This is the initial beta pre-release of **HashChaserUK BTC Pool** (`Sortem Venor`), verified locally against Bitcoin Core `v28.1.0 -regtest` across all four Bitcoin address formats, Stratum V1 & V2, and all Trusted Family & Friends payout modes. Ready for review and controlled hardware testing before the `v1.0.0` stable tag.
 
 An official-compliant **Umbrel Community App Store** repository shipping **HashChaserUK BTC Pool** — a self-hosted, single-binary Go Bitcoin solo & Trusted Family & Friends mining pool with SQLite persistence and the **Cosmos** dark-theme Web UI.
 
 ---
 
-## Features (`v1.0.0-beta.13`)
+## Features (`v1.0.0-beta.14`)
+
+### What's new in `v1.0.0-beta.14`
+
+- **Dual-protocol SV1 + SV2 auto-detect on all Stratum ports (`:4331`, `:4333`, `:4335`, `:4337`):** Every port listener peeks at the opening bytes of each TCP connection and automatically routes plaintext JSON-RPC to SV1 and Noise NX / plaintext SV2 to SV2 — inheriting that port's exact difficulty tier and Trusted Pool coinbase role (so SV2 Standard and Extended channels on `:4337` build identical Trusted Family coinbase outputs, and SV2 on `:4335` uses Supernova's high-diff tier). Port `:4336` remains active as a backwards-compatible dedicated SV2 Solo alias.
+- **SV2 `SetTarget` previous-target grace window & damped VarDiff:** In-flight shares submitted at the prior target remain accepted for 45 s after an upward `SetTarget` bump (cleared on `clean=true` new-block jobs), and SV2 VarDiff step factors are capped to `0.5×–2.0×` with a 25% deadband / 30 s min interval so steady ASICs settle smoothly without oscillating.
+- **Cosmos live share-pulse beams for SV2 rigs + unified reject tracking:** Accepted SV2 shares now emit live `share` events to Cosmos Swarm view, SV2 rejections populate `last_reject_reason` in `/api/clients`, and SV1/SV2 low-difficulty rejects are unified under `difficulty-too-low`.
+- **Cosmos Multi-Axis 3D Orbits & log-scaled hashrate speed:** Miners orbit on distinct tilted 3D orbital planes (capped at 4 axes per port) with true front/back depth sorting around the central BTC block cube, selectable `Multi-Axis 3D` (default) vs `Classic Flat Plane` Orbit Style in Cosmos Visuals, smooth `log10(hashrate)` angular speed scaling, and improved bottom-left Distant View HUD clearance.
+- **Fullscreen & Pure Space auto-hiding HUD + discreet ghost exit:** Top-right controls fade out after ~3.5 s of inactivity in both standard Fullscreen and Pure Space (waking on pointer move, tap, or `Esc`), with a subtle translucent ghost `✕` exit control.
+- **Cyber Teal (`#2DD4BF`) `hcukOS` Ecosystem Aura & unified `hcukPOOL` branding:** Any orbiting `hcukOS` rig automatically glows with a subtle Cyber Teal halo and popover badge, the header/footer adopt the unified `hc` (White) · `uk` (Crimson Red) · `POOL` (Bitcoin Orange) wordmark, and `*.harlolabs.com` now maps out of the box to HarloLabs Pool.
 
 ### What's new in `v1.0.0-beta.13`
 
@@ -118,12 +127,3 @@ hcuk-umbrel-pool/
 ## Support · Buy Me a Coffee
 
 The pool is free and open-source (0% default solo fee). If it helps your home mining, you can support HashChaserUK with the same Buy Me a Coffee setup as the hcukOS miners:
-
-- **Lightning address:** `chasingtheblocks@mannabitcoin.com`
-- **Bitcoin address (on-chain, the hcukOS donation QR):** `bc1q7n70rumyv6lvu8avpml0c3uggvssfu52egum3q`
-
----
-
-## Credits
-
-Designed, directed, and hardware-tested by @HashChaserUK · Built with Grok Bot

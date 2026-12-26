@@ -265,7 +265,7 @@ func TestStratumClientListAndKick(t *testing.T) {
 	e.mu.Unlock()
 	s.userAgent = "bitaxe/BM1370"
 	s.handleRequest(sv1Request{ID: 1, Method: "mining.authorize", Params: json.RawMessage("[\"" + beta4TestAddr + ".Tabit\",\"x\"]")})
-	s.recordReject(s.worker, s.address, 1, false, "low-difficulty-share", 0)
+	s.recordReject(s.worker, s.address, 1, false, "difficulty-too-low", 0)
 
 	list := e.StratumClients()
 	if len(list) != 1 {
@@ -273,7 +273,7 @@ func TestStratumClientListAndKick(t *testing.T) {
 	}
 	c := list[0]
 	if c.Worker != "Tabit" || c.Port != 4331 || c.PortRole != "solo" || c.UserAgent != "bitaxe/BM1370" ||
-		c.RemoteIP != "192.168.50.77" || c.Rejected != 1 || c.LastReject != "low-difficulty-share" || c.LastShareAgeS != -1 {
+		c.RemoteIP != "192.168.50.77" || c.Rejected != 1 || c.LastReject != "difficulty-too-low" || c.LastShareAgeS != -1 {
 		t.Fatalf("unexpected client metadata: %+v", c)
 	}
 	if c.RejectPct != 100 {

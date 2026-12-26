@@ -1,4 +1,4 @@
-// HashChaser Cosmos Active Pool link resolver (v1.0.0-beta.13)
+// HashChaser Cosmos Active Pool link resolver (v1.0.0-beta.14)
 // Shared by the Cosmos quick-link popover. Custom overrides come from Settings.
 (function (root) {
   function stripWorker(user) {
@@ -127,6 +127,7 @@
     if (host.indexOf('ocean.xyz') >= 0) return addr ? { url: 'https://ocean.xyz/stats/' + addr, label: 'Ocean' } : { url: 'https://ocean.xyz/', label: 'Ocean' };
     if (host.indexOf('braiins') >= 0) return { url: 'https://braiins.com/pool', label: 'Braiins Pool' };
     if (host.indexOf('atlaspool') >= 0) return { url: 'https://atlaspool.io/', label: 'AtlasPool' };
+    if (host.indexOf('harlolabs') >= 0) return { url: 'https://pool.harlolabs.com/myaccount/workers', label: 'HarloLabs Pool' };
     if (isPrivateHost(host)) {
       const port = poolPortOf(poolURL);
       if (port >= 4331 && port <= 4337) return { url: 'http://' + host + ':4330/', label: 'HashChaser Pool' };

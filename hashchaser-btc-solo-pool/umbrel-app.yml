@@ -4,7 +4,7 @@ name: HashChaserUK BTC Pool
 tagline: Self-hosted Bitcoin solo & Trusted Pool Payout mining pool with Cosmos UI
 icon: https://raw.githubusercontent.com/tadets-hash/hcuk-umbrel-pool/main/assets/btc-pool-icon.png
 category: bitcoin
-version: "1.0.0-beta.13"
+version: "1.0.0-beta.14"
 port: 4330
 description: >-
   HashChaserUK BTC Pool ("Sortem Venor") is a self-hosted Bitcoin solo and
@@ -26,7 +26,7 @@ repo: https://github.com/tadets-hash/hcuk-umbrel-pool
 support: https://github.com/tadets-hash/hcuk-umbrel-pool/issues
 gallery: []
 releaseNotes: >-
-  v1.0.0-beta.13: Stratum V2 Noise NX write-deadline & concurrency fix — refreshes and clears TCP write deadlines on every SV2 frame write (fixing silent i/o timeout on SubmitShares.Success and SetTarget and eliminating the 45-90s AEAD nonce-drift disconnects on BitForge Standard and Extended channels).
+  v1.0.0-beta.14: Dual-protocol SV1 + SV2 auto-detect across all Stratum ports (:4331, :4333, :4335, :4337, keeping :4336 SV2 Solo alias), SV2 SetTarget previous-target grace window & damped VarDiff, live Cosmos share-pulse beams for SV2 rigs, unified difficulty-too-low reject tracking, Cosmos Multi-Axis 3D orbits with log-scaled hashrate speed, Fullscreen/Pure Space auto-hiding controls with discreet ghost exit, Cyber Teal hcukOS ecosystem aura, unified hcukPOOL wordmark branding, and built-in HarloLabs pool link mapping.
 dependencies:
   - bitcoin
 path: ""

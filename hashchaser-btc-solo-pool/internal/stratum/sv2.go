@@ -71,6 +71,8 @@ type sv2Session struct {
 	accepted       int64
 	rejected       int64
 	stale          int64
+	lastReject     string
+	lastRejectAt   time.Time
 	recentShares   []shareWindowItem
 }
 
@@ -289,6 +291,30 @@ func (s *sv2Session) sendSubmitError(seqNum uint32, code string) {
 	_ = s.writeFrame(SV2MsgSubmitSharesError, buf)
 }
 
+func (s *sv2Session) recordReject(now time.Time, worker, addr string, assignedDiff, shareDiff float64, stale bool, reason string) {
+	s.mu.Lock()
+	if stale {
+		s.stale++
+	} else {
+		s.rejected++
+	}
+	s.lastReject = reason
+	s.lastRejectAt = now
+	s.mu.Unlock()
+	_ = s.engine.db.RecordShare(storage.ShareInput{
+		Time:         now,
+		Worker:       worker,
+		Address:      addr,
+		PortName:     s.portSpec.Name,
+		AssignedDiff: assignedDiff,
+		ShareDiff:    shareDiff,
+		Accepted:     false,
+		Stale:        stale,
+		RejectReason: reason,
+		FamilyPool:   s.engine.PortIsFamily(s.portSpec.Name),
+	})
+}
+
 func (s *sv2Session) sendTarget(diff float64) {
 	target := bitcoin.DifficultyToTarget(diff)
 	var out [36]byte
@@ -480,19 +506,8 @@ func (s *sv2Session) handleSubmitShare(payload []byte, extended bool) {
 	worker := s.worker
 	addr := s.address
 	if !ok {
-		s.stale++
 		s.mu.Unlock()
-		_ = s.engine.db.RecordShare(storage.ShareInput{
-			Time:         now,
-			Worker:       worker,
-			Address:      addr,
-			PortName:     s.portSpec.Name,
-			AssignedDiff: diff,
-			ShareDiff:    0,
-			Accepted:     false,
-			Stale:        true,
-			RejectReason: "stale-share",
-		})
+		s.recordReject(now, worker, addr, diff, 0, true, "stale-share")
 		s.sendSubmitError(seqNum, "stale-share")
 		return
 	}
@@ -518,37 +533,15 @@ func (s *sv2Session) handleSubmitShare(payload []byte, extended bool) {
 	dedupKey := strconv.FormatUint(uint64(jobID), 10) + ":" + hex.EncodeToString(en2) + ":" + strconv.FormatUint(uint64(ntime), 16) + ":" + strconv.FormatUint(uint64(nonce), 16) + ":" + strconv.FormatUint(uint64(version), 16)
 	s.mu.Lock()
 	if _, dup := s.seenShares[dedupKey]; dup {
-		s.rejected++
 		s.mu.Unlock()
-		_ = s.engine.db.RecordShare(storage.ShareInput{
-			Time:         now,
-			Worker:       worker,
-			Address:      addr,
-			PortName:     s.portSpec.Name,
-			AssignedDiff: diff,
-			ShareDiff:    shareDiff,
-			Accepted:     false,
-			RejectReason: "duplicate-share",
-		})
+		s.recordReject(now, worker, addr, diff, shareDiff, false, "duplicate-share")
 		s.sendSubmitError(seqNum, "duplicate-share")
 		return
 	}
 	s.mu.Unlock()
 
 	if !isBlock && hashBig.Cmp(bitcoin.DifficultyToTarget(effectiveDiff)) > 0 {
-		s.mu.Lock()
-		s.rejected++
-		s.mu.Unlock()
-		_ = s.engine.db.RecordShare(storage.ShareInput{
-			Time:         now,
-			Worker:       worker,
-			Address:      addr,
-			PortName:     s.portSpec.Name,
-			AssignedDiff: diff,
-			ShareDiff:    shareDiff,
-			Accepted:     false,
-			RejectReason: "difficulty-too-low",
-		})
+		s.recordReject(now, worker, addr, diff, shareDiff, false, "difficulty-too-low")
 		s.sendSubmitError(seqNum, "difficulty-too-low")
 		return
 	}
@@ -561,7 +554,11 @@ func (s *sv2Session) handleSubmitShare(payload []byte, extended bool) {
 	if shareDiff > s.bestShare {
 		s.bestShare = shareDiff
 	}
-	s.recentShares = append(s.recentShares, shareWindowItem{ts: now, diff: effectiveDiff})
+	creditedDiff := effectiveDiff
+	if isBlock || shareDiff >= diff*0.999 {
+		creditedDiff = diff
+	}
+	s.recentShares = append(s.recentShares, shareWindowItem{ts: now, diff: creditedDiff})
 	uptimeSec := int64(now.Sub(s.connectedAt).Seconds())
 	if uptimeSec < 0 {
 		uptimeSec = 0
@@ -573,10 +570,11 @@ func (s *sv2Session) handleSubmitShare(payload []byte, extended bool) {
 		Worker:          worker,
 		Address:         addr,
 		PortName:        s.portSpec.Name,
-		AssignedDiff:    effectiveDiff,
+		AssignedDiff:    creditedDiff,
 		ShareDiff:       shareDiff,
 		Accepted:        true,
 		LatencyMs:       0.4,
+		FamilyPool:      s.engine.PortIsFamily(s.portSpec.Name),
 		WorkerUptimeSec: uptimeSec,
 	})
 
@@ -585,8 +583,17 @@ func (s *sv2Session) handleSubmitShare(payload []byte, extended bool) {
 	binary.LittleEndian.PutUint32(resp[0:4], s.channelID)
 	binary.LittleEndian.PutUint32(resp[4:8], seqNum)
 	binary.LittleEndian.PutUint32(resp[8:12], 1)
-	binary.LittleEndian.PutUint64(resp[12:20], uint64(math.Max(1, effectiveDiff)))
+	binary.LittleEndian.PutUint64(resp[12:20], uint64(math.Max(1, creditedDiff)))
 	_ = s.writeFrame(SV2MsgSubmitSharesSuccess, resp[:])
+
+	s.engine.emit(LiveEvent{
+		Type: "share",
+		Payload: map[string]any{
+			"worker":     worker,
+			"port":       s.portSpec.Name,
+			"share_diff": shareDiff,
+		},
+	})
 
 	if isBlock && s.engine.rpc != nil {
 		cbBlock := bitcoin.AssembleCoinbaseForBlock(job.coinb1, s.extranonce1, en2, job.coinb2, job.hasWitness)
@@ -665,7 +672,14 @@ func (s *sv2Session) maybeAdjustVarDiff() {
 		return
 	}
 	avgTime := elapsed / float64(s.sharesSinceVD)
-	newDiff := s.currentDiff * (vardiffTargetSec / avgTime)
+	ratio := vardiffTargetSec / avgTime
+	// Cap per-step factor to [0.5x .. 2.0x] so steady rigs converge smoothly without oscillating.
+	if ratio > 2.0 {
+		ratio = 2.0
+	} else if ratio < 0.5 {
+		ratio = 0.5
+	}
+	newDiff := s.currentDiff * ratio
 	minD, maxD := s.engine.diffLimits(s.portSpec)
 	if newDiff < minD {
 		newDiff = minD
@@ -680,7 +694,10 @@ func (s *sv2Session) maybeAdjustVarDiff() {
 	if changed {
 		if newDiff > s.currentDiff {
 			s.prevDiff = s.currentDiff
-			s.prevDiffUntil = time.Now().UTC().Add(60 * time.Second)
+			s.prevDiffUntil = time.Now().UTC().Add(45 * time.Second)
+		} else {
+			s.prevDiff = 0
+			s.prevDiffUntil = time.Time{}
 		}
 		s.currentDiff = newDiff
 	}
@@ -803,6 +820,8 @@ func (s *sv2Session) pushPreparedJob(prep *PreparedTemplate, clean bool) {
 	if clean {
 		s.jobs = make(map[uint32]*sv1Job)
 		s.seenShares = make(map[string]struct{})
+		s.prevDiff = 0
+		s.prevDiffUntil = time.Time{}
 	}
 	s.jobs[jobNum] = job
 	s.mu.Unlock()

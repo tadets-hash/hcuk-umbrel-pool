@@ -1,4 +1,4 @@
-// HashChaser Cosmos 3D Block & Orbit Renderer (v1.0.0-beta.13)
+// HashChaser Cosmos 3D Block & Orbit Renderer (v1.0.0-beta.14)
 (function () {
   const stars = Array.from({ length: 150 }, () => ({
     x: Math.random(),
@@ -48,6 +48,83 @@
     }
   }
 
+  // Distinct tilted 3D orbital planes per port type, capped at 4 unique axes per port
+  // so larger fleets stay clean and legible.
+  const PORT_AXES = {
+    Spark: [
+      { inc: 0.92, asc: -0.25 },
+      { inc: 1.18, asc: 0.48 },
+      { inc: 0.72, asc: -0.82 },
+      { inc: 1.30, asc: 1.12 }
+    ],
+    Orbit: [
+      { inc: 0.85, asc: 0.15 },
+      { inc: 1.12, asc: -0.58 },
+      { inc: 0.65, asc: 0.88 },
+      { inc: 1.26, asc: -1.18 }
+    ],
+    Supernova: [
+      { inc: 0.98, asc: -0.42 },
+      { inc: 1.22, asc: 0.65 },
+      { inc: 0.76, asc: 1.28 },
+      { inc: 1.34, asc: -1.02 }
+    ],
+    SV2: [
+      { inc: 0.88, asc: 0.34 },
+      { inc: 1.16, asc: -0.74 },
+      { inc: 0.68, asc: -0.14 },
+      { inc: 1.28, asc: 0.96 }
+    ],
+    Family: [
+      { inc: 0.94, asc: -0.52 },
+      { inc: 1.14, asc: 0.56 },
+      { inc: 0.74, asc: 1.08 },
+      { inc: 1.24, asc: -1.08 }
+    ]
+  };
+
+  function getPortAxes(portName) {
+    return PORT_AXES[portName] || PORT_AXES.Orbit;
+  }
+
+  function isHcukOS(ua) {
+    return /hcukos/i.test(String(ua || ''));
+  }
+
+  // Smooth log10(hashrate) angular speed factor with gentle soft clamp:
+  // ~0.35x for kH/s-MH/s, ~0.85x at 1 TH/s, ~1.15x at 6 TH/s, softly capped around ~1.55x for 125+ TH/s.
+  function hashrateSpeedFactor(hps) {
+    if (!hps || hps <= 0) return 0.55;
+    const logH = Math.log10(Math.max(1e3, hps));
+    if (logH <= 12.0) {
+      return 0.35 + ((logH - 3.0) / 9.0) * 0.50;
+    }
+    return 0.85 + 0.70 * Math.tanh((logH - 12.0) * 0.62);
+  }
+
+  // Project a 3D orbital point (radius R, angle ang, inclination inc, ascending node asc)
+  // into canvas (x, y) plus depth z and subtle perspective scale.
+  function projectOrbit3D(cx, cy, rx, ry, ang, inc, asc) {
+    const ox = Math.cos(ang) * rx;
+    const oy = Math.sin(ang) * rx;
+    const x1 = ox;
+    const y1 = oy * Math.cos(inc);
+    const z1 = oy * Math.sin(inc);
+    const cosA = Math.cos(asc), sinA = Math.sin(asc);
+    const x2 = x1 * cosA - y1 * sinA;
+    const y2 = (x1 * sinA + y1 * cosA) * Math.min(1, (ry / Math.max(1, rx)) * 1.45);
+    const z2 = z1;
+    const depthNorm = Math.max(-1, Math.min(1, z2 / Math.max(1, rx)));
+    const persp = 1 + depthNorm * 0.14;
+    return {
+      x: cx + x2 * persp,
+      y: cy + y2 * persp,
+      z: z2,
+      depthNorm: depthNorm,
+      scale: 0.84 + (depthNorm + 1) * 0.15
+    };
+  }
+
   // Map hashrate (H/s) to normalized orbit radius [0..1] on a log10 scale:
   // kH/s..GH/s rigs orbit closer in, multi-TH/s rigs orbit further out.
   function hashrateToNormR(hps, fallbackHash) {
@@ -59,15 +136,17 @@
     return Math.max(0.04, Math.min(0.98, norm));
   }
 
-  function getOrCreateOrbitState(workerName, hps) {
+  function getOrCreateOrbitState(workerName, hps, portName) {
     let st = workerOrbitState.get(workerName);
     const h = workerHash(workerName);
     const targetR = hashrateToNormR(hps, h);
+    const axes = getPortAxes(portName);
+    const axisIdx = (h >>> 4) % axes.length;
     if (!st) {
       const phase = ((h % 3600) / 3600) * Math.PI * 2;
-      const tilt = (((h >>> 8) % 200) / 200 - 0.5) * 0.44; // stable subtle orbital tilt [-0.22..+0.22]
-      const speed = 0.23 + ((1 - targetR) * 0.16) + (((h >>> 16) % 40) / 1000);
-      st = { phase, speed, tilt, normR: targetR, lastBest: 0 };
+      const tilt = (((h >>> 8) % 200) / 200 - 0.5) * 0.44; // flat-mode subtle tilt
+      const speed = 0.34 * hashrateSpeedFactor(hps);
+      st = { phase, ang: phase, speed, tilt, axisIdx, normR: targetR, lastBest: 0, lastFrameStamp: -1 };
       workerOrbitState.set(workerName, st);
     }
     return st;
@@ -128,6 +207,7 @@
       workerLabels: v.cosmos_worker_labels || 'always',
       sharePulses: v.cosmos_share_pulses !== false,
       orbitSpeed: v.cosmos_orbit_speed || 'normal',
+      orbitStyle: v.cosmos_orbit_style || (function(){ try { return localStorage.getItem('hcuk_cosmos_orbit_style'); } catch(_) { return null; } })() || 'multi3d',
       blockStyle: v.cosmos_block_style || 'gold',
       cubeMotion: v.cosmos_cube_motion || 'rotating',
       distantGroup: v.cosmos_distant_group || 'pool',
@@ -523,8 +603,8 @@
     // Dynamic perimeter anchors: keep classic 8 deep-space spots for <=8 groups,
     // and smoothly distribute 9..16+ groups around an outer perimeter ellipse without overlap.
     const baseAnchors = [
-      [0.12, 0.22], [0.88, 0.22], [0.12, 0.80], [0.88, 0.80],
-      [0.24, 0.14], [0.76, 0.14], [0.24, 0.86], [0.76, 0.86]
+      [0.12, 0.22], [0.88, 0.22], [0.12, 0.74], [0.88, 0.80],
+      [0.24, 0.14], [0.76, 0.14], [0.26, 0.79], [0.76, 0.86]
     ];
     let anchors;
     if (groups.length <= baseAnchors.length) {
@@ -550,7 +630,8 @@
       const sphereR = Math.max(10, Math.min(20, Math.min(W, H) * 0.02 * densityScale));
       const pad = sphereR * 2.4 + 12;
       const gx = Math.max(pad, Math.min(W - pad, W * ax + driftX * 0.75));
-      const gy = Math.max(pad, Math.min(H - pad, H * ay + driftY * 0.75));
+      const bottomPad = (gx < W * 0.46) ? Math.max(pad, 92) : pad;
+      const gy = Math.max(pad, Math.min(H - bottomPad, H * ay + driftY * 0.75));
       const col = distantColor(label);
       const orbitR = sphereR * 2.25;
       if (hitList) hitList.push({ kind: 'system', label: label, devices: devices, x: gx, y: gy, r: orbitR + 8 });
@@ -594,6 +675,15 @@
         const dy = gy + lx * sinR + ly * cosR;
         if (hitList) hitList.push({ kind: 'distant-miner', label: label, dev: dev, x: dx, y: dy, r: 12 });
 
+        if (isHcukOS(dev.model || dev.user_agent)) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(45, 212, 191, 0.75)';
+          ctx.lineWidth = 1.25;
+          ctx.beginPath();
+          ctx.arc(dx, dy, 6.8, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
         ctx.fillStyle = col + '40';
         ctx.beginPath();
         ctx.arc(dx, dy, 6.5, 0, Math.PI * 2);
@@ -801,25 +891,240 @@
     // Wider orbit guide rings (inner kH/s-GH/s -> outer multi-TH/s) so miners never crowd the central block
     const minRx = sz * 2.55, maxRx = Math.min(W * 0.45, sz * 3.92);
     const minRy = sz * 1.38, maxRy = Math.min(H * 0.41, sz * 2.12);
-    const rings = [
-      { rx: minRx, ry: minRy, rot: -0.16, color: 'rgba(56,189,248,0.24)' },
-      { rx: (minRx + maxRx) * 0.5, ry: (minRy + maxRy) * 0.5, rot: 0.12, color: 'rgba(247,147,26,0.28)' },
-      { rx: maxRx, ry: maxRy, rot: -0.06, color: 'rgba(168,85,247,0.24)' },
-    ];
-    for (const r of rings) {
+    const isMulti3D = visuals.orbitStyle !== 'flat';
+
+    // Orbiting miners (prepare projected positions BEFORE drawing central cube for true front/back depth sorting)
+    const portFiltered = !!(state.port_filter && state.port_filter !== 'all');
+    const haveMiners = !!(state.miners && state.miners.length > 0);
+    // Honest empty orbit when a specific port filter has 0 miners online (no fake placeholder orbs).
+    const miners = haveMiners
+      ? state.miners
+      : (portFiltered ? [] : [
+          { worker: 'Awaiting miners', port_name: 'Orbit', ambient: true },
+          { worker: 'Spark Ready', port_name: 'Spark', ambient: true },
+          { worker: 'SV2 Ready', port_name: 'SV2', ambient: true }
+        ]);
+
+    // Forget positions of miners no longer drawn, so old beams cannot start from hidden miners.
+    const drawnWorkers = new Set(miners.filter(m => !m.ambient && m.worker).map(m => m.worker));
+    for (const k of Array.from(workerPositions.keys())) {
+      if (!drawnWorkers.has(k)) workerPositions.delete(k);
+    }
+
+    const nowMs = Date.now();
+    const spMult = speedMultiplier(visuals.orbitSpeed);
+    const projectedMiners = [];
+    const activePlanes = new Map();
+
+    miners.forEach((m, idx) => {
+      const key = m.worker || ('ambient-' + idx);
+      const ost = getOrCreateOrbitState(key, m.hashrate_hps || 0, m.port_name);
+      const targetR = m.ambient
+        ? (idx / Math.max(1, miners.length - 1))
+        : hashrateToNormR(m.hashrate_hps || 0, workerHash(key));
+      const targetSpeed = 0.34 * hashrateSpeedFactor(m.hashrate_hps || 0);
+
+      // Advance angle & lerp radius/speed once per animation frame (avoid double-stepping when dash + fs both render)
+      if (ost.lastFrameStamp !== nowT) {
+        ost.normR += (targetR - ost.normR) * Math.min(1, dt * 1.8);
+        ost.speed += (targetSpeed - ost.speed) * Math.min(1, dt * 1.5);
+        ost.ang += dt * ost.speed * spMult;
+        ost.lastFrameStamp = nowT;
+      }
+
+      // Detect live individual miner personal best increase
+      if (!m.ambient && m.worker && m.best_share > 0) {
+        if (ost.lastBest > 0 && m.best_share > ost.lastBest * 1.0001) {
+          window.HCUK_TriggerMinerPB(m.worker, m.best_share);
+        }
+        ost.lastBest = m.best_share;
+      }
+
+      const rx = minRx + (maxRx - minRx) * ost.normR;
+      const ry = minRy + (maxRy - minRy) * ost.normR;
+      const ang = ost.ang;
+      const col = portColor(m.port_name);
+
+      let x, y, z, depthNorm, scale;
+      if (isMulti3D) {
+        const axes = getPortAxes(m.port_name);
+        const ax = axes[ost.axisIdx % axes.length];
+        const p = projectOrbit3D(cx, cy, rx, ry, ang, ax.inc, ax.asc);
+        x = p.x; y = p.y; z = p.z; depthNorm = p.depthNorm; scale = p.scale;
+        const planeKey = (m.port_name || 'Orbit') + ':' + (ost.axisIdx % axes.length);
+        if (!activePlanes.has(planeKey)) {
+          activePlanes.set(planeKey, { rx, ry, inc: ax.inc, asc: ax.asc, color: col });
+        }
+      } else {
+        const lx = Math.cos(ang) * rx;
+        const ly = Math.sin(ang) * ry;
+        const cosR = Math.cos(ost.tilt), sinR = Math.sin(ost.tilt);
+        x = cx + lx * cosR - ly * sinR;
+        y = cy + lx * sinR + ly * cosR;
+        z = Math.sin(ang) * ry;
+        depthNorm = Math.sin(ang);
+        scale = 1.0;
+      }
+
+      if (!m.ambient && m.worker) {
+        hits.push({ kind: 'miner', miner: m, x: x, y: y, r: 18 });
+        workerPositions.set(m.worker, {
+          x, y,
+          nx: (x - cx) / sz,
+          ny: (y - cy) / sz,
+          ringIdx: ost.normR < 0.33 ? 0 : (ost.normR < 0.66 ? 1 : 2),
+          ang,
+          port: m.port_name
+        });
+      }
+
+      projectedMiners.push({ m, ost, x, y, z, depthNorm, scale, ang, col });
+    });
+
+    function drawOrbitGuides(half) {
+      if (isMulti3D) {
+        const planes = activePlanes.size > 0
+          ? Array.from(activePlanes.values())
+          : [
+              { rx: minRx, ry: minRy, inc: 0.92, asc: -0.25, color: '#38BDF8' },
+              { rx: (minRx + maxRx) * 0.5, ry: (minRy + maxRy) * 0.5, inc: 0.85, asc: 0.15, color: '#F7931A' },
+              { rx: maxRx, ry: maxRy, inc: 1.16, asc: -0.74, color: '#22C55E' }
+            ];
+        const steps = 48;
+        for (const pl of planes) {
+          ctx.save();
+          ctx.strokeStyle = pl.color + (half === 'back' ? '22' : '38');
+          ctx.lineWidth = half === 'back' ? 0.9 : 1.1;
+          ctx.beginPath();
+          let started = false;
+          for (let i = 0; i <= steps; i++) {
+            const a = (i / steps) * Math.PI * 2;
+            const p = projectOrbit3D(cx, cy, pl.rx, pl.ry, a, pl.inc, pl.asc);
+            const inHalf = (half === 'back') ? (p.z < 0) : (p.z >= 0);
+            if (inHalf) {
+              if (!started) { ctx.moveTo(p.x, p.y); started = true; }
+              else ctx.lineTo(p.x, p.y);
+            } else {
+              started = false;
+            }
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
+      } else if (half === 'back') {
+        const rings = [
+          { rx: minRx, ry: minRy, rot: -0.16, color: 'rgba(56,189,248,0.24)' },
+          { rx: (minRx + maxRx) * 0.5, ry: (minRy + maxRy) * 0.5, rot: 0.12, color: 'rgba(247,147,26,0.28)' },
+          { rx: maxRx, ry: maxRy, rot: -0.06, color: 'rgba(168,85,247,0.24)' },
+        ];
+        for (const r of rings) {
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate(r.rot);
+          ctx.strokeStyle = r.color;
+          ctx.lineWidth = 1.05;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, r.rx, r.ry, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }
+
+    function drawSingleMiner(pm) {
+      const { m, x, y, depthNorm, scale, ang, col } = pm;
+      const depthAlpha = isMulti3D ? (0.72 + (depthNorm + 1) * 0.14) : 1.0;
+
+      // Check active individual miner Personal Best celebration (Forge Sparks)
+      const pbCel = (!m.ambient && m.worker) ? minerPBCelebrations.get(m.worker) : null;
+      if (pbCel && nowMs >= pbCel.expiresAt) {
+        minerPBCelebrations.delete(m.worker);
+      } else if (pbCel) {
+        const pGlow = 0.65 + 0.35 * Math.sin(nowT * 6.5);
+        ctx.save();
+        ctx.strokeStyle = 'rgba(253, 186, 77, ' + (0.85 * pGlow).toFixed(3) + ')';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.arc(x, y, (13 + pGlow * 5) * scale, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+        if (Math.random() < 0.55) {
+          const sa = Math.random() * Math.PI * 2;
+          const sp = 24 + Math.random() * 52;
+          forgeSparks.push({
+            x, y,
+            vx: Math.cos(sa) * sp,
+            vy: Math.sin(sa) * sp,
+            life: 0,
+            maxLife: 0.45 + Math.random() * 0.45,
+            color: Math.random() > 0.45 ? '#F7931A' : '#FEF08A',
+            size: 1.5 + Math.random() * 1.8
+          });
+          if (forgeSparks.length > 140) forgeSparks.shift();
+        }
+      }
+
+      // Cyber Teal (#2DD4BF) Ecosystem Aura for hcukOS rigs
+      if (!m.ambient && isHcukOS(m.user_agent)) {
+        const auraPulse = 0.72 + 0.28 * Math.sin(nowT * 2.8 + ang);
+        const auraR = 13.5 * scale;
+        ctx.save();
+        ctx.globalAlpha = depthAlpha;
+        const ag = ctx.createRadialGradient(x, y, 4 * scale, x, y, auraR * 1.35);
+        ag.addColorStop(0, 'rgba(45, 212, 191, ' + (0.28 * auraPulse).toFixed(3) + ')');
+        ag.addColorStop(0.65, 'rgba(45, 212, 191, ' + (0.12 * auraPulse).toFixed(3) + ')');
+        ag.addColorStop(1, 'rgba(45, 212, 191, 0)');
+        ctx.fillStyle = ag;
+        ctx.beginPath();
+        ctx.arc(x, y, auraR * 1.35, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(45, 212, 191, ' + (0.78 * auraPulse).toFixed(3) + ')';
+        ctx.lineWidth = 1.45;
+        ctx.beginPath();
+        ctx.arc(x, y, auraR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(r.rot);
-      ctx.strokeStyle = r.color;
-      ctx.lineWidth = 1.05;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, r.rx, r.ry, 0, 0, Math.PI * 2);
-      ctx.stroke();
+      ctx.globalAlpha = depthAlpha;
+      if (isMulti3D && Math.abs(scale - 1) > 0.01) {
+        ctx.translate(x, y);
+        ctx.scale(scale, scale);
+        drawMinerObject(ctx, 0, 0, col, visuals.objectStyle, m.port_name, ang);
+      } else {
+        drawMinerObject(ctx, x, y, col, visuals.objectStyle, m.port_name, ang);
+      }
       ctx.restore();
+
+      // Worker labels (+ PB badge when celebrating)
+      if (!m.ambient && !isPure && !fsLabelsOff) {
+        const distPtr = Math.hypot(ptr.x - x, ptr.y - y);
+        const hovered = distPtr < 28;
+        const showLabel = visuals.workerLabels === 'always' || (visuals.workerLabels === 'hover' && hovered) || !!pbCel;
+        if (showLabel) {
+          ctx.save();
+          ctx.globalAlpha = hovered ? 1.0 : depthAlpha;
+          ctx.textAlign = 'center';
+          ctx.fillStyle = hovered ? '#FFFFFF' : '#E2E8F0';
+          ctx.font = (fullscreen ? '700 12px' : '600 10.5px') + ' Inter, sans-serif';
+          ctx.fillText(m.worker, x, y + (fullscreen ? 21 : 18) * scale);
+          if (pbCel) {
+            ctx.fillStyle = '#FDBA4D';
+            ctx.font = '700 9.5px "JetBrains Mono", monospace';
+            ctx.fillText('★ PB ' + fmtDiff(pbCel.diff), x, y - 16 * scale);
+          }
+          if (fullscreen && m.hashrate_hps > 0) {
+            ctx.fillStyle = col;
+            ctx.font = '600 10.5px "JetBrains Mono", monospace';
+            ctx.fillText(fmtHashShort(m.hashrate_hps), x, y + 34 * scale);
+          }
+          ctx.restore();
+        }
+      }
     }
 
     // Global Pool Best-Share Shooting Star / Comet celebration across Cosmos backdrop
-    const nowMs = Date.now();
     if (state && state.best_share > 0) {
       if (!poolBestInitialized) {
         lastKnownPoolBest = state.best_share;
@@ -833,7 +1138,6 @@
       poolPBCelebration = null;
     }
     if (poolPBCelebration) {
-      // Periodic bright comet streak across backdrop + subtle forcefield golden pulse
       if (nowMs >= (poolPBCelebration.nextCometAt || 0)) {
         poolPBCelebration.nextCometAt = nowMs + 3400;
         const fromLeft = Math.random() > 0.3;
@@ -874,7 +1178,13 @@
       ctx.restore();
     }
 
-    // Central 3D rotating (or static) Bitcoin block + force field
+    // 1) Back-half orbit guides + miners passing BEHIND the central BTC block cube
+    drawOrbitGuides('back');
+    const backMiners = projectedMiners.filter(pm => isMulti3D && pm.z < 0).sort((a, b) => a.z - b.z);
+    const frontMiners = projectedMiners.filter(pm => !isMulti3D || pm.z >= 0).sort((a, b) => a.z - b.z);
+    for (const pm of backMiners) drawSingleMiner(pm);
+
+    // 2) Central 3D rotating (or static) Bitcoin block + force field
     drawBlockCube(ctx, cx, cy, sz, state, visuals, shieldIntegrity, nowT, !!maturity);
 
     // Draw outer shield impact ripples (port-coloured glowing arcs on the outer forcefield ring!)
@@ -892,21 +1202,15 @@
 
       ctx.save();
       ctx.strokeStyle = rp.color;
-      ctx.globalAlpha = alpha * 0.92;
-      ctx.lineWidth = 3.2 * (1 - rp.t * 0.5);
+      ctx.globalAlpha = alpha * 0.95;
+      ctx.lineWidth = 3.6 - rp.t * 1.8;
       ctx.beginPath();
-      ctx.arc(cx, cy, shieldR, rp.angle - spread, rp.angle + spread);
-      ctx.stroke();
-
-      ctx.globalAlpha = alpha * 0.55;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.arc(ix, iy, 5 + rp.t * 22, 0, Math.PI * 2);
+      ctx.arc(cx, cy, shieldR + rp.t * 5, rp.angle - spread, rp.angle + spread);
       ctx.stroke();
 
       const ig = ctx.createRadialGradient(ix, iy, 1, ix, iy, 14 * (1 - rp.t * 0.4));
       ig.addColorStop(0, '#FFFFFF');
-      ig.addColorStop(0.35, rp.color);
+      ig.addColorStop(0.45, rp.color);
       ig.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.globalAlpha = alpha * 0.95;
       ctx.fillStyle = ig;
@@ -938,24 +1242,6 @@
       ctx.restore();
     }
 
-    // Orbiting miners (unified orbital direction)
-    const portFiltered = !!(state.port_filter && state.port_filter !== 'all');
-    const haveMiners = !!(state.miners && state.miners.length > 0);
-    // Honest empty orbit when a specific port filter has 0 miners online (no fake placeholder orbs).
-    const miners = haveMiners
-      ? state.miners
-      : (portFiltered ? [] : [
-          { worker: 'Awaiting miners', port_name: 'Orbit', ambient: true },
-          { worker: 'Spark Ready', port_name: 'Spark', ambient: true },
-          { worker: 'SV2 Ready', port_name: 'SV2', ambient: true }
-        ]);
-
-    // Forget positions of miners no longer drawn, so old beams cannot start from hidden miners.
-    const drawnWorkers = new Set(miners.filter(m => !m.ambient && m.worker).map(m => m.worker));
-    for (const k of Array.from(workerPositions.keys())) {
-      if (!drawnWorkers.has(k)) workerPositions.delete(k);
-    }
-
     if (!haveMiners && portFiltered && !isPure) {
       ctx.save();
       ctx.textAlign = 'center';
@@ -965,100 +1251,9 @@
       ctx.restore();
     }
 
-    miners.forEach((m, idx) => {
-      const key = m.worker || ('ambient-' + idx);
-      const ost = getOrCreateOrbitState(key, m.hashrate_hps || 0);
-      const targetR = m.ambient
-        ? (idx / Math.max(1, miners.length - 1))
-        : hashrateToNormR(m.hashrate_hps || 0, workerHash(key));
-      // Smoothly lerp orbit radius so hashrate fluctuations glide smoothly with zero jumping
-      ost.normR += (targetR - ost.normR) * Math.min(1, dt * 1.8);
-
-      // Detect live individual miner personal best increase
-      if (!m.ambient && m.worker && m.best_share > 0) {
-        if (ost.lastBest > 0 && m.best_share > ost.lastBest * 1.0001) {
-          window.HCUK_TriggerMinerPB(m.worker, m.best_share);
-        }
-        ost.lastBest = m.best_share;
-      }
-
-      const rx = minRx + (maxRx - minRx) * ost.normR;
-      const ry = minRy + (maxRy - minRy) * ost.normR;
-      const ang = simTime * ost.speed + ost.phase;
-      const lx = Math.cos(ang) * rx;
-      const ly = Math.sin(ang) * ry;
-      const cosR = Math.cos(ost.tilt), sinR = Math.sin(ost.tilt);
-      const x = cx + lx * cosR - ly * sinR;
-      const y = cy + lx * sinR + ly * cosR;
-      const col = portColor(m.port_name);
-
-      if (!m.ambient && m.worker) {
-        hits.push({ kind: 'miner', miner: m, x: x, y: y, r: 18 });
-        workerPositions.set(m.worker, {
-          x, y,
-          nx: (x - cx) / sz,
-          ny: (y - cy) / sz,
-          ringIdx: ost.normR < 0.33 ? 0 : (ost.normR < 0.66 ? 1 : 2),
-          ang,
-          port: m.port_name
-        });
-      }
-
-      // Check active individual miner Personal Best celebration (Forge Sparks)
-      const pbCel = (!m.ambient && m.worker) ? minerPBCelebrations.get(m.worker) : null;
-      if (pbCel && nowMs >= pbCel.expiresAt) {
-        minerPBCelebrations.delete(m.worker);
-      } else if (pbCel) {
-        // Golden pulsing halo + emit burnt-orange & gold Forge Sparks directly off the miner's dot
-        const pGlow = 0.65 + 0.35 * Math.sin(nowT * 6.5);
-        ctx.save();
-        ctx.strokeStyle = 'rgba(253, 186, 77, ' + (0.85 * pGlow).toFixed(3) + ')';
-        ctx.lineWidth = 2.0;
-        ctx.beginPath();
-        ctx.arc(x, y, 13 + pGlow * 5, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-        if (Math.random() < 0.55) {
-          const sa = Math.random() * Math.PI * 2;
-          const sp = 24 + Math.random() * 52;
-          forgeSparks.push({
-            x, y,
-            vx: Math.cos(sa) * sp,
-            vy: Math.sin(sa) * sp,
-            life: 0,
-            maxLife: 0.45 + Math.random() * 0.45,
-            color: Math.random() > 0.45 ? '#F7931A' : '#FEF08A',
-            size: 1.5 + Math.random() * 1.8
-          });
-          if (forgeSparks.length > 140) forgeSparks.shift();
-        }
-      }
-
-      drawMinerObject(ctx, x, y, col, visuals.objectStyle, m.port_name, ang);
-
-      // Worker labels (+ PB badge when celebrating)
-      if (!m.ambient && !isPure && !fsLabelsOff) {
-        const distPtr = Math.hypot(ptr.x - x, ptr.y - y);
-        const hovered = distPtr < 28;
-        const showLabel = visuals.workerLabels === 'always' || (visuals.workerLabels === 'hover' && hovered) || !!pbCel;
-        if (showLabel) {
-          ctx.textAlign = 'center';
-          ctx.fillStyle = hovered ? '#FFFFFF' : '#E2E8F0';
-          ctx.font = (fullscreen ? '700 12px' : '600 10.5px') + ' Inter, sans-serif';
-          ctx.fillText(m.worker, x, y + (fullscreen ? 21 : 18));
-          if (pbCel) {
-            ctx.fillStyle = '#FDBA4D';
-            ctx.font = '700 9.5px "JetBrains Mono", monospace';
-            ctx.fillText('★ PB ' + fmtDiff(pbCel.diff), x, y - 16);
-          }
-          if (fullscreen && m.hashrate_hps > 0) {
-            ctx.fillStyle = col;
-            ctx.font = '600 10.5px "JetBrains Mono", monospace';
-            ctx.fillText(fmtHashShort(m.hashrate_hps), x, y + 34);
-          }
-        }
-      }
-    });
+    // 3) Front-half orbit guides + miners passing IN FRONT of the central BTC block cube
+    drawOrbitGuides('front');
+    for (const pm of frontMiners) drawSingleMiner(pm);
 
     // Update & render Forge Sparks particles
     for (let i = forgeSparks.length - 1; i >= 0; i--) {
@@ -1255,6 +1450,7 @@
       cosmos_worker_labels: 'always',
       cosmos_share_pulses: true,
       cosmos_orbit_speed: 'normal',
+      cosmos_orbit_style: 'multi3d',
       cosmos_block_style: 'gold',
       cosmos_cube_motion: 'rotating',
       cosmos_distant_group: 'pool',
@@ -1342,6 +1538,7 @@
         name: m.worker,
         ip: m.remote_ip,
         model: m.user_agent || m.port_name,
+        hcukOS: isHcukOS(m.user_agent),
         hashrate: m.hashrate_hps > 0 ? fmtHashShort(m.hashrate_hps) : '',
         pool: activePoolLink('', m.address, true)
       }];

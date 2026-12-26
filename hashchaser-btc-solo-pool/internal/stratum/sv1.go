@@ -521,7 +521,7 @@ func (s *sv1Session) handleSubmit(req sv1Request) {
 	// Check share target (with tiny 0.1% float tolerance)
 	isBlock := hashBig.Cmp(blockTarget) <= 0
 	if !isBlock && hashBig.Cmp(shareTarget) > 0 && shareDiff < assignedDiff*0.999 {
-		s.recordReject(worker, addr, assignedDiff, false, "low-difficulty-share", latencyMs)
+		s.recordReject(worker, addr, assignedDiff, false, "difficulty-too-low", latencyMs)
 		s.sendResult(req.ID, false, []any{23, "low difficulty share", nil})
 		return
 	}

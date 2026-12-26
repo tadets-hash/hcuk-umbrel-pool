@@ -128,8 +128,45 @@ function roleBadge(role) {
 document.querySelectorAll('#mainTabs .tab').forEach(b => {
   b.addEventListener('click', () => switchPage(b.dataset.page));
 });
-document.getElementById('btnEnterFs').addEventListener('click', () => switchPage('fullscreen'));
-document.getElementById('btnExitFs').addEventListener('click', () => document.getElementById('fsOverlay').classList.remove('on'));
+let fsIdleTimer = null;
+function wakeFsControls() {
+  const ov = document.getElementById('fsOverlay');
+  if (!ov || !ov.classList.contains('on')) return;
+  ov.classList.remove('fs-idle');
+  if (fsIdleTimer) clearTimeout(fsIdleTimer);
+  fsIdleTimer = setTimeout(() => {
+    if (ov.classList.contains('on')) ov.classList.add('fs-idle');
+  }, 3500);
+}
+function closeFsOverlay() {
+  const ov = document.getElementById('fsOverlay');
+  if (ov) {
+    ov.classList.remove('on');
+    ov.classList.remove('fs-idle');
+  }
+  if (fsIdleTimer) { clearTimeout(fsIdleTimer); fsIdleTimer = null; }
+}
+(function () {
+  const ov = document.getElementById('fsOverlay');
+  if (!ov) return;
+  ['mousemove', 'pointermove', 'touchstart', 'click'].forEach(ev => {
+    ov.addEventListener(ev, wakeFsControls, { passive: true });
+  });
+  document.addEventListener('keydown', (e) => {
+    if (!ov.classList.contains('on')) return;
+    if (e.key === 'Escape') {
+      if (ov.classList.contains('fs-idle')) {
+        wakeFsControls();
+      } else {
+        closeFsOverlay();
+      }
+      return;
+    }
+    wakeFsControls();
+  });
+})();
+document.getElementById('btnEnterFs').addEventListener('click', () => { switchPage('fullscreen'); wakeFsControls(); });
+document.getElementById('btnExitFs').addEventListener('click', closeFsOverlay);
 // beta.5: lock page scrolling (and hide the grey right scrollbar) whenever Cosmos Fullscreen is showing.
 (function () {
   const ov = document.getElementById('fsOverlay');
@@ -142,11 +179,12 @@ document.getElementById('btnExitFs').addEventListener('click', () => document.ge
   document.addEventListener('fullscreenchange', sync);
   sync();
 })();
-document.getElementById('btnPureSpace').addEventListener('click', () => document.getElementById('fsOverlay').classList.toggle('pure'));
+document.getElementById('btnPureSpace').addEventListener('click', () => { document.getElementById('fsOverlay').classList.toggle('pure'); wakeFsControls(); });
 document.getElementById('btnFsLabels').addEventListener('click', () => {
   const ov = document.getElementById('fsOverlay');
   const off = ov.classList.toggle('no-labels');
   document.getElementById('btnFsLabels').textContent = off ? 'Labels: OFF' : 'Labels: ON';
+  wakeFsControls();
 });
 
 // Orbit / Minimalist toggle
@@ -284,6 +322,7 @@ async function loadDashboard() {
         cosmos_worker_labels: st.cosmos_worker_labels || 'always',
         cosmos_share_pulses: st.cosmos_share_pulses !== false,
         cosmos_orbit_speed: st.cosmos_orbit_speed || 'normal',
+        cosmos_orbit_style: st.cosmos_orbit_style || localStorage.getItem('hcuk_cosmos_orbit_style') || 'multi3d',
         cosmos_block_style: st.cosmos_block_style || 'gold',
         cosmos_cube_motion: st.cosmos_cube_motion || 'rotating',
         cosmos_distant_group: st.cosmos_distant_group || 'pool',
@@ -738,11 +777,12 @@ function renderConnectGuide() {
   const recURL = (recName === 'SV2' ? 'stratum2+tcp://' : 'stratum+tcp://') + host + ':' + recPort;
   const ex = document.getElementById('connectModeExplain');
   if (ex) {
+    const sv2Key = (lastDash && lastDash.sv2_authority_pubkey) ? ('<div style="margin-top:8px;max-width:520px"><div class="dim" style="font-size:10.5px;margin-bottom:3px"><b>All ports auto-detect SV1 &amp; SV2</b> · Noise NX Authority Public Key (for SV2 on any port):</div><div style="display:flex;gap:6px"><input type="text" readonly value="' + escHtml(lastDash.sv2_authority_pubkey) + '" class="mono" style="width:100%;font-size:10.5px;padding:5px 8px" /><button class="btn sm" data-copy="' + escHtml(lastDash.sv2_authority_pubkey) + '" onclick="copyText(this.dataset.copy, this)">Copy</button></div></div>') : '';
     const copyRow = '<div style="display:flex;gap:6px;max-width:520px;margin-top:6px"><input type="text" readonly value="' + recURL + '" class="mono" style="width:100%;font-size:11.5px;padding:6px 8px" />' +
       '<button class="btn sm" data-copy="' + recURL + '" onclick="copyText(this.dataset.copy, this)">Copy</button></div>';
     if (connectMode === 'solo') {
       ex.innerHTML = '<b class="org">Solo:</b> if your miner finds a block on a <b>Solo</b> port, <b>100% of the block reward + fees</b> is paid directly to the Bitcoin address you use as the Stratum username. ' +
-        'Recommended Solo port: <b>' + portLabel(recName) + ' :' + recPort + '</b>. Currently Solo: ' + (soloPorts.map(n => portLabel(n) + ' :' + portNums[n]).join(', ') || 'none') + '.' + copyRow;
+        'Recommended Solo port: <b>' + portLabel(recName) + ' :' + recPort + '</b>. Currently Solo: ' + (soloPorts.map(n => portLabel(n) + ' :' + portNums[n]).join(', ') || 'none') + '.' + copyRow + sv2Key;
     } else {
       const mode = ((lastDash && lastDash.settings) || {}).family_mode || '';
       ex.innerHTML = '<b class="pink">Trusted Pool Payout:</b> if any miner on a <b>Trusted Pool</b> port finds a block, the reward is split <b>inside the coinbase transaction</b> between the trusted members, using the Trusted Pool mode chosen in Settings ' +
@@ -751,15 +791,15 @@ function renderConnectGuide() {
         'Recommended Trusted Pool port: <b>' + portLabel(recName) + ' :' + recPort + '</b>' + (famPorts.length ? '' : ' <span style="color:var(--red)">(no port is currently set to Trusted Pool — set one in Settings)</span>') +
         '. Currently Trusted Pool: ' + (famPorts.map(n => portLabel(n) + ' :' + portNums[n]).join(', ') || 'none') +
         (mode ? '' : '. <span style="color:var(--red)">Port :4337 stays closed until a Trusted Pool mode is selected in Settings.</span>') +
-        ' Check the exact split any time on the <a href="#" onclick="switchPage(\'coinbase\');return false" class="org">Coinbase</a> tab.' + copyRow;
+        ' Check the exact split any time on the <a href="#" onclick="switchPage(\'coinbase\');return false" class="org">Coinbase</a> tab.' + copyRow + sv2Key;
     }
   }
   const cards = [
-    { name: 'Spark', port: 4331, proto: 'SV1', cls: 'spark', best: 'ESP32, NerdMiners, CYDs', diff: 'Low VarDiff (KH/s–MH/s)' },
-    { name: 'Orbit', port: 4333, proto: 'SV1', cls: 'orbit', best: 'Bitaxe, NerdQX, Nano 3S, Avalons', diff: 'Auto-VarDiff (TH/s home ASICs)' },
-    { name: 'Supernova', port: 4335, proto: 'SV1', cls: 'nova', best: 'High-hashrate rentals / PH/s rigs', diff: 'High VarDiff (default OFF)' },
-    { name: 'SV2', port: 4336, proto: 'SV2', cls: 'sv2', best: 'Native Stratum V2 miners', diff: 'Auto-VarDiff (KH/s → PH/s)' },
-    { name: 'Family', port: 4337, proto: 'SV1', cls: 'family', best: 'Trusted Pool Payout', diff: 'Solo / PROP / PPLNS / Bonus (closed until mode set)' }
+    { name: 'Spark', port: 4331, proto: 'SV1+SV2', cls: 'spark', best: 'ESP32, NerdMiners, CYDs (SV1 & SV2 auto-detect)', diff: 'Low VarDiff (KH/s–MH/s)' },
+    { name: 'Orbit', port: 4333, proto: 'SV1+SV2', cls: 'orbit', best: 'Bitaxe, NerdQX, Nano 3S, BitForge (SV1 & SV2 auto-detect)', diff: 'Auto-VarDiff (TH/s home ASICs)' },
+    { name: 'Supernova', port: 4335, proto: 'SV1+SV2', cls: 'nova', best: 'High-hashrate rentals / PH/s rigs (SV1 & SV2 auto-detect)', diff: 'High VarDiff (default OFF)' },
+    { name: 'SV2', port: 4336, proto: 'SV2', cls: 'sv2', best: 'Dedicated Stratum V2 Solo alias (backwards-compatible)', diff: 'Auto-VarDiff (KH/s → PH/s)' },
+    { name: 'Family', port: 4337, proto: 'SV1+SV2', cls: 'family', best: 'Trusted Pool Payout (SV1 & SV2 auto-detect)', diff: 'Solo / PROP / PPLNS / Bonus (closed until mode set)' }
   ];
   document.getElementById('connectCards').innerHTML = cards.map(c => {
     const on = ports[c.name];
@@ -879,6 +919,7 @@ async function loadSettings() {
   if (fspEl) fspEl.checked = s.fast_switch_empty_preview === true;
   document.getElementById('setCosmosObjectStyle').value = s.cosmos_object_style || 'auto';
   document.getElementById('setCosmosWorkerLabels').value = s.cosmos_worker_labels || 'always';
+  const osEl = document.getElementById('setCosmosOrbitStyle'); if (osEl) osEl.value = s.cosmos_orbit_style || localStorage.getItem('hcuk_cosmos_orbit_style') || 'multi3d';
   document.getElementById('setCosmosOrbitSpeed').value = s.cosmos_orbit_speed || 'normal';
   document.getElementById('setCosmosBlockStyle').value = s.cosmos_block_style || 'gold';
   document.getElementById('setCosmosCubeMotion').value = s.cosmos_cube_motion || 'rotating';
@@ -983,6 +1024,7 @@ async function saveSettings() {
     fast_switch_empty_preview: !!(document.getElementById('setFastSwitchPreview') || {}).checked,
     cosmos_object_style: document.getElementById('setCosmosObjectStyle').value,
     cosmos_worker_labels: document.getElementById('setCosmosWorkerLabels').value,
+    cosmos_orbit_style: (function(){ const v = (document.getElementById('setCosmosOrbitStyle') || {}).value || 'multi3d'; try { localStorage.setItem('hcuk_cosmos_orbit_style', v); } catch(_){} return v; })(),
     cosmos_orbit_speed: document.getElementById('setCosmosOrbitSpeed').value,
     cosmos_block_style: document.getElementById('setCosmosBlockStyle').value,
     cosmos_cube_motion: document.getElementById('setCosmosCubeMotion').value,
