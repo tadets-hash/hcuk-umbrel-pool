@@ -68,6 +68,15 @@ func NewServer(cfg config.Config, db *storage.DB, engine *stratum.PoolEngine, sc
 	if err != nil {
 		log.Fatalf("embed static sub: %v", err)
 	}
+	mux.HandleFunc("/favicon.ico", func(w http.ResponseWriter, r *http.Request) {
+		if b, err := fs.ReadFile(sub, "logo.png"); err == nil {
+			w.Header().Set("Content-Type", "image/png")
+			w.Header().Set("Cache-Control", "public, max-age=86400")
+			_, _ = w.Write(b)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	fileServer := http.FileServer(http.FS(sub))
 	mux.Handle("/", fileServer)
 

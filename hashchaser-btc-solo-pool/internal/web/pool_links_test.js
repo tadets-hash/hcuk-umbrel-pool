@@ -81,6 +81,19 @@ eq('directpool unchanged', resolve('stratum.directpool.io:3333', btc, false, [],
 eq('on this pool unchanged', resolve('', btc, true, overrides, loc),
   'http://pool.local:4330/', 'HashChaser Pool');
 
+eq('rabidmining z0', resolve('stratum+tcp://z0.rabidmining.com:3333', btc + '.CYD01', false, [], loc),
+  'https://pool.rabidmining.com/z0#mystats', 'Rabid Pool (Z0)');
+eq('rabidmining btc', resolve('btc.rabidmining.com:3333', btc, false, [], loc),
+  'https://pool.rabidmining.com/btc#mystats', 'Rabid Pool (BTC)');
+eq('rabidmining root', resolve('pool.rabidmining.com:3333', btc, false, [], loc),
+  'https://pool.rabidmining.com/', 'Rabid Pool');
+const unk = resolve('stratum.unknown-pool.example:3333', btc, false, [], loc);
+eq('unknown stratum host not dead link', unk, '', 'stratum.unknown-pool.example');
+if (!unk || !unk.unmapped) {
+  failed++;
+  console.error('FAIL unknown host unmapped flag', unk);
+}
+
 if (failed) {
   console.error(failed + ' failed');
   process.exit(1);

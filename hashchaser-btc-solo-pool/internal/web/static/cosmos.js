@@ -1561,10 +1561,16 @@
           const targetAttr = isLocal ? '' : ' target="_blank" rel="noopener"';
           return '<a class="cp-pool" href="' + escHtml(p.link.url) + '"' + targetAttr + '>' + escHtml(text) + '</a>';
         }
-        return '<span class="cp-none">' + escHtml(text) + '</span>';
+        return '<span class="cp-none" title="Stratum host — set a custom web URL in Settings → Pool Link Overrides">' + escHtml(text) + ' (set link in Settings)</span>';
       }).join('');
     } else {
-      poolHtml = row.pool ? ('<a class="cp-pool" href="' + escHtml(row.pool.url) + '" target="_blank" rel="noopener">Active Pool · ' + escHtml(row.pool.label) + '</a>') : '<span class="cp-none">Pool unknown</span>';
+      if (row.pool && row.pool.url) {
+        poolHtml = '<a class="cp-pool" href="' + escHtml(row.pool.url) + '" target="_blank" rel="noopener">Active Pool · ' + escHtml(row.pool.label) + '</a>';
+      } else if (row.pool && row.pool.label) {
+        poolHtml = '<span class="cp-none" title="Stratum host — set a custom web URL in Settings → Pool Link Overrides">Pool · ' + escHtml(row.pool.label) + ' (set link in Settings)</span>';
+      } else {
+        poolHtml = '<span class="cp-none">Pool unknown</span>';
+      }
     }
     return '<div class="cp-miner"><div class="cp-name">' + escHtml(row.name || row.ip || 'Miner') + '</div>' +
       '<div class="cp-meta">' + escHtml([row.ip, row.model, row.hashrate].filter(Boolean).join(' · ')) + '</div>' +

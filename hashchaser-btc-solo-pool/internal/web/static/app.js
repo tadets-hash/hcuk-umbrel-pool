@@ -318,8 +318,10 @@ async function loadDashboard() {
 
     // 6 KPIs
     const k = d.kpis;
+    const hasStaleOrRej = k.share_health && ((k.share_health.stale || 0) + (k.share_health.rejected || 0) > 0);
     document.getElementById('kpiHashrate').innerHTML = fmtHashrate(k.pool_hashrate_hps);
-    document.getElementById('kpiMinersOnline').textContent = '10m avg · ' + k.online_miners + ' miner' + (k.online_miners === 1 ? '' : 's') + ' online';
+    document.getElementById('kpiMinersOnline').textContent = '10m avg · ' + k.online_miners + ' miner' + (k.online_miners === 1 ? '' : 's') + ' online' +
+      ((k.pool_hashrate_hps <= 0 && k.online_miners > 0 && hasStaleOrRej) ? ' · no accepted shares' : '');
     document.getElementById('kpiBestShare').textContent = fmtDiff(k.pool_best_share);
     document.getElementById('kpiBestPct').textContent = (k.best_pct_of_diff || 0).toFixed(4) + '% of diff';
     document.getElementById('kpiBestWorker').textContent = k.pool_best_worker ? ('by ' + k.pool_best_worker) : '';
@@ -419,7 +421,7 @@ async function loadDashboard() {
         return '<tr>' +
           '<td><b>' + m.worker + '</b> <span class="mono dim" style="font-size:11px">' + m.short_address + '</span><br><span class="dim" style="font-size:10.5px">' + (m.user_agent || m.address_type) + '</span></td>' +
           '<td>' + portBadge(m.port_name) + '</td>' +
-          '<td class="mono">' + fmtHashrate(m.hashrate_hps) + '</td>' +
+          '<td class="mono">' + fmtHashrate(m.hashrate_hps) + ((m.hashrate_hps <= 0 && ((m.stale || 0) + (m.rejected || 0) > 0)) ? ' <span class="badge b-off" style="font-size:9.5px" title="Submitting shares, none accepted in last 10m">no accepted</span>' : '') + '</td>' +
           '<td class="mono" style="font-size:11.5px"><span class="grn">' + m.accepted + '</span>/<span style="color:var(--red)">' + m.rejected + '</span>/<span class="org">' + m.stale + '</span> · ' + (m.avg_latency_ms || 0).toFixed(1) + 'ms</td>' +
           '<td class="mono muted">' + up + '</td>' +
           '</tr>';
@@ -1498,7 +1500,7 @@ function renderClientsTable(clients) {
       '<td><b>' + escHtml(c.worker || (c.authorized ? '(no worker)' : 'connecting…')) + '</b><br><span class="mono dim" style="font-size:10.5px">' + escHtml(c.short_address || '') + '</span></td>' +
       '<td class="mono">' + escHtml(c.remote_ip) + '</td>' +
       '<td>' + portBadge(c.port_name) + ' <span class="mono dim">:' + c.port + '</span> ' + roleBadge(c.port_role) + '</td>' +
-      '<td class="mono">' + fmtHashrate(c.hashrate_hps) + '</td>' +
+      '<td class="mono">' + fmtHashrate(c.hashrate_hps) + ((c.hashrate_hps <= 0 && rej > 0) ? ' <span class="badge b-off" style="font-size:9.5px" title="Submitting shares, none accepted in last 10m">no accepted</span>' : '') + '</td>' +
       '<td class="mono">' + fmtVDiff(c.current_diff) + (c.low_hash_profile ? ' <span class="badge b-spark" title="Gentle ESP32/NerdMiner VarDiff profile">ESP32</span>' : '') + '</td>' +
       '<td class="mono muted">' + fmtAge(c.last_share_age_s) + '</td>' +
       '<td class="mono"><span class="grn">' + c.accepted + '</span> / <span style="color:var(--red)">' + rej + '</span> <span class="dim">(' + Number(c.reject_pct || 0).toFixed(1) + '%)</span></td>' +

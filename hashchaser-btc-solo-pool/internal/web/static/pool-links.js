@@ -1,4 +1,4 @@
-// HashChaser Cosmos Active Pool link resolver (v1.0.0-beta.14)
+// HashChaser Cosmos Active Pool link resolver (v1.0.0-beta.15)
 // Shared by the Cosmos quick-link popover. Custom overrides come from Settings.
 (function (root) {
   function stripWorker(user) {
@@ -128,6 +128,14 @@
     if (host.indexOf('braiins') >= 0) return { url: 'https://braiins.com/pool', label: 'Braiins Pool' };
     if (host.indexOf('atlaspool') >= 0) return { url: 'https://atlaspool.io/', label: 'AtlasPool' };
     if (host.indexOf('harlolabs') >= 0) return { url: 'https://pool.harlolabs.com/myaccount/workers', label: 'HarloLabs Pool' };
+    if (host === 'rabidmining.com' || host.endsWith('.rabidmining.com')) {
+      const sub = host.endsWith('.rabidmining.com') ? host.slice(0, -'.rabidmining.com'.length) : '';
+      const coin = (sub && sub.indexOf('.') === -1 && sub !== 'pool' && sub !== 'www' && sub !== 'stratum') ? sub : '';
+      if (coin) {
+        return { url: 'https://pool.rabidmining.com/' + encodeURIComponent(coin) + '#mystats', label: 'Rabid Pool (' + coin.toUpperCase() + ')' };
+      }
+      return { url: 'https://pool.rabidmining.com/', label: 'Rabid Pool' };
+    }
     if (isPrivateHost(host)) {
       const port = poolPortOf(poolURL);
       if (port >= 4331 && port <= 4337) return { url: 'http://' + host + ':4330/', label: 'HashChaser Pool' };
@@ -139,7 +147,8 @@
       // Other LAN pool hosts (5tratumOS web UI lives on the node itself)
       return { url: 'http://' + host + '/', label: 'Local pool' };
     }
-    return { url: 'https://' + host + '/', label: host };
+    // Never turn an unmapped stratum host (e.g. stratum.example.com) into a dead browser link.
+    return { url: '', label: host, unmapped: true };
   }
 
   root.HCUK_PoolLinks = {
