@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -259,35 +258,26 @@ func mineOneBlockSV2(t *testing.T, rpc *bitcoin.RPCClient, addrPort, btcAddr, wo
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
 
+	// Use the current encrypted Stratum V2 transport.
+	nc, err := stratum.SV2NoiseInitiatorHandshake(conn, nil)
+	if err != nil {
+		t.Fatalf("sv2 Noise handshake: %v", err)
+	}
 	writeFrame := func(msgType uint8, payload []byte) {
-		var hdr [6]byte
-		hdr[2] = msgType
-		l := len(payload)
-		hdr[3] = byte(l & 0xff)
-		hdr[4] = byte((l >> 8) & 0xff)
-		hdr[5] = byte((l >> 16) & 0xff)
-		_, _ = conn.Write(hdr[:])
-		if len(payload) > 0 {
-			_, _ = conn.Write(payload)
+		if err := nc.WriteSV2Frame(msgType, payload); err != nil {
+			t.Fatalf("sv2 write frame: %v", err)
 		}
 	}
 	readFrame := func() (uint8, []byte) {
-		var hdr [6]byte
-		if _, err := io.ReadFull(conn, hdr[:]); err != nil {
-			t.Fatalf("sv2 read hdr: %v", err)
+		mt, payload, err := nc.ReadSV2Frame()
+		if err != nil {
+			t.Fatalf("sv2 read frame: %v", err)
 		}
-		l := int(hdr[3]) | (int(hdr[4]) << 8) | (int(hdr[5]) << 16)
-		p := make([]byte, l)
-		if l > 0 {
-			if _, err := io.ReadFull(conn, p); err != nil {
-				t.Fatalf("sv2 read payload: %v", err)
-			}
-		}
-		return hdr[2], p
+		return mt, payload
 	}
 
 	// SetupConnection
-	writeFrame(stratum.SV2MsgSetupConnection, []byte{0, 2, 0, 2, 0})
+	writeFrame(stratum.SV2MsgSetupConnection, []byte{0, 2, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0})
 	mt, _ := readFrame()
 	if mt != stratum.SV2MsgSetupConnectionSuccess {
 		t.Fatalf("sv2 expected SetupConnectionSuccess, got 0x%02x", mt)
