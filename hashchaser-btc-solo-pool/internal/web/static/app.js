@@ -6,7 +6,7 @@ let unlockedPassword = '';
 let cachedSettings = null;
 let lastDash = null;
 let cachedTopShares = [];
-let topSharesExpanded = false;
+let topSharesLimit = 10;
 
 function toast(msg) {
   const el = document.getElementById('toast');
@@ -228,28 +228,42 @@ document.querySelectorAll('#minerPanelTabs button').forEach(b => {
   });
 });
 
-// Populate calendar month dropdowns
-function initMonthSelectors() {
-  const now = new Date();
+// POOL-10: Populate calendar month dropdowns from Dec 2026 through the current UTC month
+function initMonthSelectors(refDate) {
+  const now = refDate instanceof Date ? refDate : new Date();
   const year = now.getUTCFullYear();
-  document.getElementById('hmYearLbl').textContent = year;
-  document.getElementById('bsYearRange').textContent = '01/01/' + year + ' – 31/12/' + year;
+  const curMonth = now.getUTCMonth();
+  const hmYear = document.getElementById('hmYearLbl');
+  if (hmYear) hmYear.textContent = year;
+  const yrRange = document.getElementById('bsYearRange');
+  if (yrRange) yrRange.textContent = '01/01/' + year + ' – 31/12/' + year;
   const names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const bsSel = document.getElementById('bsMonthSelect');
-  bsSel.innerHTML = '<option value="">Rolling 31 Days</option>';
+  if (bsSel) bsSel.innerHTML = '<option value="">Rolling 31 Days</option>';
   const expSel1 = document.getElementById('bsExportMonth');
   const expSel2 = document.getElementById('blkExportMonth');
-  expSel1.innerHTML = '';
-  expSel2.innerHTML = '';
-  for (let m = 0; m < 12; m++) {
-    const ym = year + '-' + String(m + 1).padStart(2, '0');
-    const lbl = names[m] + ' ' + year;
-    bsSel.innerHTML += '<option value="' + ym + '">' + lbl + '</option>';
-    const sel = (m === now.getUTCMonth()) ? ' selected' : '';
-    expSel1.innerHTML += '<option value="' + ym + '"' + sel + '>' + lbl + '</option>';
-    expSel2.innerHTML += '<option value="' + ym + '"' + sel + '>' + lbl + '</option>';
+  if (expSel1) expSel1.innerHTML = '';
+  if (expSel2) expSel2.innerHTML = '';
+
+  const months = [];
+  let y = 2026, m = 11; // Dec 2026
+  const endY = (year > 2026 || (year === 2026 && curMonth >= 11)) ? year : 2026;
+  const endM = (year > 2026 || (year === 2026 && curMonth >= 11)) ? curMonth : 11;
+  while (y < endY || (y === endY && m <= endM)) {
+    months.push({ y, m, ym: y + '-' + String(m + 1).padStart(2, '0'), lbl: names[m] + ' ' + y });
+    m++;
+    if (m >= 12) { m = 0; y++; }
   }
-  bsSel.addEventListener('change', loadBestShares);
+  months.forEach((it, idx) => {
+    const sel = (idx === months.length - 1) ? ' selected' : '';
+    if (bsSel) bsSel.innerHTML += '<option value="' + it.ym + '">' + it.lbl + '</option>';
+    if (expSel1) expSel1.innerHTML += '<option value="' + it.ym + '"' + sel + '>' + it.lbl + '</option>';
+    if (expSel2) expSel2.innerHTML += '<option value="' + it.ym + '"' + sel + '>' + it.lbl + '</option>';
+  });
+  if (bsSel && !bsSel._hcukBound) {
+    bsSel._hcukBound = true;
+    bsSel.addEventListener('change', loadBestShares);
+  }
 }
 
 // ==================== DASHBOARD ====================
@@ -279,6 +293,14 @@ async function loadDashboard() {
     document.getElementById('kpiBestShare').textContent = fmtDiff(k.pool_best_share);
     document.getElementById('kpiBestPct').textContent = (k.best_pct_of_diff || 0).toFixed(4) + '% of diff';
     document.getElementById('kpiBestWorker').textContent = k.pool_best_worker ? ('by ' + k.pool_best_worker) : '';
+    const el24 = document.getElementById('kpiBest24h');
+    if (el24) {
+      el24.textContent = fmtDiff(k.best_24h_share || 0);
+      document.getElementById('kpiBest24hPct').textContent = (k.best_24h_pct_of_diff || 0).toFixed(4) + '% of diff';
+      document.getElementById('kpiBest24hWorker').textContent = k.best_24h_worker ? ('by ' + k.best_24h_worker) : '';
+      const card24 = document.getElementById('kpi24hCard');
+      if (card24) card24.classList.toggle('kpi-dim', !k.best_24h_highlighted);
+    }
     document.getElementById('kpiCoinbaseTag').innerHTML = k.locked_tag + ' · <span class="org">' + (k.custom_tag || '') + '</span>';
     document.getElementById('kpiCoinbaseWallet').textContent = k.primary_wallet
       ? ('✓ ' + k.primary_wallet + (k.extra_wallets > 0 ? ' (+' + k.extra_wallets + ' wallets)' : ''))
@@ -508,7 +530,7 @@ async function loadBestShares() {
 
   // Top 100 All-Time Individual Shares Leaderboard (hcukOS style)
   cachedTopShares = d.top_shares || [];
-  topSharesExpanded = false;
+  topSharesLimit = 10;
   renderTopSharesTable();
 
   // Archive
@@ -550,7 +572,7 @@ function renderTopSharesTable() {
     if (moreWrap) moreWrap.style.display = 'none';
     return;
   }
-  const visible = topSharesExpanded ? rows : rows.slice(0, 10);
+  const visible = rows.slice(0, topSharesLimit);
   lb.innerHTML = visible.map(e =>
     '<tr>' +
       '<td class="mono dim">#' + e.rank + '</td>' +
@@ -565,7 +587,10 @@ function renderTopSharesTable() {
   if (moreWrap && moreBtn) {
     if (rows.length > 10) {
       moreWrap.style.display = 'block';
-      moreBtn.textContent = topSharesExpanded ? 'SHOW LESS' : ('SHOW MORE (' + (rows.length - 10) + ' LEFT)');
+      const remaining = Math.max(0, rows.length - topSharesLimit);
+      moreBtn.textContent = remaining > 0
+        ? ('SHOW MORE (+10 · ' + remaining + ' LEFT)')
+        : 'SHOW LESS';
     } else {
       moreWrap.style.display = 'none';
     }
@@ -573,7 +598,12 @@ function renderTopSharesTable() {
 }
 
 function toggleTopSharesMore() {
-  topSharesExpanded = !topSharesExpanded;
+  const total = (cachedTopShares || []).length;
+  if (topSharesLimit < total) {
+    topSharesLimit = Math.min(total, topSharesLimit + 10);
+  } else {
+    topSharesLimit = 10;
+  }
   renderTopSharesTable();
 }
 

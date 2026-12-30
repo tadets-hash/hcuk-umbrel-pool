@@ -50,7 +50,7 @@
         </div>
       </div>
 
-      <!-- 6-Card KPI Row -->
+      <!-- 7-Card KPI Row -->
       <div class="kpi-grid">
         <div class="card kpi">
           <div class="ct">Pool Hashrate</div>
@@ -61,6 +61,11 @@
           <div class="ct">Pool Best Share</div>
           <div class="v" id="kpiBestShare">0</div>
           <div class="sub"><span class="b-diff" id="kpiBestPct">0% of diff</span> <span id="kpiBestWorker"></span></div>
+        </div>
+        <div class="card kpi" id="kpi24hCard">
+          <div class="ct">24H Best Share</div>
+          <div class="v" id="kpiBest24h">0</div>
+          <div class="sub"><span class="b-diff" id="kpiBest24hPct">0% of diff</span> <span id="kpiBest24hWorker"></span></div>
         </div>
         <div class="card kpi clickable" onclick="openCoinbaseInspector()" title="Click to inspect live coinbase transaction">
           <div style="display:flex;justify-content:space-between;align-items:center">

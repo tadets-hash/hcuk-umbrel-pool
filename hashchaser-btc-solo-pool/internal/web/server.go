@@ -163,7 +163,18 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		}
 		return 0
 	}())
+	var best24h float64
+	var best24hWorker string
+	var best24hHighlighted bool
 	if len(windows) > 0 {
+		for _, w := range windows {
+			if w.Days == 1 {
+				best24h = w.BestDiff
+				best24hWorker = w.Worker
+				best24hHighlighted = w.Highlight
+				break
+			}
+		}
 		allTime := windows[len(windows)-1]
 		if portFilter != "" && portFilter != "all" && allTime.PortName != "" && allTime.PortName != portFilter {
 			allTime.BestDiff = 0
@@ -297,9 +308,13 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		"kpis": map[string]any{
 			"pool_hashrate_hps": totalHPS,
 			"online_miners":     len(miners),
-			"pool_best_share":   bestShare,
-			"pool_best_worker":  bestWorker,
-			"best_pct_of_diff":  func() float64 { if netDiff > 0 { return (bestShare / netDiff) * 100 }; return 0 }(),
+			"pool_best_share":     bestShare,
+			"pool_best_worker":    bestWorker,
+			"best_pct_of_diff":    func() float64 { if netDiff > 0 { return (bestShare / netDiff) * 100 }; return 0 }(),
+			"best_24h_share":      best24h,
+			"best_24h_worker":     best24hWorker,
+			"best_24h_pct_of_diff": func() float64 { if netDiff > 0 { return (best24h / netDiff) * 100 }; return 0 }(),
+			"best_24h_highlighted": best24hHighlighted,
 			"locked_tag":        settings.LockedTag,
 			"custom_tag":        settings.CustomTag,
 			"tag_script_bytes":  tagLen,
