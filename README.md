@@ -1,4 +1,4 @@
-# HashChaser Umbrel Community App Store — BTC Solo Pool (`v1.0.0-beta.14`)
+# HashChaser Umbrel Community App Store — BTC Solo Pool (`v1.0.0-beta.15`)
 
 > **Beta Pre-Release (`v1.0.0-beta.14`):** This is the initial beta pre-release of **HashChaserUK BTC Pool** (`Sortem Venor`), verified locally against Bitcoin Core `v28.1.0 -regtest` across all four Bitcoin address formats, Stratum V1 & V2, and all Trusted Family & Friends payout modes. Ready for review and controlled hardware testing before the `v1.0.0` stable tag.
 
@@ -6,7 +6,14 @@ An official-compliant **Umbrel Community App Store** repository shipping **HashC
 
 ---
 
-## Features (`v1.0.0-beta.14`)
+## Features (`v1.0.0-beta.15`)
+
+### What's new in `v1.0.0-beta.15`
+- **Stale-burst hardening & diagnostics:** Per-session serialized job store+send lock (no out-of-order notifies), 60-second retired-job stale-tolerance window (accepts same-prevhash retired jobs, labels previous-block shares `stale-previous-block` without ever crediting them to the new block), auto-closing SV1 sessions on notify write failure so miners reconnect cleanly, and live `diagnostics` counters (job-not-found, stale-previous-block, notify write failures, template build time).
+- **SV2 SetTarget grace fix:** Previous-target grace survives clean new-block jobs until the first share at the new target arrives (with a 90s cap), and a fresh active job is pushed right after `SetTarget`.
+- **Connection history:** Exposes up to 200 connection events with explicit disconnect reasons (`client-closed`, `write-error`, `read-error`, `kicked-by-admin`, `server-shutdown`).
+- **Per-port Extranonce2 size (4B / 8B):** Default 4 bytes for home miners; switch any port to 8 bytes in Settings for hashrate rental services (such as HashStrike).
+- **Cosmos & UI polish:** 20% smaller spinning block (fullscreen + dashboard), always-upright block height text, +35% Supernova fullscreen orbit, placeholder orbs removed, dual-pool local miner popovers, Rabid Mining pool links (`https://pool.rabidmining.com/<coin>#mystats`) with no dead links for unmapped stratum hosts, new-block pulse + `N miners notified`, multi-port toggle filters, 24H Best Share KPI card, 6-band Best Shares colour ladder (crimson `1T+`, cyber teal `100T+`), `hcukOS Theme` setting (Subtle / Outlined), plain-English Coinbase preview summary with shortened addresses, Show More +10, Dec 2026–current month selector, and Share Health explainer.
 
 ### What's new in `v1.0.0-beta.14`
 
