@@ -694,3 +694,15 @@ a.btn.pool-log-download:hover { color: #FFFFFF; border-color: #2DD4BF; backgroun
 #activeMinersCard { scroll-margin-top: 80px; }
 body.theme-hcuk-outlined a.btn.pool-log-download { border-color: #2DD4BF; box-shadow: 0 0 0 1px rgba(45,212,191,.12); }
 body.theme-hcuk-outlined #minerPanelTabs button:not(.on) { border-color: rgba(45,212,191,.45); }
+
+/* beta.16: fullscreen dismiss stays reachable while screensaver controls are idle */
+#fsOverlay .fs-dismiss-cel {
+  position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%);
+  z-index: 220; background: rgba(22,29,46,.92); color: #FFFFFF;
+  border-color: rgba(45,212,191,.4); white-space: nowrap;
+}
+#fsOverlay .fs-dismiss-cel:hover { border-color: var(--org); color: var(--org); }
+body.theme-hcuk-outlined #fsOverlay .fs-dismiss-cel { border-color: #2DD4BF; box-shadow: 0 0 0 1px rgba(45,212,191,.12); }
+@media (max-width: 700px) {
+  #fsOverlay .fs-dismiss-cel { bottom: 64px; }
+}

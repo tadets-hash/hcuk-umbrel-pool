@@ -281,7 +281,7 @@
     shieldRipples.push({ angle: Math.random() * Math.PI * 2, color: '#FEF08A', t: 0 });
   };
 
-  // One-click manual Dismiss for all active Cosmos Best-Share celebrations
+  // One-click manual Dismiss for all active Cosmos celebrations
   window.HCUK_DismissCosmosCelebrations = function () {
     minerPBCelebrations.clear();
     poolPBCelebration = null;
@@ -289,10 +289,14 @@
     forgeSparksByCanvas.fs.length = 0;
     shootingCometsByCanvas.dash.length = 0;
     shootingCometsByCanvas.fs.length = 0;
+    blockCelebrations.length = 0;
+    shieldShards.length = 0;
+    // The persistent maturity state still controls the shield after dismissal.
   };
 
   window.HCUK_HasActiveCelebrations = function () {
     const now = Date.now();
+    if (blockCelebrations.length > 0) return true;
     if (poolPBCelebration && now < poolPBCelebration.expiresAt) return true;
     for (const c of minerPBCelebrations.values()) {
       if (now < c.expiresAt) return true;
@@ -1727,6 +1731,7 @@
     bindClicks('fsCosmos', 'fs');
   });
 
+  let lastCelebrationsActive = null;
   function loop() {
     const nowT = performance.now() / 1000;
     const dt = Math.min(0.05, Math.max(0.001, nowT - lastFrameT));
@@ -1738,6 +1743,11 @@
       cubeSpinTime += dt * (mult === 0 ? 0.35 : Math.min(1.5, mult));
     }
 
+    const celebrationsActive = window.HCUK_HasActiveCelebrations();
+    if (celebrationsActive !== lastCelebrationsActive) {
+      lastCelebrationsActive = celebrationsActive;
+      window.dispatchEvent(new Event('hcuk:celebrations-changed'));
+    }
     const dashCanvas = document.getElementById('dashCosmos');
     if (dashCanvas && dashCanvas.offsetParent !== null) {
       renderCanvas(dashCanvas, window.HCUK_CosmosState, false, dt);

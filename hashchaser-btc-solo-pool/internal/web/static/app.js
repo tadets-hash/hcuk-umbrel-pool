@@ -123,6 +123,7 @@ function portBadge(name) {
 function switchPage(page) {
   if (page === 'fullscreen') {
     document.getElementById('fsOverlay').classList.add('on');
+    if (typeof syncCosmosDismissButton === 'function') syncCosmosDismissButton();
     return;
   }
   currentPage = page;
@@ -1687,11 +1688,15 @@ function toggleRejectExplainer(forceOpen) {
 
 // ==================== COSMOS BEST-SHARE CELEBRATION CONTROLS ====================
 function syncCosmosDismissButton() {
-  const btn = document.getElementById('btnDismissCosmosCel');
-  if (btn && typeof window.HCUK_HasActiveCelebrations === 'function') {
-    btn.style.display = window.HCUK_HasActiveCelebrations() ? 'inline-flex' : 'none';
-  }
+  if (typeof window.HCUK_HasActiveCelebrations !== 'function') return;
+  const active = window.HCUK_HasActiveCelebrations();
+  ['btnDismissCosmosCel', 'btnFsDismissCosmosCel'].forEach(id => {
+    const btn = document.getElementById(id);
+    if (btn) btn.style.display = active ? 'inline-flex' : 'none';
+  });
 }
+window.addEventListener('hcuk:celebrations-changed', syncCosmosDismissButton);
+setInterval(syncCosmosDismissButton, 1000);
 
 function previewMinerPB() {
   const miners = (window.HCUK_CosmosState && window.HCUK_CosmosState.miners) || [];
