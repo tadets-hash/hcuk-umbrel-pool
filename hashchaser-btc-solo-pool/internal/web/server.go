@@ -40,6 +40,7 @@ type Server struct {
 	mempoolV  map[string]any
 
 	siblingCache siblingCache
+	siblingSummaryCache siblingSummaryCache
 	cfg     config.Config
 	db      *storage.DB
 	engine  *stratum.PoolEngine
@@ -112,6 +113,7 @@ func NewServer(cfg config.Config, db *storage.DB, engine *stratum.PoolEngine, sc
 }
 
 func (s *Server) Start() error {
+	s.startSiblingSummaryRefresher()
 	log.Printf("[web] Cosmos Web UI listening on http://0.0.0.0:%d", s.cfg.WebPort)
 	err := s.srv.ListenAndServe()
 	if err == http.ErrServerClosed {
@@ -121,7 +123,9 @@ func (s *Server) Start() error {
 }
 
 func (s *Server) Stop(ctx context.Context) error {
-	return s.srv.Shutdown(ctx)
+	err := s.srv.Shutdown(ctx)
+	s.stopSiblingSummaryRefresher(ctx)
+	return err
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -588,12 +592,14 @@ func (s *Server) handlePrivacy(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
 		}
+		s.invalidateSiblingSummary()
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "locked": true})
 	case "disable":
 		if err := s.db.SetPrivacyPassword(""); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
 		}
+		s.invalidateSiblingSummary()
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "locked": false})
 	case "verify":
 		ok := s.db.VerifyPrivacyPassword(req.Password)

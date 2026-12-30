@@ -76,9 +76,10 @@ type siblingCache struct {
 	key       string
 	fetchedAt time.Time
 	payload   map[string]any
+	inflight  chan struct{}
 }
 
-var siblingClient = &http.Client{Timeout: 2 * time.Second}
+var siblingClient = &http.Client{Timeout: 6 * time.Second}
 
 func (s *Server) buildSiblingSummary() SiblingSummary {
 	prof := s.cfg.CoinProfile()
@@ -175,12 +176,6 @@ func (s *Server) buildSiblingSummary() SiblingSummary {
 		Miners:    outMiners,
 		FetchedAt: time.Now().UTC().Unix(),
 	}
-}
-
-func (s *Server) handleSiblingSummary(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Access-Control-Allow-Origin", "*")
-	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, s.buildSiblingSummary())
 }
 
 type resolvedSibling struct {
@@ -438,16 +433,38 @@ func (s *Server) handleSiblingTelemetry(w http.ResponseWriter, r *http.Request) 
 	}
 	cacheKey := strings.Join(keyParts, ",")
 
-	s.siblingCache.mu.Lock()
-	if s.siblingCache.key == cacheKey && s.siblingCache.payload != nil && time.Since(s.siblingCache.fetchedAt) < 3*time.Second {
-		cached := s.siblingCache.payload
+	var done chan struct{}
+	for {
+		s.siblingCache.mu.Lock()
+		if s.siblingCache.key == cacheKey && s.siblingCache.payload != nil && time.Since(s.siblingCache.fetchedAt) < 3*time.Second {
+			cached := s.siblingCache.payload
+			s.siblingCache.mu.Unlock()
+			writeJSON(w, http.StatusOK, cached)
+			return
+		}
+		if pending := s.siblingCache.inflight; pending != nil {
+			s.siblingCache.mu.Unlock()
+			select {
+			case <-pending:
+				continue
+			case <-r.Context().Done():
+				return
+			}
+		}
+		done = make(chan struct{})
+		s.siblingCache.inflight = done
 		s.siblingCache.mu.Unlock()
-		writeJSON(w, http.StatusOK, cached)
-		return
+		break
 	}
-	s.siblingCache.mu.Unlock()
+	defer func() {
+		s.siblingCache.mu.Lock()
+		s.siblingCache.inflight = nil
+		close(done)
+		s.siblingCache.mu.Unlock()
+	}()
 
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	// Shared refreshes finish even if the browser that started one disconnects.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 7*time.Second)
 	defer cancel()
 
 	results := make([]map[string]any, len(targets))

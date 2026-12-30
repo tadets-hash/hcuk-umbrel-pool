@@ -137,6 +137,15 @@ CREATE TABLE IF NOT EXISTS miner_wattage (
 	_, _ = d.sql.Exec("ALTER TABLE shares ADD COLUMN worker_uptime_sec INTEGER NOT NULL DEFAULT 0")
 	_, _ = d.sql.Exec("ALTER TABLE connection_events ADD COLUMN reason TEXT NOT NULL DEFAULT ''")
 	_, _ = d.sql.Exec("CREATE INDEX IF NOT EXISTS idx_shares_accepted_diff ON shares(accepted, share_diff DESC)")
+	for _, idx := range []string{
+		"CREATE INDEX IF NOT EXISTS idx_shares_health_cover ON shares(ts, accepted, stale, latency_ms)",
+		"CREATE INDEX IF NOT EXISTS idx_shares_best_cover ON shares(accepted, share_diff DESC, ts, worker, port_name)",
+		"CREATE INDEX IF NOT EXISTS idx_shares_accepted_ts ON shares(accepted, ts)",
+	} {
+		if _, err := d.sql.Exec(idx); err != nil {
+			return err
+		}
+	}
 
 	// Record first_boot_ts if not already set (for 15-window "filling" state)
 	var existing string

@@ -167,9 +167,14 @@ function updatePortFilterLabels(portSpecs) {
   });
 }
 
+let siblingTelemetryPollPending = false;
 async function pollSiblingTelemetry() {
+  if (siblingTelemetryPollPending) return;
+  siblingTelemetryPollPending = true;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
   try {
-    const r = await fetch('/api/sibling/telemetry', { cache: 'no-store' });
+    const r = await fetch('/api/sibling/telemetry', { cache: 'no-store', signal: controller.signal });
     if (!r.ok) return;
     const data = await r.json();
     const rawList = (data && Array.isArray(data.siblings)) ? data.siblings.filter(s => s && s.available) : ((data && data.available) ? [data] : []);
@@ -182,6 +187,9 @@ async function pollSiblingTelemetry() {
     renderFocusBanners();
   } catch (_) {
     // Graceful degradation when sibling pool is absent
+  } finally {
+    clearTimeout(timer);
+    siblingTelemetryPollPending = false;
   }
 }
 
