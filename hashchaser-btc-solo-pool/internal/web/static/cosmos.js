@@ -537,16 +537,22 @@
       const txtLabel = isWire ? '#FDBA4D' : (isDarkFace ? '#FDE68A' : 'rgba(11, 15, 24, 0.78)');
 
       if (f.id === 'top') {
-        drawFaceText(ctx, p00, p10, p01, (c, S) => {
-          c.textAlign = 'center';
-          c.textBaseline = 'middle';
-          c.fillStyle = txtLabel;
-          c.font = '700 20px Inter, sans-serif';
-          c.fillText('BLOCK HEIGHT', S * 0.5, S * 0.36);
-          c.fillStyle = txtPrimary;
-          c.font = '700 36px Orb, sans-serif';
-          c.fillText(heightStr, S * 0.5, S * 0.60);
-        });
+        // POOL-04: Draw BLOCK HEIGHT upright in screen space at the projected centre of the top face
+        const topCx = (p00.x + p10.x + p11.x + p01.x) * 0.25;
+        const topCy = (p00.y + p10.y + p11.y + p01.y) * 0.25;
+        const faceSpan = Math.max(24, Math.hypot(p10.x - p00.x, p10.y - p00.y));
+        const lblPx = Math.max(8, Math.min(13, faceSpan * 0.125));
+        const valPx = Math.max(12, Math.min(23, faceSpan * 0.22));
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = txtLabel;
+        ctx.font = '700 ' + lblPx.toFixed(1) + 'px Inter, sans-serif';
+        ctx.fillText('BLOCK HEIGHT', topCx, topCy - valPx * 0.52);
+        ctx.fillStyle = txtPrimary;
+        ctx.font = '700 ' + valPx.toFixed(1) + 'px Orb, sans-serif';
+        ctx.fillText(heightStr, topCx, topCy + lblPx * 0.55);
+        ctx.restore();
       } else if (f.id === 'front' || f.id === 'back') {
         drawFaceText(ctx, p00, p10, p01, (c, S) => {
           c.textAlign = 'center';
@@ -870,7 +876,9 @@
 
     const cx = W * 0.5 + driftX;
     const cy = H * 0.52 + driftY;
-    const sz = Math.min(W, H) * (fullscreen ? 0.145 : 0.175);
+    // POOL-03 Option B: Block 20% smaller in BOTH fullscreen and dashboard; keep orbitBase unchanged so orbits stay spacious
+    const orbitBase = Math.min(W, H) * (fullscreen ? 0.145 : 0.175);
+    const sz = orbitBase * 0.8;
     const shieldR = sz * 1.48;
 
     // Determine shield integrity:
@@ -889,8 +897,11 @@
     }
 
     // Wider orbit guide rings (inner kH/s-GH/s -> outer multi-TH/s) so miners never crowd the central block
-    const minRx = sz * 2.55, maxRx = Math.min(W * 0.45, sz * 3.92);
-    const minRy = sz * 1.38, maxRy = Math.min(H * 0.41, sz * 2.12);
+    const minRx = orbitBase * 2.55, maxRx = Math.min(W * 0.45, orbitBase * 3.92);
+    const minRy = orbitBase * 1.38, maxRy = Math.min(H * 0.41, orbitBase * 2.12);
+    // POOL-02 Option B: Supernova orbit ~35% further out in fullscreen (clamped safely inside viewport)
+    const novaOuterRx = fullscreen ? Math.min(W * 0.47, maxRx * 1.35) : maxRx;
+    const novaOuterRy = fullscreen ? Math.min(H * 0.44, maxRy * 1.35) : maxRy;
     const isMulti3D = visuals.orbitStyle !== 'flat';
 
     // Orbiting miners (prepare projected positions BEFORE drawing central cube for true front/back depth sorting)
@@ -934,8 +945,12 @@
         ost.lastBest = m.best_share;
       }
 
-      const rx = minRx + (maxRx - minRx) * ost.normR;
-      const ry = minRy + (maxRy - minRy) * ost.normR;
+      let rx = minRx + (maxRx - minRx) * ost.normR;
+      let ry = minRy + (maxRy - minRy) * ost.normR;
+      if (fullscreen && m.port_name === 'Supernova') {
+        rx = Math.min(W * 0.47, rx * 1.35);
+        ry = Math.min(H * 0.44, ry * 1.35);
+      }
       const ang = ost.ang;
       const col = portColor(m.port_name);
 
@@ -1009,7 +1024,7 @@
         const rings = [
           { rx: minRx, ry: minRy, rot: -0.16, color: 'rgba(56,189,248,0.24)' },
           { rx: (minRx + maxRx) * 0.5, ry: (minRy + maxRy) * 0.5, rot: 0.12, color: 'rgba(247,147,26,0.28)' },
-          { rx: maxRx, ry: maxRy, rot: -0.06, color: 'rgba(168,85,247,0.24)' },
+          { rx: novaOuterRx, ry: novaOuterRy, rot: -0.06, color: 'rgba(168,85,247,0.28)' },
         ];
         for (const r of rings) {
           ctx.save();
