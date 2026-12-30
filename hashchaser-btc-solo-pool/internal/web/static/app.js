@@ -1735,3 +1735,13 @@ document.getElementById('btnJumpConnectionHistory').addEventListener('click', ()
   card.scrollIntoView({ behavior: 'smooth', block: 'start' });
   document.getElementById('btnConnectionHistory').focus({ preventScroll: true });
 });
+
+// beta.16: remember whether each Cosmos legend is open or collapsed.
+['dashCosmosGuide', 'fsCosmosGuide'].forEach(id => {
+  const guide = document.getElementById(id);
+  if (!guide) return;
+  try { guide.open = localStorage.getItem('hcuk_' + id) === 'open'; } catch (_) {}
+  guide.addEventListener('toggle', () => {
+    try { localStorage.setItem('hcuk_' + id, guide.open ? 'open' : 'closed'); } catch (_) {}
+  });
+});

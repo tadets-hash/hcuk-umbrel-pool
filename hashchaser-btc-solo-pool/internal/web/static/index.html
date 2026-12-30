@@ -118,7 +118,21 @@
             </div>
             <div class="muted" style="font-size:11.5px"><span class="org">Block found →</span> shield drops &amp; flips to 1/100 maturity</div>
           </div>
-        </div>
+          <details class="cosmos-guide" id="dashCosmosGuide"><summary>Cosmos legend</summary><div class="cosmos-guide-body">
+<div><i class="guide-ring guide-teal" aria-hidden="true"></i><span>Teal ring: <span class="hcuk-wordmark"><span class="wm-hc">hc</span><span class="wm-uk">uk</span><span class="wm-os">OS</span></span> rig, detected from its Stratum user agent</span></div>
+<div><i class="guide-ring guide-gold" aria-hidden="true"></i><span>Pulsing gold ring + sparks: personal-best celebration</span></div>
+<div><i class="guide-symbol" aria-hidden="true">☄</i><span>Shooting star: new pool-wide best share</span></div>
+<div><i class="guide-ring guide-shield" aria-hidden="true"></i><span>Outer shield: surrounds the central block; drops when a block is found and stays open for 100 confirmations</span></div>
+<div><i class="guide-symbol" aria-hidden="true">→</i><span>Beams: accepted shares · outward pulse: new block sent to miners</span></div>
+<div><i class="guide-symbol" aria-hidden="true">◎</i><span>Inner orbits: lower hashrate · outer orbits: higher hashrate</span></div>
+<div class="guide-ports" aria-label="Port colours">
+<span><i class="fdot" style="background:#38BDF8"></i>Spark</span>
+<span><i class="fdot" style="background:#F7931A"></i>Orbit</span>
+<span><i class="fdot" style="background:#A855F7"></i>Supernova</span>
+<span><i class="fdot" style="background:#22C55E"></i>SV2</span>
+<span><i class="fdot" style="background:#F472B6"></i>Trusted Pool</span>
+</div></div></details>
+</div>
 
         <!-- Right: Active Miners + Timeline + Luck + Endpoints -->
         <div class="right-stack">
@@ -962,6 +976,20 @@
     </div>
     <canvas id="fsCosmos"></canvas>
     <div class="fs-hud" id="fsHud">0.00 TH/s · Block 0 · Best 0</div>
+    <details class="cosmos-guide fs-cosmos-guide" id="fsCosmosGuide"><summary>Cosmos legend</summary><div class="cosmos-guide-body">
+<div><i class="guide-ring guide-teal" aria-hidden="true"></i><span>Teal ring: <span class="hcuk-wordmark"><span class="wm-hc">hc</span><span class="wm-uk">uk</span><span class="wm-os">OS</span></span> rig, detected from its Stratum user agent</span></div>
+<div><i class="guide-ring guide-gold" aria-hidden="true"></i><span>Pulsing gold ring + sparks: personal-best celebration</span></div>
+<div><i class="guide-symbol" aria-hidden="true">☄</i><span>Shooting star: new pool-wide best share</span></div>
+<div><i class="guide-ring guide-shield" aria-hidden="true"></i><span>Outer shield: surrounds the central block; drops when a block is found and stays open for 100 confirmations</span></div>
+<div><i class="guide-symbol" aria-hidden="true">→</i><span>Beams: accepted shares · outward pulse: new block sent to miners</span></div>
+<div><i class="guide-symbol" aria-hidden="true">◎</i><span>Inner orbits: lower hashrate · outer orbits: higher hashrate</span></div>
+<div class="guide-ports" aria-label="Port colours">
+<span><i class="fdot" style="background:#38BDF8"></i>Spark</span>
+<span><i class="fdot" style="background:#F7931A"></i>Orbit</span>
+<span><i class="fdot" style="background:#A855F7"></i>Supernova</span>
+<span><i class="fdot" style="background:#22C55E"></i>SV2</span>
+<span><i class="fdot" style="background:#F472B6"></i>Trusted Pool</span>
+</div><div><i class="guide-symbol" aria-hidden="true">◌</i><span>Distant systems: other pools discovered on your local network</span></div></div></details>
     <button type="button" class="btn sm fs-dismiss-cel" id="btnFsDismissCosmosCel" style="display:none" onclick="event.stopPropagation(); dismissCosmosCelebrations()" title="Dismiss all active Cosmos celebrations">✕ Dismiss Celebration</button>
   </div>
 

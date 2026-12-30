@@ -706,3 +706,34 @@ body.theme-hcuk-outlined #fsOverlay .fs-dismiss-cel { border-color: #2DD4BF; box
 @media (max-width: 700px) {
   #fsOverlay .fs-dismiss-cel { bottom: 64px; }
 }
+
+/* beta.16: collapsible Cosmos guide */
+.hcuk-wordmark .wm-os { color: #2DD4BF; }
+.cosmos-guide {
+  margin-top: 8px; width: fit-content; max-width: 100%; box-sizing: border-box;
+  border: 1px solid rgba(45,212,191,.2); border-radius: 10px;
+  background: rgba(11,15,24,.86); color: var(--muted); font-size: 11.5px;
+}
+.cosmos-guide summary { cursor: pointer; padding: 5px 11px; color: #2DD4BF; font-weight: 600; user-select: none; border-radius: 10px; }
+.cosmos-guide summary:focus-visible { outline: 2px solid #2DD4BF; outline-offset: 2px; }
+.cosmos-guide-body { padding: 3px 12px 10px; display: grid; gap: 6px; line-height: 1.4; }
+.cosmos-guide-body > div { display: flex; align-items: flex-start; gap: 8px; }
+.guide-ring { display: inline-block; flex: 0 0 10px; width: 10px; height: 10px; border-radius: 50%; box-sizing: border-box; margin: 2px 3px 0; }
+.guide-teal { border: 1.5px solid #2DD4BF; }
+.guide-gold { border: 1.5px solid #FDBA4D; box-shadow: 0 0 5px rgba(253,186,77,.65); }
+.guide-shield { border: 1.5px solid #F7931A; }
+.guide-symbol { display: inline-block; flex: 0 0 16px; text-align: center; font-style: normal; color: #CBD5E1; }
+.cosmos-guide-body > .guide-ports { flex-wrap: wrap; gap: 5px 12px; padding-top: 6px; margin-top: 1px; border-top: 1px solid var(--border); }
+.guide-ports span { display: inline-flex; align-items: center; gap: 5px; }
+#fsOverlay .fs-cosmos-guide {
+  position: fixed; right: 22px; bottom: 22px; z-index: 210;
+  margin: 0; width: max-content; max-width: min(380px, calc(100vw - 32px));
+  max-height: calc(100vh - 140px); overflow: auto;
+}
+body.theme-hcuk-outlined .cosmos-guide { border-color: rgba(45,212,191,.6); box-shadow: 0 0 0 1px rgba(45,212,191,.08); }
+@media (max-width: 1100px) {
+  #fsOverlay .fs-cosmos-guide[open] { bottom: 64px; }
+}
+@media (max-width: 700px) {
+  #fsOverlay .fs-cosmos-guide, #fsOverlay .fs-cosmos-guide[open] { right: 12px; bottom: 96px; }
+}
