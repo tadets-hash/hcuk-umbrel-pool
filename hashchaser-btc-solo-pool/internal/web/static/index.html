@@ -234,9 +234,13 @@
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
           <div class="ct" id="bsChartTitle">31-Day Daily Best Shares · Log Scale</div>
           <div class="chart-legend">
-            <span><i class="swatch" style="background:#F7931A"></i>Best share that day</span>
-            <span><i class="swatch" style="background:#FACC15"></i>Highest day in this window</span>
-            <span><i class="swatch" style="background:rgba(148,163,184,0.35)"></i>No share recorded</span>
+            <span><i class="swatch" style="background:#C2410C"></i>&lt;50M</span>
+            <span><i class="swatch" style="background:#EA580C"></i>50M–250M</span>
+            <span><i class="swatch" style="background:#F7931A"></i>250M–1G</span>
+            <span><i class="swatch" style="background:#FBBF24"></i>1G–1T</span>
+            <span><i class="swatch" style="background:#EF3B4D"></i>1T–100T</span>
+            <span><i class="swatch" style="background:#2DD4BF"></i>100T+</span>
+            <span><i class="swatch" style="background:transparent;border:1.5px solid #FEF08A"></i>Peak day</span>
           </div>
         </div>
         <div class="barchart-wrap" id="bsBarChartWrap">
@@ -250,11 +254,13 @@
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
           <div class="ct">Year Best-Share Heatmap (<span id="hmYearLbl">2026</span> · Jan → Dec)</div>
           <div class="hm-legend">
-            <span><i class="hm-cell" style="width:11px;height:11px;display:inline-block"></i> Offline / 0</span>
-            <span><i class="hm-cell hm-1" style="width:11px;height:11px;display:inline-block"></i> &lt; 50M</span>
-            <span><i class="hm-cell hm-2" style="width:11px;height:11px;display:inline-block"></i> 50M – 250M</span>
-            <span><i class="hm-cell hm-3" style="width:11px;height:11px;display:inline-block"></i> 250M – 1G</span>
-            <span><i class="hm-cell hm-4" style="width:11px;height:11px;display:inline-block"></i> 1G+</span>
+            <span><i class="hm-cell" style="width:11px;height:11px;display:inline-block"></i> 0</span>
+            <span><i class="hm-cell hm-1" style="width:11px;height:11px;display:inline-block"></i> &lt;50M</span>
+            <span><i class="hm-cell hm-2" style="width:11px;height:11px;display:inline-block"></i> 50M–250M</span>
+            <span><i class="hm-cell hm-3" style="width:11px;height:11px;display:inline-block"></i> 250M–1G</span>
+            <span><i class="hm-cell hm-4" style="width:11px;height:11px;display:inline-block"></i> 1G–1T</span>
+            <span><i class="hm-cell hm-5" style="width:11px;height:11px;display:inline-block"></i> 1T–100T</span>
+            <span><i class="hm-cell hm-6" style="width:11px;height:11px;display:inline-block"></i> 100T+</span>
           </div>
         </div>
         <div class="hm-outer">
@@ -767,6 +773,13 @@
             <div class="port-row">
               <span style="font-size:12.5px">Share pulse beams &amp; forcefield impact ripples</span>
               <label class="switch"><input type="checkbox" id="setCosmosSharePulses" checked><span class="slider"></span></label>
+            </div>
+            <div style="margin:8px 0 10px">
+              <div class="dim" style="font-size:11px;margin-bottom:4px">hcukOS Theme</div>
+              <select id="setHcukOSTheme" style="width:100%" onchange="applyHcukOSTheme(this.value)">
+                <option value="subtle">Subtle (Default — hcukOS spacing &amp; small teal labels)</option>
+                <option value="outlined">Outlined (Teal card outlines, Bitcoin orange numbers)</option>
+              </select>
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0">
               <div>

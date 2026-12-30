@@ -78,6 +78,7 @@ type PoolSettings struct {
 	LanScanEnabled     bool   `json:"lan_scan_enabled"`     // default true
 	LanScanCIDR        string `json:"lan_scan_cidr"`        // "" = auto-detect /24 from connected miners
 	CosmosDistantGroup string `json:"cosmos_distant_group"` // "pool" (default) or "ticker"
+	HcukOSTheme        string `json:"hcukos_theme"`         // "subtle" (default) or "outlined"
 
 	// Per-port payout role (beta.4): port name -> "solo" | "family".
 	// Defaults: Spark/Orbit/Supernova/SV2 = solo, Family (:4337) = family.
@@ -133,6 +134,7 @@ func DefaultSettings() PoolSettings {
 		LanScanEnabled:        true,
 		LanScanCIDR:           "",
 		CosmosDistantGroup:    "pool",
+		HcukOSTheme:           "subtle",
 	}
 }
 

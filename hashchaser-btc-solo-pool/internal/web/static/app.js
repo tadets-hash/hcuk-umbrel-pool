@@ -8,6 +8,26 @@ let lastDash = null;
 let cachedTopShares = [];
 let topSharesLimit = 10;
 
+// POOL-06: hcukOS theme switcher ("subtle" default | "outlined")
+function applyHcukOSTheme(mode) {
+  const m = (mode === 'outlined') ? 'outlined' : 'subtle';
+  document.body.classList.remove('theme-hcuk-subtle', 'theme-hcuk-outlined');
+  document.body.classList.add('theme-hcuk-' + m);
+  try { localStorage.setItem('hcuk_pool_theme', m); } catch (_) {}
+}
+applyHcukOSTheme((function(){ try { return localStorage.getItem('hcuk_pool_theme') || 'subtle'; } catch(_) { return 'subtle'; } })());
+
+// POOL-01 Option A: 6-band difficulty colour ladder (<50M, 50M-250M, 250M-1G, 1G-1T, 1T-100T crimson, 100T+ teal)
+function diffBandIndex(diff) {
+  const d = Number(diff) || 0;
+  if (d >= 1e14) return 6;
+  if (d >= 1e12) return 5;
+  if (d >= 1e9)  return 4;
+  if (d >= 250e6) return 3;
+  if (d >= 50e6) return 2;
+  return 1;
+}
+
 function toast(msg) {
   const el = document.getElementById('toast');
   el.textContent = msg;
@@ -326,6 +346,7 @@ async function loadDashboard() {
 
     // Update Cosmos canvas state
     const st = d.settings || {};
+    if (st.hcukos_theme) applyHcukOSTheme(st.hcukos_theme);
     window.HCUK_CosmosState = {
       height: d.node.height,
       subsidy_sats: d.node.subsidy_sats,
@@ -522,9 +543,10 @@ async function loadBestShares() {
     const logVal = Math.log10(Math.max(p.best_diff, 1));
     const pct = Math.max(6, Math.min(100, Math.round(((logVal - minExp) / (maxExp - minExp)) * 100)));
     const isPeak = p.best_diff === peakVal && peakVal > 0;
+    const band = diffBandIndex(p.best_diff);
     const tip = day + ' (UTC)\nBest Share: ' + fmtDiff(p.best_diff) + '\nWorker: ' + (p.worker || '—') + (p.port_name ? '\nPort: ' + portLabel(p.port_name) : '');
     return '<div class="bar-col" title="' + tip + '">' +
-      '<div class="bar-fill' + (isPeak ? ' peak' : '') + '" style="height:' + pct + '%"></div>' +
+      '<div class="bar-fill band-' + band + (isPeak ? ' peak' : '') + '" style="height:' + pct + '%"></div>' +
       '<div class="bar-lbl">' + lbl + '</div></div>';
   }).join('');
 
@@ -649,17 +671,10 @@ async function loadHeatmap() {
     if (p && p.best_diff > 0) {
       activeDays++;
       if (p.best_diff > bestYearDiff) bestYearDiff = p.best_diff;
-      // Explicit log-scale difficulty bands: <50M, 50M-250M, 250M-1G, 1G+
-      if (p.best_diff >= 1e9) {
-        cls += ' hm-4';
-        oneGDays++;
-      } else if (p.best_diff >= 250e6) {
-        cls += ' hm-3';
-      } else if (p.best_diff >= 50e6) {
-        cls += ' hm-2';
-      } else {
-        cls += ' hm-1';
-      }
+      // POOL-01 Option A: 6 log-scale difficulty bands (<50M, 50M-250M, 250M-1G, 1G-1T, 1T-100T, 100T+)
+      const b = diffBandIndex(p.best_diff);
+      cls += ' hm-' + b;
+      if (p.best_diff >= 1e9) oneGDays++;
       tip = key + ' (UTC) · Best ' + fmtDiff(p.best_diff) + ' by ' + (p.worker || '—') + ' (' + (p.share_count || 0) + ' shares)';
     }
     cells.push('<div class="' + cls + '" title="' + escHtml(tip) + '"></div>');
@@ -961,6 +976,9 @@ async function loadSettings() {
   if (ppbEl) ppbEl.value = s.cosmos_pool_pb_duration || '4h';
   document.getElementById('setLanScanEnabled').checked = s.lan_scan_enabled !== false;
   document.getElementById('setCosmosDistantGroup').value = s.cosmos_distant_group || 'pool';
+  const thEl = document.getElementById('setHcukOSTheme');
+  if (thEl) thEl.value = s.hcukos_theme || 'subtle';
+  applyHcukOSTheme(s.hcukos_theme || 'subtle');
   document.getElementById('setLanScanCIDR').value = s.lan_scan_cidr || '';
   renderPoolLinkOverrides(s.pool_link_overrides || []);
   if (window.HCUK_CosmosState) window.HCUK_CosmosState.pool_link_overrides = s.pool_link_overrides || [];
@@ -1064,6 +1082,7 @@ async function saveSettings() {
     cosmos_pool_pb_duration: (document.getElementById('setCosmosPoolPBDuration') || {}).value || '4h',
     lan_scan_enabled: document.getElementById('setLanScanEnabled').checked,
     cosmos_distant_group: document.getElementById('setCosmosDistantGroup').value,
+    hcukos_theme: (document.getElementById('setHcukOSTheme') || {}).value || 'subtle',
     lan_scan_cidr: document.getElementById('setLanScanCIDR').value.trim(),
     pool_link_overrides: collectPoolLinkOverrides(),
     port_modes: Object.assign({}, portRoleSelection)
