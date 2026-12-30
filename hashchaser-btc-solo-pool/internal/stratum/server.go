@@ -1200,6 +1200,21 @@ func (e *PoolEngine) BuildPayoutOutputsWithSnapshot(portSpec PortSpec, workerAdd
 	return outs, mode, err
 }
 
+// PortFilterMatches reports whether portName is included in a single or comma-separated portFilter.
+func PortFilterMatches(portFilter, portName string) bool {
+	pf := strings.TrimSpace(portFilter)
+	if pf == "" || strings.EqualFold(pf, "all") {
+		return true
+	}
+	for _, part := range strings.Split(pf, ",") {
+		p := strings.TrimSpace(part)
+		if strings.EqualFold(p, "all") || p == portName {
+			return true
+		}
+	}
+	return false
+}
+
 // ActiveMiners returns live snapshots of currently connected miners.
 func (e *PoolEngine) ActiveMiners(portFilter string) []MinerSnapshot {
 	e.mu.RLock()
@@ -1211,7 +1226,7 @@ func (e *PoolEngine) ActiveMiners(portFilter string) []MinerSnapshot {
 		if !snap.Online {
 			continue
 		}
-		if portFilter != "" && portFilter != "all" && snap.PortName != portFilter {
+		if !PortFilterMatches(portFilter, snap.PortName) {
 			continue
 		}
 		out = append(out, snap)
@@ -1221,7 +1236,7 @@ func (e *PoolEngine) ActiveMiners(portFilter string) []MinerSnapshot {
 		if !snap.Online {
 			continue
 		}
-		if portFilter != "" && portFilter != "all" && snap.PortName != portFilter {
+		if !PortFilterMatches(portFilter, snap.PortName) {
 			continue
 		}
 		out = append(out, snap)

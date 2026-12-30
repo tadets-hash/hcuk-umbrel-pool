@@ -218,24 +218,34 @@ document.querySelectorAll('#viewToggle button').forEach(b => {
   });
 });
 
-// Port filter bars
-document.querySelectorAll('#dashPortFilter button').forEach(b => {
-  b.addEventListener('click', () => {
-    document.querySelectorAll('#dashPortFilter button').forEach(x => x.classList.remove('on'));
-    b.classList.add('on');
-    dashPort = b.dataset.port;
-    loadDashboard();
+// POOL-18: Multi-select port filter toggle bars (Cosmos All clears individual selections; any combination of ports works)
+function bindMultiPortFilter(containerId, onChange) {
+  const btns = Array.from(document.querySelectorAll('#' + containerId + ' button'));
+  const allBtn = btns.find(x => x.dataset.port === 'all');
+  const portBtns = btns.filter(x => x.dataset.port !== 'all');
+  btns.forEach(b => {
+    b.addEventListener('click', () => {
+      if (b.dataset.port === 'all') {
+        portBtns.forEach(x => x.classList.remove('on'));
+        if (allBtn) allBtn.classList.add('on');
+        onChange('all');
+        return;
+      }
+      b.classList.toggle('on');
+      const active = portBtns.filter(x => x.classList.contains('on')).map(x => x.dataset.port);
+      if (active.length === 0 || active.length === portBtns.length) {
+        portBtns.forEach(x => x.classList.remove('on'));
+        if (allBtn) allBtn.classList.add('on');
+        onChange('all');
+      } else {
+        if (allBtn) allBtn.classList.remove('on');
+        onChange(active.join(','));
+      }
+    });
   });
-});
-document.querySelectorAll('#bsPortFilter button').forEach(b => {
-  b.addEventListener('click', () => {
-    document.querySelectorAll('#bsPortFilter button').forEach(x => x.classList.remove('on'));
-    b.classList.add('on');
-    bsPort = b.dataset.port;
-    loadBestShares();
-    loadHeatmap();
-  });
-});
+}
+bindMultiPortFilter('dashPortFilter', (val) => { dashPort = val; loadDashboard(); });
+bindMultiPortFilter('bsPortFilter', (val) => { bsPort = val; loadBestShares(); loadHeatmap(); });
 
 // Miner panel subtabs
 document.querySelectorAll('#minerPanelTabs button').forEach(b => {
@@ -1148,6 +1158,11 @@ function connectWS() {
           const p = msg.payload || {};
           window.HCUK_TriggerShareSpark(p.port, p.worker, p.share_diff);
         }
+        if (msg.type === 'template') {
+          const p = msg.payload || {};
+          if (window.HCUK_TriggerNewBlockPulse) window.HCUK_TriggerNewBlockPulse(p);
+          if (currentPage === 'dashboard') loadDashboard();
+        }
         if (msg.type === 'block' || msg.type === 'block_found') {
           const p = msg.payload || {};
           if (window.HCUK_TriggerBlockFound) window.HCUK_TriggerBlockFound(p);
@@ -1604,9 +1619,43 @@ function renderSwitchTelemetry(tele, rejectReasons) {
   if (pills) {
     const list = rejectReasons || [];
     pills.innerHTML = list.length
-      ? list.map(r => '<span class="reject-pill">' + escHtml(r.reason) + ': ' + r.count + '</span>').join('')
+      ? list.map(r => '<span class="reject-pill" style="cursor:pointer" title="Click to explain reject reasons" onclick="toggleRejectExplainer(true)">' + escHtml(r.reason) + ': ' + r.count + '</span>').join('')
       : '';
   }
+  renderRejectExplainerContent(rejectReasons || []);
+}
+
+const REJECT_REASON_GUIDE = [
+  { key: 'duplicate-share', title: 'Duplicate share', desc: 'The miner submitted the exact same job + nonce twice.', tip: 'Usually a miner firmware quirk — check for firmware updates.' },
+  { key: 'stale-previous-block', title: 'Stale (previous block)', desc: 'Share arrived just after a new Bitcoin block was found.', tip: 'Normal in tiny amounts (<0.5%). Keep ZMQ enabled and host CPU low.' },
+  { key: 'job-not-found', title: 'Job not found / stale', desc: 'Share referenced a job ID the pool no longer holds.', tip: 'Check WiFi stability, slow Bitcoin Core templates, or overloaded host CPU.' },
+  { key: 'stale-share', title: 'SV2 stale share', desc: 'Stratum V2 share arrived for an expired or unknown job.', tip: 'Same as job-not-found: keep ZMQ on and local network latency low.' },
+  { key: 'difficulty-too-low', title: 'Difficulty too low', desc: 'Share hash did not meet the assigned target difficulty.', tip: 'Occasional during VarDiff step-ups; if persistent, check miner firmware or port MinDiff.' },
+  { key: 'invalid-extranonce2', title: 'Invalid extranonce2 / params', desc: 'Extranonce2 byte length, ntime, or nonce did not match the port.', tip: 'Home miners use 4-byte extranonce2 (default); switch a port to 8 bytes only for hashrate rentals.' }
+];
+
+function renderRejectExplainerContent(activeReasons) {
+  const el = document.getElementById('dashRejectExplainer');
+  if (!el) return;
+  const activeSet = new Set((activeReasons || []).map(r => r.reason));
+  el.innerHTML = REJECT_REASON_GUIDE.map(item => {
+    const isHit = activeSet.has(item.key);
+    return '<div style="margin-bottom:6px;padding-bottom:6px;border-bottom:1px solid rgba(148,163,184,.12)">' +
+      '<span class="mono" style="color:' + (isHit ? '#FCA5A5' : '#2DD4BF') + ';font-weight:700">' + escHtml(item.key) + '</span>' +
+      ' <span style="color:#E2E8F0">· ' + escHtml(item.title) + '</span><br>' +
+      '<span class="muted">' + escHtml(item.desc) + '</span> ' +
+      '<span class="dim"><b>Tip:</b> ' + escHtml(item.tip) + '</span>' +
+      '</div>';
+  }).join('');
+}
+
+function toggleRejectExplainer(forceOpen) {
+  const el = document.getElementById('dashRejectExplainer');
+  const btn = document.getElementById('btnToggleRejectExplain');
+  if (!el) return;
+  const show = (forceOpen === true) ? true : (el.style.display === 'none');
+  el.style.display = show ? 'block' : 'none';
+  if (btn) btn.textContent = show ? 'Share Health explained ▴' : 'Share Health explained ▾';
 }
 
 // ==================== COSMOS BEST-SHARE CELEBRATION CONTROLS ====================

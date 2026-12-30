@@ -433,6 +433,48 @@ func (d *DB) ResetShareHealth() (int64, error) {
 	return nowTS, err
 }
 
+// parsePortFilter splits a single or comma-separated port filter (e.g. "Orbit,SV2").
+// Returns nil when all ports should be included.
+func parsePortFilter(portFilter string) []string {
+	pf := strings.TrimSpace(portFilter)
+	if pf == "" || strings.EqualFold(pf, "all") {
+		return nil
+	}
+	parts := strings.Split(pf, ",")
+	out := make([]string, 0, len(parts))
+	seen := make(map[string]struct{}, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" || strings.EqualFold(p, "all") {
+			return nil
+		}
+		if _, ok := seen[p]; !ok {
+			seen[p] = struct{}{}
+			out = append(out, p)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func appendPortWhere(clause string, args []any, portFilter string) (string, []any) {
+	ports := parsePortFilter(portFilter)
+	if len(ports) == 0 {
+		return clause, args
+	}
+	if len(ports) == 1 {
+		return clause + " AND port_name = ?", append(args, ports[0])
+	}
+	ph := strings.Repeat("?,", len(ports))
+	ph = ph[:len(ph)-1]
+	for _, p := range ports {
+		args = append(args, p)
+	}
+	return clause + " AND port_name IN (" + ph + ")", args
+}
+
 func (d *DB) GetShareHealth(portFilter string) ShareHealth {
 	var h ShareHealth
 	h.Window = "24h"
@@ -445,12 +487,8 @@ func (d *DB) GetShareHealth(portFilter string) ShareHealth {
 	args := []any{cutoff}
 	portWhere := "1=1"
 	portArgs := []any{}
-	if portFilter != "" && portFilter != "all" {
-		where += " AND port_name = ?"
-		args = append(args, portFilter)
-		portWhere = "port_name = ?"
-		portArgs = append(portArgs, portFilter)
-	}
+	where, args = appendPortWhere(where, args, portFilter)
+	portWhere, portArgs = appendPortWhere(portWhere, portArgs, portFilter)
 	_ = d.sql.QueryRow(`
 		SELECT
 			COALESCE(SUM(CASE WHEN accepted = 1 THEN 1 ELSE 0 END), 0),
@@ -490,10 +528,7 @@ func (d *DB) GetRejectBreakdown(portFilter string) []RejectReasonCount {
 	}
 	where := "accepted = 0 AND ts >= ?"
 	args := []any{cutoff}
-	if portFilter != "" && portFilter != "all" {
-		where += " AND port_name = ?"
-		args = append(args, portFilter)
-	}
+	where, args = appendPortWhere(where, args, portFilter)
 	rows, err := d.sql.Query(`
 		SELECT COALESCE(NULLIF(TRIM(reject_reason), ''), CASE WHEN stale = 1 THEN 'stale-job' ELSE 'unknown' END) AS reason,
 		       COUNT(*) AS cnt
@@ -573,10 +608,7 @@ func (d *DB) GetBestShareWindows(portFilter string, netDiff float64) []Milestone
 			query += " AND ts >= ?"
 			args = append(args, cutoff)
 		}
-		if portFilter != "" && portFilter != "all" {
-			query += " AND port_name = ?"
-			args = append(args, portFilter)
-		}
+		query, args = appendPortWhere(query, args, portFilter)
 		query += " ORDER BY share_diff DESC LIMIT 1"
 		_ = d.sql.QueryRow(query, args...).Scan(&w.BestDiff, &w.Worker, &w.PortName, &w.Timestamp)
 		if netDiff > 0 && w.BestDiff > 0 {
@@ -607,10 +639,7 @@ func (d *DB) GetTopShares(portFilter string, netDiff float64, limit int) []TopSh
 		FROM shares
 		WHERE accepted = 1`
 	var args []any
-	if portFilter != "" && portFilter != "all" {
-		q += " AND port_name = ?"
-		args = append(args, portFilter)
-	}
+	q, args = appendPortWhere(q, args, portFilter)
 	q += " ORDER BY share_diff DESC LIMIT ?"
 	args = append(args, limit)
 	rows, err := d.sql.Query(q, args...)
@@ -651,10 +680,7 @@ func (d *DB) GetBestSharesLeaderboard(portFilter string, netDiff float64, limit 
 		SELECT worker, address, port_name, MAX(share_diff) as bd, MAX(ts)
 		FROM shares WHERE accepted = 1`
 	var args []any
-	if portFilter != "" && portFilter != "all" {
-		q += " AND port_name = ?"
-		args = append(args, portFilter)
-	}
+	q, args = appendPortWhere(q, args, portFilter)
 	q += " GROUP BY worker, port_name ORDER BY bd DESC LIMIT ?"
 	args = append(args, limit)
 	rows, err := d.sql.Query(q, args...)
@@ -688,10 +714,7 @@ func (d *DB) GetDailyBestShares(portFilter string, startDay, endDay string) []Da
 		FROM daily_best_shares
 		WHERE day_utc >= ? AND day_utc <= ?`
 	args := []any{startDay, endDay}
-	if portFilter != "" && portFilter != "all" {
-		q += " AND port_name = ?"
-		args = append(args, portFilter)
-	}
+	q, args = appendPortWhere(q, args, portFilter)
 	q += " GROUP BY day_utc ORDER BY day_utc ASC"
 	rows, err := d.sql.Query(q, args...)
 	if err != nil {

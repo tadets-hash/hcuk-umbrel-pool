@@ -136,7 +136,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 
 	for _, m := range miners {
 		totalHPS += m.HashrateHPS
-		if portFilter != "" && portFilter != "all" && m.PortName != portFilter {
+		if !stratum.PortFilterMatches(portFilter, m.PortName) {
 			continue
 		}
 		if m.BestShare > bestShare {
@@ -176,7 +176,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		allTime := windows[len(windows)-1]
-		if portFilter != "" && portFilter != "all" && allTime.PortName != "" && allTime.PortName != portFilter {
+		if allTime.PortName != "" && !stratum.PortFilterMatches(portFilter, allTime.PortName) {
 			allTime.BestDiff = 0
 		}
 		if allTime.BestDiff > bestShare {

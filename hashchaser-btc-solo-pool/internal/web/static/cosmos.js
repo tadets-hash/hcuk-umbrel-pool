@@ -12,6 +12,7 @@
   const shareBeams = [];
   const shieldRipples = [];
   const blockCelebrations = [];
+  const newBlockPulses = [];
   const shieldShards = [];
   const workerPositions = new Map(); // workerName -> { x, y, nx, ny, ringIdx, ang, port }
   const workerOrbitState = new Map(); // workerName -> { phase, speed, tilt, normR, lastBest }
@@ -297,6 +298,18 @@
       if (now < c.expiresAt) return true;
     }
     return false;
+  };
+
+  // POOL-07 Option A: New-block delivery pulse from central cube outward + "N miners notified" HUD pill
+  window.HCUK_TriggerNewBlockPulse = function (payload) {
+    const p = payload || {};
+    newBlockPulses.push({
+      t: 0,
+      duration: 2.6,
+      height: Number(p.height || 0),
+      notified: Number(p.clients_notified != null ? p.clients_notified : (p.notified || 0))
+    });
+    if (newBlockPulses.length > 4) newBlockPulses.shift();
   };
 
   // Trigger Block Found celebration: winning beam shatters/drops the outer forcefield and penetrates the block cube!
@@ -1360,6 +1373,42 @@
         ctx.fill();
         ctx.restore();
       }
+    }
+
+    // POOL-07 Option A: Expanding new-block delivery pulse + "N miners notified" banner
+    for (let i = newBlockPulses.length - 1; i >= 0; i--) {
+      const np = newBlockPulses[i];
+      np.t += dt;
+      if (np.t >= np.duration) {
+        newBlockPulses.splice(i, 1);
+        continue;
+      }
+      const prog = Math.min(1, np.t / 1.45);
+      const fade = np.t < 1.6 ? 1 : Math.max(0, 1 - (np.t - 1.6) / (np.duration - 1.6));
+      const pulseR = shieldR + prog * (Math.max(maxRx, maxRy) * 1.05 - shieldR);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(45, 212, 191, ' + (0.72 * (1 - prog * 0.75) * fade).toFixed(3) + ')';
+      ctx.lineWidth = 2.6 * (1 - prog * 0.5);
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, pulseR, pulseR * 0.56, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      const txt = '⚡ NEW BLOCK' + (np.height ? ' #' + np.height.toLocaleString() : '') + ' · ' + np.notified + ' miner' + (np.notified === 1 ? '' : 's') + ' notified';
+      ctx.font = '700 11.5px Inter, sans-serif';
+      const tw = ctx.measureText(txt).width + 22;
+      const bx = cx - tw / 2, by = Math.max(12, cy - maxRy - 26);
+      ctx.globalAlpha = fade;
+      ctx.fillStyle = 'rgba(11, 15, 24, 0.86)';
+      ctx.strokeStyle = 'rgba(45, 212, 191, 0.65)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, tw, 24, 12);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#2DD4BF';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(txt, cx, by + 12);
+      ctx.restore();
     }
 
     // Block Found Celebrations: winning beam shatters shield & penetrates straight into the centre block cube!
