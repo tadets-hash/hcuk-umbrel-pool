@@ -43,10 +43,11 @@ type sv2Session struct {
 	conn        net.Conn
 	noise       *sv2NoiseConn
 	portSpec    PortSpec
-	id          string
-	channelID   uint32
-	extranonce1 []byte
-	remoteIP    string
+	id              string
+	channelID       uint32
+	extranonce1     []byte
+	extranonce2Size int
+	remoteIP        string
 
 	sendMu         sync.Mutex // serializes job store + wire notify writes (lock order: sendMu -> mu, sendMu -> writeMu)
 	mu             sync.Mutex
@@ -85,6 +86,13 @@ type sv2Session struct {
 type sv2Frame struct {
 	msgType uint8
 	payload []byte
+}
+
+func (s *sv2Session) en2Size() int {
+	if s.extranonce2Size == 8 {
+		return 8
+	}
+	return bitcoin.Extranonce2Size
 }
 
 func (s *sv2Session) writeFrame(msgType uint8, payload []byte) error {
@@ -186,8 +194,9 @@ func (e *PoolEngine) handleSV2Conn(ctx context.Context, conn net.Conn, spec Port
 		conn:          conn,
 		portSpec:      spec,
 		id:            "sv2-" + hex.EncodeToString(en1),
-		channelID:     binary.BigEndian.Uint32(en1),
-		extranonce1:   en1,
+		channelID:       binary.BigEndian.Uint32(en1),
+		extranonce1:     en1,
+		extranonce2Size: e.PortExtranonce2Size(spec.Name),
 		remoteIP:      host,
 		userAgent:     "SV2-Miner",
 		currentDiff:   spec.StartDiff,
@@ -423,12 +432,13 @@ func (s *sv2Session) handleOpenChannel(payload []byte, extended bool) {
 		maxTargetLE = payload[off : off+32]
 		off += 32
 	}
-	var minExtranonceSize uint16 = bitcoin.Extranonce2Size
+	portEN2 := uint16(s.en2Size())
+	var minExtranonceSize uint16 = portEN2
 	if extended {
 		if off+2 <= len(payload) {
 			minExtranonceSize = binary.LittleEndian.Uint16(payload[off : off+2])
 		}
-		if minExtranonceSize > bitcoin.Extranonce2Size {
+		if minExtranonceSize > portEN2 {
 			s.sendOpenChannelError(reqID, "min-extranonce-size-too-large")
 			return
 		}
@@ -447,7 +457,7 @@ func (s *sv2Session) handleOpenChannel(payload []byte, extended bool) {
 	s.authorized = true
 	s.isExtended = extended
 	if extended {
-		s.extranonceSize = bitcoin.Extranonce2Size
+		s.extranonceSize = portEN2
 	} else {
 		s.extranonceSize = 0
 	}
@@ -483,7 +493,7 @@ func (s *sv2Session) handleOpenChannel(payload []byte, extended bool) {
 		// OpenExtendedMiningChannel.Success (0x14):
 		//   request_id(4) + channel_id(4) + target(32 LE) + extranonce_size(2 LE) + extranonce_prefix(B0_32) + group_channel_id(4)
 		var u2 [2]byte
-		binary.LittleEndian.PutUint16(u2[:], bitcoin.Extranonce2Size)
+		binary.LittleEndian.PutUint16(u2[:], portEN2)
 		out = append(out, u2[:]...)
 		out = append(out, byte(len(s.extranonce1)))
 		out = append(out, s.extranonce1...)
@@ -520,6 +530,7 @@ func (s *sv2Session) handleSubmitShare(payload []byte, extended bool) {
 	ntime := binary.LittleEndian.Uint32(payload[16:20])
 	version := binary.LittleEndian.Uint32(payload[20:24])
 
+	en2Sz := s.en2Size()
 	var en2 []byte
 	if extended {
 		if len(payload) < 25 {
@@ -527,13 +538,13 @@ func (s *sv2Session) handleSubmitShare(payload []byte, extended bool) {
 			return
 		}
 		enLen := int(payload[24])
-		if len(payload) < 25+enLen || enLen != bitcoin.Extranonce2Size {
+		if len(payload) < 25+enLen || enLen != en2Sz {
 			s.sendSubmitError(seqNum, "invalid-extranonce")
 			return
 		}
 		en2 = payload[25 : 25+enLen]
 	} else {
-		en2 = make([]byte, bitcoin.Extranonce2Size)
+		en2 = make([]byte, en2Sz)
 	}
 
 	now := time.Now().UTC()
@@ -871,11 +882,12 @@ func (s *sv2Session) pushPreparedJob(prep *PreparedTemplate, clean bool) {
 	if customTag == "" {
 		customTag = s.engine.Settings().CustomTag
 	}
-	coinb1, coinb2, err := bitcoin.BuildCoinbaseParts(tpl.Height, customTag, outputs, tpl.DefaultWitnessCommitment)
+	en2Sz := s.en2Size()
+	coinb1, coinb2, err := bitcoin.BuildCoinbasePartsWithExtranonce(tpl.Height, customTag, outputs, tpl.DefaultWitnessCommitment, en2Sz)
 	if err != nil {
 		return
 	}
-	en2 := make([]byte, bitcoin.Extranonce2Size)
+	en2 := make([]byte, en2Sz)
 	cbNonWit := bitcoin.AssembleCoinbaseNonWitness(coinb1, s.extranonce1, en2, coinb2)
 	cbTxid := bitcoin.DoubleSHA256(cbNonWit)
 	merkleRoot := bitcoin.ComputeMerkleRoot(cbTxid, prep.MerkleBranch)

@@ -195,12 +195,13 @@ func (s *Server) buildProof(address, worker, portName string, forceRole string) 
 	}
 
 	// scriptSig (BIP34 height + locked tag + custom tag + extranonce placeholder)
+	en2Sz := s.engine.PortExtranonce2Size(spec.Name)
 	bip34 := bitcoin.EncodeBIP34Height(height)
-	tagBytes, scriptLen, _, tagErr := bitcoin.CoinbaseTagBytes(height, settings.CustomTag)
+	tagBytes, scriptLen, _, tagErr := bitcoin.CoinbaseTagBytesWithExtranonce(height, settings.CustomTag, en2Sz)
 	var ss []byte
 	ss = append(ss, bip34...)
 	ss = append(ss, tagBytes...)
-	ss = append(ss, make([]byte, bitcoin.Extranonce1Size+bitcoin.Extranonce2Size)...)
+	ss = append(ss, make([]byte, bitcoin.Extranonce1Size+en2Sz)...)
 	ascii := make([]rune, 0, len(ss))
 	for _, b := range ss {
 		if b >= 32 && b <= 126 {
@@ -211,9 +212,9 @@ func (s *Server) buildProof(address, worker, portName string, forceRole string) 
 	}
 	var cb1, cb2, cbHex string
 	if len(outputs) > 0 && tagErr == nil {
-		if a, b, err := bitcoin.BuildCoinbaseParts(height, settings.CustomTag, outputs, witness); err == nil {
+		if a, b, err := bitcoin.BuildCoinbasePartsWithExtranonce(height, settings.CustomTag, outputs, witness, en2Sz); err == nil {
 			cb1, cb2 = hex.EncodeToString(a), hex.EncodeToString(b)
-			assembled := bitcoin.AssembleCoinbaseForBlock(a, make([]byte, bitcoin.Extranonce1Size), make([]byte, bitcoin.Extranonce2Size), b, witness != "")
+			assembled := bitcoin.AssembleCoinbaseForBlock(a, make([]byte, bitcoin.Extranonce1Size), make([]byte, en2Sz), b, witness != "")
 			cbHex = hex.EncodeToString(assembled)
 		}
 	}

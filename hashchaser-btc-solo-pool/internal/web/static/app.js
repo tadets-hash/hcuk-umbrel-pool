@@ -1013,6 +1013,7 @@ async function loadSettings() {
   syncFamilyUI();
   updateTagCounter();
   renderPortRolePills(s.port_modes || {});
+  renderPortEN2Pills(s.port_extranonce2 || {});
 }
 
 const defaultPortRoles = { Spark: 'solo', Orbit: 'solo', Supernova: 'solo', SV2: 'solo', Family: 'family' };
@@ -1031,6 +1032,26 @@ document.querySelectorAll('.rolepill[data-roleport] button').forEach(b => {
   b.addEventListener('click', () => {
     const pill = b.parentElement;
     portRoleSelection[pill.dataset.roleport] = b.dataset.role;
+    pill.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+  });
+});
+
+const defaultPortEN2 = { Spark: 4, Orbit: 4, Supernova: 4, SV2: 4, Family: 4 };
+let portEN2Selection = Object.assign({}, defaultPortEN2);
+function renderPortEN2Pills(sizes) {
+  portEN2Selection = Object.assign({}, defaultPortEN2);
+  Object.keys(defaultPortEN2).forEach(n => {
+    if (sizes && Number(sizes[n]) === 8) portEN2Selection[n] = 8;
+  });
+  document.querySelectorAll('.rolepill[data-en2port]').forEach(p => {
+    const cur = String(portEN2Selection[p.dataset.en2port] || 4);
+    p.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.en2 === cur));
+  });
+}
+document.querySelectorAll('.rolepill[data-en2port] button').forEach(b => {
+  b.addEventListener('click', () => {
+    const pill = b.parentElement;
+    portEN2Selection[pill.dataset.en2port] = Number(b.dataset.en2) === 8 ? 8 : 4;
     pill.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
   });
 });
@@ -1095,7 +1116,8 @@ async function saveSettings() {
     hcukos_theme: (document.getElementById('setHcukOSTheme') || {}).value || 'subtle',
     lan_scan_cidr: document.getElementById('setLanScanCIDR').value.trim(),
     pool_link_overrides: collectPoolLinkOverrides(),
-    port_modes: Object.assign({}, portRoleSelection)
+    port_modes: Object.assign({}, portRoleSelection),
+    port_extranonce2: Object.assign({}, portEN2Selection)
   });
   const r = await fetch('/api/settings', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },

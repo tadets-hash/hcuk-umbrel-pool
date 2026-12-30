@@ -316,7 +316,19 @@ func (e *PoolEngine) emit(ev LiveEvent) {
 func (e *PoolEngine) Settings() config.PoolSettings {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
-	return e.settings
+	s := e.settings
+	s.PortExtranonce2 = config.NormalizePortExtranonce2(s.PortExtranonce2)
+	return s
+}
+
+// PortExtranonce2Size returns the configured extranonce2 byte size (4 or 8) for a port.
+func (e *PoolEngine) PortExtranonce2Size(portName string) int {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if e.settings.PortExtranonce2 != nil && e.settings.PortExtranonce2[portName] == 8 {
+		return 8
+	}
+	return bitcoin.Extranonce2Size
 }
 
 func (e *PoolEngine) StartedAt() time.Time {

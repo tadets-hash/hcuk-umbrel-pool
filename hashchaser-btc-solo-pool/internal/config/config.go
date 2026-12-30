@@ -84,6 +84,9 @@ type PoolSettings struct {
 	// Defaults: Spark/Orbit/Supernova/SV2 = solo, Family (:4337) = family.
 	PortModes map[string]string `json:"port_modes"`
 
+	// Per-port extranonce2 size in bytes (beta.15, POOL-16): 4 (default) or 8 (hashrate rental).
+	PortExtranonce2 map[string]int `json:"port_extranonce2"`
+
 	// PoolLinkOverrides (beta.9): optional Cosmos Active Pool link overrides.
 	// Checked before the built-in pool URL map. No personal hosts are baked in.
 	PoolLinkOverrides []PoolLinkOverride `json:"pool_link_overrides,omitempty"`
@@ -147,6 +150,18 @@ func DefaultPortMode(name string) string {
 		return "family"
 	}
 	return "solo"
+}
+
+// NormalizePortExtranonce2 fills missing/invalid per-port extranonce2 sizes with 4 (allowed: 4 or 8).
+func NormalizePortExtranonce2(in map[string]int) map[string]int {
+	out := make(map[string]int, len(PortNames))
+	for _, n := range PortNames {
+		out[n] = 4
+		if in != nil && in[n] == 8 {
+			out[n] = 8
+		}
+	}
+	return out
 }
 
 // NormalizePortModes fills missing/invalid per-port roles with defaults and drops unknown ports.

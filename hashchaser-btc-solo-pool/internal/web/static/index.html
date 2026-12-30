@@ -565,25 +565,25 @@
             <div class="ct" style="margin-bottom:10px">Stratum Ports &amp; Tuning</div>
             <div class="port-row">
               <div><span class="mono org">:4331</span> <span class="badge b-spark">Spark</span> <span class="muted" style="font-size:12px">SV1 + SV2 auto-detect · ESP32 / low-diff</span></div>
-              <div class="port-ctl"><div class="rolepill" data-roleport="Spark"><button data-role="solo">Solo</button><button data-role="family">Trusted Pool</button></div><label class="switch"><input type="checkbox" id="setSpark"><span class="slider"></span></label></div>
+              <div class="port-ctl"><div class="rolepill" data-en2port="Spark" title="Extranonce2 size: 4B default for home miners, 8B for hashrate rental"><button data-en2="4">4B</button><button data-en2="8">8B</button></div><div class="rolepill" data-roleport="Spark"><button data-role="solo">Solo</button><button data-role="family">Trusted Pool</button></div><label class="switch"><input type="checkbox" id="setSpark"><span class="slider"></span></label></div>
             </div>
             <div class="port-row">
               <div><span class="mono org">:4333</span> <span class="badge b-orbit">Orbit</span> <span class="muted" style="font-size:12px">SV1 + SV2 auto-detect · Home ASICs auto-VarDiff</span></div>
-              <div class="port-ctl"><div class="rolepill" data-roleport="Orbit"><button data-role="solo">Solo</button><button data-role="family">Trusted Pool</button></div><label class="switch"><input type="checkbox" id="setOrbit"><span class="slider"></span></label></div>
+              <div class="port-ctl"><div class="rolepill" data-en2port="Orbit" title="Extranonce2 size: 4B default for home miners, 8B for hashrate rental"><button data-en2="4">4B</button><button data-en2="8">8B</button></div><div class="rolepill" data-roleport="Orbit"><button data-role="solo">Solo</button><button data-role="family">Trusted Pool</button></div><label class="switch"><input type="checkbox" id="setOrbit"><span class="slider"></span></label></div>
             </div>
             <div class="port-row">
               <div><span class="mono org">:4335</span> <span class="badge b-supernova">Supernova</span> <span class="muted" style="font-size:12px">SV1 + SV2 auto-detect · High-diff rentals (default OFF)</span></div>
-              <div class="port-ctl"><div class="rolepill" data-roleport="Supernova"><button data-role="solo">Solo</button><button data-role="family">Trusted Pool</button></div><label class="switch"><input type="checkbox" id="setSupernova"><span class="slider"></span></label></div>
+              <div class="port-ctl"><div class="rolepill" data-en2port="Supernova" title="Extranonce2 size: 4B default for home miners, 8B for hashrate rental"><button data-en2="4">4B</button><button data-en2="8">8B</button></div><div class="rolepill" data-roleport="Supernova"><button data-role="solo">Solo</button><button data-role="family">Trusted Pool</button></div><label class="switch"><input type="checkbox" id="setSupernova"><span class="slider"></span></label></div>
             </div>
             <div class="port-row">
               <div><span class="mono org">:4336</span> <span class="badge b-sv2">Stratum V2</span> <span class="muted" style="font-size:12px">SV2 Solo alias · auto-VarDiff</span></div>
-              <div class="port-ctl"><div class="rolepill" data-roleport="SV2"><button data-role="solo">Solo</button><button data-role="family">Trusted Pool</button></div><label class="switch"><input type="checkbox" id="setSV2"><span class="slider"></span></label></div>
+              <div class="port-ctl"><div class="rolepill" data-en2port="SV2" title="Extranonce2 size: 4B default for home miners, 8B for hashrate rental"><button data-en2="4">4B</button><button data-en2="8">8B</button></div><div class="rolepill" data-roleport="SV2"><button data-role="solo">Solo</button><button data-role="family">Trusted Pool</button></div><label class="switch"><input type="checkbox" id="setSV2"><span class="slider"></span></label></div>
             </div>
             <div class="port-row">
               <div><span class="mono org">:4337</span> <span class="badge b-family">Trusted Pool</span> <span class="muted" style="font-size:12px">SV1 + SV2 auto-detect · Trusted Pool Payout (opens once a mode is selected below)</span></div>
-              <div class="port-ctl"><div class="rolepill" data-roleport="Family"><button data-role="solo">Solo</button><button data-role="family">Trusted Pool</button></div></div>
+              <div class="port-ctl"><div class="rolepill" data-en2port="Family" title="Extranonce2 size: 4B default for home miners, 8B for hashrate rental"><button data-en2="4">4B</button><button data-en2="8">8B</button></div><div class="rolepill" data-roleport="Family"><button data-role="solo">Solo</button><button data-role="family">Trusted Pool</button></div></div>
             </div>
-            <div class="dim" style="font-size:11px;margin-top:8px">Each port pays out as <b>Solo</b> (block finder takes the full reward) or <b>Trusted Pool</b> (Trusted Pool Payout split using the mode below). Trusted Pool ports use smart User-Agent starting difficulty with the full VarDiff range, so ESP32/CYD miners and multi-TH ASICs can share one port. Changes apply live.</div>
+            <div class="dim" style="font-size:11px;margin-top:8px"><b>EN2 (4B / 8B):</b> Default <b>4B</b> keeps existing home-miner behaviour; switch a port (e.g. Supernova :4335) to <b>8B</b> for hashrate rental services (such as HashStrike). Existing miners pick up a changed size on reconnect.<br>Each port pays out as <b>Solo</b> (block finder takes the full reward) or <b>Trusted Pool</b> (Trusted Pool Payout split using the mode below). Trusted Pool ports use smart User-Agent starting difficulty with the full VarDiff range, so ESP32/CYD miners and multi-TH ASICs can share one port. Changes apply live.</div>
             <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
               <span class="badge b-orbit">✓ Overt AsicBoost active</span>
               <span class="badge b-orbit">✓ TCP_NODELAY active</span>

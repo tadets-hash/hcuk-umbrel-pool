@@ -86,18 +86,32 @@ func EncodeBIP34Height(height int64) []byte {
 	return out
 }
 
-// CoinbaseTagBytes builds the dual coinbase tag ("Sortem Venor" + custom tag) and reports exact scriptSig byte usage.
+// NormalizeExtranonce2Size returns 8 when n == 8 (hashrate rental mode), else 4 (default).
+func NormalizeExtranonce2Size(n int) int {
+	if n == 8 {
+		return 8
+	}
+	return Extranonce2Size
+}
+
+// CoinbaseTagBytes builds the dual coinbase tag ("Sortem Venor" + custom tag) using default 4-byte extranonce2.
 func CoinbaseTagBytes(height int64, customTag string) (tagBytes []byte, totalScriptLen int, maxCustomBytes int, err error) {
+	return CoinbaseTagBytesWithExtranonce(height, customTag, Extranonce2Size)
+}
+
+// CoinbaseTagBytesWithExtranonce builds the dual coinbase tag for a configurable extranonce2 byte size (4 or 8).
+func CoinbaseTagBytesWithExtranonce(height int64, customTag string, en2Size int) (tagBytes []byte, totalScriptLen int, maxCustomBytes int, err error) {
+	en2Size = NormalizeExtranonce2Size(en2Size)
 	bip34 := EncodeBIP34Height(height)
 	prefix := LockedCoinbaseTag
 	custom := strings.TrimSpace(customTag)
 
-	// Reserved bytes: bip34 + extranonce1 (4) + extranonce2 (4) + locked tag + optional space
-	baseOverhead := len(bip34) + Extranonce1Size + Extranonce2Size + len(prefix)
+	baseOverhead := len(bip34) + Extranonce1Size + en2Size + len(prefix)
 	if custom != "" {
 		baseOverhead++ // separating space
 	}
-	maxCustomBytes = MaxCoinbaseScriptSize - (len(bip34) + Extranonce1Size + Extranonce2Size + len(prefix) + 1)
+	_ = baseOverhead
+	maxCustomBytes = MaxCoinbaseScriptSize - (len(bip34) + Extranonce1Size + en2Size + len(prefix) + 1)
 	if maxCustomBytes < 0 {
 		maxCustomBytes = 0
 	}
@@ -107,21 +121,26 @@ func CoinbaseTagBytes(height int64, customTag string) (tagBytes []byte, totalScr
 		fullTag = prefix + " " + custom
 	}
 	tagBytes = []byte(fullTag)
-	totalScriptLen = len(bip34) + Extranonce1Size + Extranonce2Size + len(tagBytes)
+	totalScriptLen = len(bip34) + Extranonce1Size + en2Size + len(tagBytes)
 	if totalScriptLen > MaxCoinbaseScriptSize {
 		return nil, totalScriptLen, maxCustomBytes, fmt.Errorf("coinbase scriptSig %d bytes exceeds 100-byte consensus limit", totalScriptLen)
 	}
 	return tagBytes, totalScriptLen, maxCustomBytes, nil
 }
 
-// BuildCoinbaseParts builds Stratum V1 coinb1 and coinb2 (non-witness coinbase split around extranonce1+extranonce2).
-// If witnessCommitmentHex is non-empty, a 0-satoshi OP_RETURN output with that scriptPubKey is appended.
+// BuildCoinbaseParts builds Stratum V1 coinb1 and coinb2 using the default 4-byte extranonce2.
 func BuildCoinbaseParts(height int64, customTag string, outputs []TxOutput, witnessCommitmentHex string) (coinb1 []byte, coinb2 []byte, err error) {
+	return BuildCoinbasePartsWithExtranonce(height, customTag, outputs, witnessCommitmentHex, Extranonce2Size)
+}
+
+// BuildCoinbasePartsWithExtranonce builds Stratum coinb1 and coinb2 for a configurable extranonce2 size (4 or 8 bytes).
+// If witnessCommitmentHex is non-empty, a 0-satoshi OP_RETURN output with that scriptPubKey is appended.
+func BuildCoinbasePartsWithExtranonce(height int64, customTag string, outputs []TxOutput, witnessCommitmentHex string, en2Size int) (coinb1 []byte, coinb2 []byte, err error) {
 	if len(outputs) == 0 {
 		return nil, nil, errors.New("coinbase requires at least one payout output")
 	}
 	bip34 := EncodeBIP34Height(height)
-	tagBytes, scriptLen, _, err := CoinbaseTagBytes(height, customTag)
+	tagBytes, scriptLen, _, err := CoinbaseTagBytesWithExtranonce(height, customTag, en2Size)
 	if err != nil {
 		return nil, nil, err
 	}

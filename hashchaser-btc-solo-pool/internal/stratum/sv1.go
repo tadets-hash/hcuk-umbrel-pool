@@ -30,6 +30,7 @@ type sv1Job struct {
 	poolMode         string
 	hasWitness       bool
 	diff             float64
+	en2Size          int
 	createdAt        time.Time
 	clean            bool
 }
@@ -50,9 +51,10 @@ type sv1Session struct {
 	engine      *PoolEngine
 	conn        net.Conn
 	portSpec    PortSpec
-	id          string
-	extranonce1 []byte
-	remoteIP    string
+	id              string
+	extranonce1     []byte
+	extranonce2Size int
+	remoteIP        string
 
 	sendMu          sync.Mutex // serializes job store + wire notify writes (lock order: sendMu -> mu)
 	mu              sync.Mutex
@@ -105,8 +107,9 @@ func (e *PoolEngine) handleSV1Conn(ctx context.Context, conn net.Conn, spec Port
 		engine:        e,
 		conn:          conn,
 		portSpec:      spec,
-		id:            hex.EncodeToString(en1),
-		extranonce1:   en1,
+		id:              hex.EncodeToString(en1),
+		extranonce1:     en1,
+		extranonce2Size: e.PortExtranonce2Size(spec.Name),
 		remoteIP:      host,
 		writer:        bufio.NewWriter(conn),
 		currentDiff:   spec.StartDiff,
@@ -178,6 +181,13 @@ func (e *PoolEngine) handleSV1Conn(ctx context.Context, conn net.Conn, spec Port
 	if err := scanner.Err(); err != nil {
 		sess.setDisconnectReason("read-error: " + err.Error())
 	}
+}
+
+func (s *sv1Session) en2Size() int {
+	if s.extranonce2Size == 8 {
+		return 8
+	}
+	return bitcoin.Extranonce2Size
 }
 
 func (s *sv1Session) setDisconnectReason(reason string) {
@@ -331,13 +341,14 @@ func (s *sv1Session) handleSubscribe(req sv1Request) {
 	en1Hex := hex.EncodeToString(s.extranonce1)
 	s.mu.Unlock()
 
+	en2Sz := s.en2Size()
 	result := []any{
 		[][]string{
 			{"mining.set_difficulty", s.id},
 			{"mining.notify", s.id},
 		},
 		en1Hex,
-		bitcoin.Extranonce2Size,
+		en2Sz,
 	}
 	s.sendResult(req.ID, result, nil)
 }
@@ -434,7 +445,8 @@ func (s *sv1Session) pushPreparedJob(prep *PreparedTemplate, clean bool) {
 	if customTag == "" {
 		customTag = s.engine.Settings().CustomTag
 	}
-	coinb1, coinb2, err := bitcoin.BuildCoinbaseParts(tpl.Height, customTag, outputs, tpl.DefaultWitnessCommitment)
+	en2Sz := s.en2Size()
+	coinb1, coinb2, err := bitcoin.BuildCoinbasePartsWithExtranonce(tpl.Height, customTag, outputs, tpl.DefaultWitnessCommitment, en2Sz)
 	if err != nil {
 		log.Printf("[sv1] build coinbase failed: %v", err)
 		return
@@ -453,6 +465,7 @@ func (s *sv1Session) pushPreparedJob(prep *PreparedTemplate, clean bool) {
 		poolMode:         poolMode,
 		hasWitness:       prep.HasWitness,
 		diff:             jobDiff,
+		en2Size:          en2Sz,
 		createdAt:        time.Now().UTC(),
 		clean:            clean,
 	}
@@ -596,8 +609,12 @@ func (s *sv1Session) handleSubmit(req sv1Request) {
 	s.seenShares[dupKey] = struct{}{}
 	s.mu.Unlock()
 
+	expectedEN2 := job.en2Size
+	if expectedEN2 <= 0 {
+		expectedEN2 = s.en2Size()
+	}
 	en2, err := hex.DecodeString(en2Hex)
-	if err != nil || len(en2) != bitcoin.Extranonce2Size {
+	if err != nil || len(en2) != expectedEN2 {
 		s.recordReject(worker, addr, assignedDiff, false, "invalid-extranonce2", 0)
 		s.sendResult(req.ID, false, []any{20, "invalid extranonce2", nil})
 		return
