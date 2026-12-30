@@ -7,7 +7,7 @@ const (
 	CoinBCH = "bch"
 
 	BTCVersion = "1.0.0-beta.17"
-	BCHVersion = "1.0.0-beta.2"
+	BCHVersion = "1.0.0-beta.3"
 )
 
 // CoinProfile describes coin-specific branding, consensus rules, and default ports.

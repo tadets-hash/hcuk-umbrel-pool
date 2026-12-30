@@ -1,4 +1,4 @@
-# HashChaser Umbrel Community App Store — BTC Solo Pool (`v1.0.0-beta.17`) & BCH Solo Pool (`v1.0.0-beta.2`)
+# HashChaser Umbrel Community App Store — BTC Solo Pool (`v1.0.0-beta.17`) & BCH Solo Pool (`v1.0.0-beta.3`)
 
 > **Beta Pre-Release (`v1.0.0-beta.17`):** This is the initial beta pre-release of **HashChaserUK BTC Pool** (`Sortem Venor`), verified locally against Bitcoin Core `v28.1.0 -regtest` across all four Bitcoin address formats, Stratum V1 & V2, and all Trusted Family & Friends payout modes. Ready for review and controlled hardware testing before the `v1.0.0` stable tag.
 
@@ -6,7 +6,7 @@ An official-compliant **Umbrel Community App Store** repository shipping **HashC
 
 ---
 
-## Bitcoin Cash Pool (`v1.0.0-beta.2`)
+## Bitcoin Cash Pool (`v1.0.0-beta.3`)
 
 Install **HashChaserUK BCH Pool** from the same Umbrel community app store to run a separate BCH solo pool. Web UI: `:4340`; mining ports: Spark `:4341`, Orbit `:4343`, Supernova `:4345`, SV2 `:4346`, Trusted Pool `:4347`. Use a BCH CashAddr payout address.
 

@@ -32,7 +32,7 @@ services:
       - -zmqpubhashblock=tcp://0.0.0.0:28344
 
   web:
-    image: ghcr.io/tadets-hash/hcuk-bch-solo-pool:1.0.0-beta.2
+    image: ghcr.io/tadets-hash/hcuk-bch-solo-pool:1.0.0-beta.3
     user: "0:0"
     restart: on-failure
     stop_grace_period: 30s

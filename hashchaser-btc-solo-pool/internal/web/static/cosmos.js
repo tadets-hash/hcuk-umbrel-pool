@@ -1790,8 +1790,11 @@
   }
 
   let popoverEl = null;
+  let bchPrivatePopover = false;
+  let bchPopupSeq = 0;
   function closeCosmosPopover() {
     if (popoverEl) { popoverEl.remove(); popoverEl = null; }
+    bchPrivatePopover = false;
   }
 
   function escHtml(s) {
@@ -1844,9 +1847,37 @@
     popoverEl = el;
   }
 
+  function bchHomeMiner(hit) {
+    const st = window.HCUK_CosmosState || {};
+    return !!(hit && hit.kind === 'miner' && focusState.mode === 'home' && st.coin_profile && st.coin_profile.coin === 'bch');
+  }
+
+  function bchHomePoolLink(m, matchedPeers) {
+    const st = window.HCUK_CosmosState || {};
+    const candidates = [];
+    for (const dv of matchedPeers) {
+      if (Array.isArray(dv.all_pools)) {
+        for (const ap of dv.all_pools) if (ap && ap.is_local_pool) candidates.push(ap.url || ap.host || '');
+      } else if (dv.is_local_pool) candidates.push(dv.pool_url || '');
+    }
+    const role = (st.port_roles || []).find(p => p && p.name === m.port_name);
+    const stratumPort = m.port || (role && role.port);
+    const host = location.hostname.includes(':') ? '[' + location.hostname + ']' : location.hostname;
+    if (stratumPort) candidates.push('stratum+tcp://' + host + ':' + stratumPort);
+    candidates.push(host + (location.port ? ':' + location.port : ''));
+    candidates.push(host);
+    for (const c of candidates) {
+      if (!c) continue;
+      const ov = window.HCUK_PoolLinks.resolveOverride(c, m.address || m.worker || '', st.pool_link_overrides || []);
+      if (ov) return ov;
+    }
+    return activePoolLink('', m.address, true);
+  }
+
   function rowsForHit(hit) {
     if (hit.kind === 'miner') {
       const m = hit.miner || {};
+      const homeBCH = bchHomeMiner(hit);
       // POOL-13: Match local miner IP against LAN scan peers to list all active pools on dual/multi-pool devices.
       const localEntry = {
         label: 'This Pool',
@@ -1856,7 +1887,8 @@
       };
       const pools = [localEntry];
       const seenKeys = new Set(['local']);
-      const matchedPeers = (state.lan_peers || []).filter(p => p && m.remote_ip && p.ip === m.remote_ip);
+      const matchedPeers = (homeBCH ? ((window.HCUK_CosmosState || {}).lan_peers || []) : (state.lan_peers || [])).filter(p => p && m.remote_ip && p.ip === m.remote_ip);
+      if (homeBCH) localEntry.link = bchHomePoolLink(m, matchedPeers);
       for (const dv of matchedPeers) {
         if (Array.isArray(dv.all_pools) && dv.all_pools.length > 0) {
           for (const ap of dv.all_pools) {
@@ -1893,7 +1925,7 @@
         model: m.user_agent || m.port_name,
         hcukOS: isHcukOS(m.user_agent),
         hashrate: m.hashrate_hps > 0 ? fmtHashShort(m.hashrate_hps) : '',
-        pool: activePoolLink('', m.address, true),
+        pool: homeBCH ? localEntry.link : activePoolLink('', m.address, true),
         pools: pools.length > 1 ? pools : null
       }];
     }
@@ -1942,6 +1974,7 @@
     el.addEventListener('click', (e) => {
       const r = el.getBoundingClientRect();
       const hit = hitAt(key, e.clientX - r.left, e.clientY - r.top);
+      if (bchPopupSeq) bchPopupSeq++;
       if (!hit) { closeCosmosPopover(); return; }
       e.stopPropagation();
       if (hit.kind === 'sibling-cluster') {
@@ -1957,12 +1990,43 @@
         focusExternal(hit.label, hit.devs || [], hit.color || '#38BDF8');
         return;
       }
+      if (bchHomeMiner(hit)) {
+        const cx = e.clientX, cy = e.clientY;
+        const seq = ++bchPopupSeq;
+        fetch('/api/settings', { cache: 'no-store' })
+          .then(resp => { if (!resp.ok) throw new Error('privacy status unavailable'); return resp.json(); })
+          .then(d => {
+            if (seq !== bchPopupSeq) return;
+
+            const locked = !!d.privacy_locked;
+            const unlocked = typeof unlockedPassword !== 'undefined' && !!unlockedPassword;
+            const m = hit.miner || {};
+            if (locked && !unlocked) {
+              closeCosmosPopover();
+              openCosmosPopover('Miner', [], cx, cy);
+              const body = popoverEl.querySelector('.cp-meta');
+              if (body) body.textContent = 'Privacy Lock is on. Unlock to view miner links.';
+              return;
+            }
+            openCosmosPopover(m.worker || 'Miner', rowsForHit(hit), cx, cy);
+            bchPrivatePopover = true;
+          })
+          .catch(() => {
+            if (seq !== bchPopupSeq) return;
+            closeCosmosPopover();
+            openCosmosPopover('Miner', [], cx, cy);
+            const body = popoverEl.querySelector('.cp-meta');
+            if (body) body.textContent = 'Unable to check Privacy Lock. Try again.';
+          });
+        return;
+      }
       const title = hit.kind === 'system' ? (hit.label + ' · distant miners') : (hit.kind === 'distant-miner' ? (hit.dev && (hit.dev.name || hit.dev.ip)) : (hit.miner && hit.miner.worker));
       openCosmosPopover(title || 'Miner', rowsForHit(hit), e.clientX, e.clientY);
     });
   }
 
   document.addEventListener('click', (e) => {
+    if (bchPopupSeq && !(popoverEl && popoverEl.contains(e.target))) bchPopupSeq++;
     if (popoverEl && !popoverEl.contains(e.target)) closeCosmosPopover();
   });
   document.addEventListener('keydown', (e) => {
@@ -1994,6 +2058,10 @@
     const nowT = performance.now() / 1000;
     const dt = Math.min(0.05, Math.max(0.001, nowT - lastFrameT));
     lastFrameT = nowT;
+    if (bchPrivatePopover && popoverEl) {
+      const st = window.HCUK_CosmosState || {};
+      if (st.privacy_locked && !(typeof unlockedPassword !== 'undefined' && unlockedPassword)) closeCosmosPopover();
+    }
     const visuals = getVisuals(window.HCUK_CosmosState);
     const mult = speedMultiplier(visuals.orbitSpeed);
     simTime += dt * mult;

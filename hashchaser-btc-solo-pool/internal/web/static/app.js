@@ -644,6 +644,7 @@ async function loadDashboard() {
       active_maturity: d.active_maturity || { active: false, count: 0 },
       lan_peers: d.lan_peers || [],
       pool_link_overrides: st.pool_link_overrides || [],
+      ...((d.coin_profile && d.coin_profile.coin === 'bch') ? { privacy_locked: !!d.privacy_locked } : {}),
       visuals: {
         cosmos_object_style: st.cosmos_object_style || 'auto',
         cosmos_worker_labels: st.cosmos_worker_labels || 'always',

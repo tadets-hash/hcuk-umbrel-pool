@@ -152,7 +152,15 @@
     return { url: '', label: host, unmapped: true };
   }
 
+  function resolveOverride(poolURL, wallet, overrides) {
+    const ov = matchOverride(poolURL, overrides);
+    if (!ov) return null;
+    const url = applyTemplate(safeHttpUrl(ov.url_template || ov.urlTemplate || ''), stripWorker(wallet || ''));
+    return safeHttpUrl(url) ? { url: url, label: String(ov.label || '').trim() || 'Custom pool' } : null;
+  }
+
   root.HCUK_PoolLinks = {
+    resolveOverride: resolveOverride,
     stripWorker: stripWorker,
     poolHostOf: poolHostOf,
     poolHostName: poolHostName,
