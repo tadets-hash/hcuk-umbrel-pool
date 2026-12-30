@@ -49,6 +49,7 @@
           <button data-port="SV2"><span class="fdot" style="background:#22C55E"></span>SV2 :4336</button>
           <button data-port="Family"><span class="fdot" style="background:#F472B6"></span>Trusted Pool :4337</button>
         </div>
+        <button type="button" class="btn sm history-jump" id="btnJumpConnectionHistory">View Connection History</button>
       </div>
 
       <!-- 7-Card KPI Row -->
@@ -121,14 +122,18 @@
 
         <!-- Right: Active Miners + Timeline + Luck + Endpoints -->
         <div class="right-stack">
-          <div class="card">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+          <div class="card" id="activeMinersCard">
+            <div class="miner-panel-head">
               <div class="ct">Active Miners</div>
               <div class="subtabs" id="minerPanelTabs">
                 <button class="subtab on" data-mtab="miners">Miners</button>
-                <button class="subtab" data-mtab="history">Connection History</button>
+                <button class="subtab" id="btnConnectionHistory" data-mtab="history" title="Shows miner connections, disconnects and their reasons">Connection History <span id="connectionHistoryCount" class="history-count"></span></button>
                 <button class="subtab" data-mtab="luck">Luck &amp; Quality</button>
               </div>
+            </div>
+            <div class="pool-log-tools">
+              <a class="btn sm pool-log-download" id="btnDownloadPoolLog" href="/api/export/pool-log.json" download title="Download one diagnostic JSON file for all ports, with wallet addresses masked">↓ Download pool log</a>
+              <span class="dim pool-log-hint">All ports · wallets masked</span>
             </div>
             <div id="mtab-miners">
               <div class="table-scroll table-wrap">
@@ -151,6 +156,10 @@
                   <tr><td colspan="5" class="muted" style="text-align:center;padding:18px">No connection events yet</td></tr>
                 </tbody>
               </table>
+              </div>
+              <div class="history-foot">
+                <span class="dim">Latest 200 events shown. Download pool log includes up to 10,000.</span>
+                <a class="btn sm" id="btnHistoryCSV" href="/api/export/connection-events.csv" download>↓ Connections CSV</a>
               </div>
             </div>
             <div id="mtab-luck" style="display:none">
@@ -556,6 +565,17 @@
           <div class="muted" style="font-size:12px">Changes apply live without restarting the app</div>
         </div>
         <button class="btn primary" onclick="saveSettings()">Save &amp; Apply Settings</button>
+      </div>
+
+      <div class="card pool-log-settings" id="poolLogSettings">
+        <div>
+          <div class="ct">Diagnostics · Pool Log</div>
+          <p class="muted">Download one file for analysis: ports, miners, connection events, share health and engine diagnostics. Wallet addresses are always masked. With Privacy Lock enabled, wallets and network addresses are hidden.</p>
+        </div>
+        <div class="pool-log-tools">
+          <a class="btn sm pool-log-download" id="btnSettingsDownloadPoolLog" href="/api/export/pool-log.json" download>↓ Download pool log</a>
+          <a class="btn sm" id="btnSettingsConnectionCSV" href="/api/export/connection-events.csv" download>↓ Connections CSV</a>
+        </div>
       </div>
 
       <div class="two-col">

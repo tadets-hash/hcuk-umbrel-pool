@@ -430,10 +430,13 @@ async function loadDashboard() {
 
     // Connection history
     const hb = document.getElementById('connHistoryBody');
+    const historyCount = document.getElementById('connectionHistoryCount');
+    if (historyCount) historyCount.textContent = d.connection_events && d.connection_events.length ? '(' + d.connection_events.length + ')' : '';
     if (d.connection_events && d.connection_events.length > 0) {
       hb.innerHTML = d.connection_events.map(ev => {
         const t = new Date(ev.timestamp * 1000).toISOString().slice(11, 19);
-        return '<tr><td class="mono dim">' + t + '</td><td>' + ev.worker + '</td><td>' + portBadge(ev.port_name) + '</td><td>' + ev.event + '</td><td class="mono dim">' + ev.remote_ip + '</td></tr>';
+        const reason = ev.reason || (ev.event === 'connected' ? 'authorized' : 'not recorded');
+        return '<tr><td class="mono dim">' + t + '</td><td>' + escHtml(ev.worker) + '</td><td>' + portBadge(ev.port_name) + '</td><td>' + escHtml(ev.event) + '<div class="dim" style="font-size:11px">' + escHtml(reason) + '</div></td><td class="mono dim">' + escHtml(ev.remote_ip) + '</td></tr>';
       }).join('');
     }
 
@@ -1719,3 +1722,11 @@ function dismissCosmosCelebrations() {
   syncCosmosDismissButton();
   toast('Cosmos celebrations dismissed');
 }
+
+// beta.16: shortcut to Connection History on the Dashboard.
+document.getElementById('btnJumpConnectionHistory').addEventListener('click', () => {
+  document.getElementById('btnConnectionHistory').click();
+  const card = document.getElementById('activeMinersCard');
+  card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  document.getElementById('btnConnectionHistory').focus({ preventScroll: true });
+});

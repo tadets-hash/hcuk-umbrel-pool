@@ -673,3 +673,24 @@ html.fs-scroll-lock::-webkit-scrollbar, body.fs-scroll-lock::-webkit-scrollbar {
   background: rgba(45, 212, 191, 0.12);
   vertical-align: middle;
 }
+
+/* beta.16: Pool log downloads and discoverable connection history */
+.miner-panel-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+#minerPanelTabs { flex-wrap: wrap; }
+#minerPanelTabs button { color: var(--text); border-color: rgba(45,212,191,.25); background: rgba(45,212,191,.04); }
+#minerPanelTabs button:hover { border-color: rgba(45,212,191,.65); }
+#minerPanelTabs button.on { background: rgba(247,147,26,.15); color: var(--org); border-color: rgba(247,147,26,.5); }
+.history-count { font-variant-numeric: tabular-nums; }
+.pool-log-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 8px; }
+a.btn.pool-log-download, a.btn#btnHistoryCSV, a.btn#btnSettingsConnectionCSV { text-decoration: none; white-space: nowrap; }
+a.btn.pool-log-download { color: #2DD4BF; border-color: rgba(45,212,191,.38); background: rgba(45,212,191,.07); }
+a.btn.pool-log-download:hover { color: #FFFFFF; border-color: #2DD4BF; background: rgba(45,212,191,.14); }
+.pool-log-hint { font-size: 11px; }
+.history-jump { margin-left: auto; color: #2DD4BF; border-color: rgba(45,212,191,.3); }
+.history-foot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; font-size: 11px; }
+.pool-log-settings { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; }
+.pool-log-settings p { font-size: 12px; line-height: 1.5; margin: 5px 0 0; max-width: 850px; }
+.pool-log-settings .pool-log-tools { margin: 0; }
+#activeMinersCard { scroll-margin-top: 80px; }
+body.theme-hcuk-outlined a.btn.pool-log-download { border-color: #2DD4BF; box-shadow: 0 0 0 1px rgba(45,212,191,.12); }
+body.theme-hcuk-outlined #minerPanelTabs button:not(.on) { border-color: rgba(45,212,191,.45); }
