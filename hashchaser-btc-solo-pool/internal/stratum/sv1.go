@@ -34,6 +34,13 @@ type sv1Job struct {
 	clean            bool
 }
 
+const retiredJobRetention = 60 * time.Second
+
+type retiredJob struct {
+	job       *sv1Job
+	retiredAt time.Time
+}
+
 type shareWindowItem struct {
 	ts   time.Time
 	diff float64
@@ -47,6 +54,7 @@ type sv1Session struct {
 	extranonce1 []byte
 	remoteIP    string
 
+	sendMu          sync.Mutex // serializes job store + wire notify writes (lock order: sendMu -> mu)
 	mu              sync.Mutex
 	writer          *bufio.Writer
 	authorized      bool
@@ -61,6 +69,9 @@ type sv1Session struct {
 	versionRolling  bool
 	versionMask     uint32
 	jobs            map[string]*sv1Job
+	retiredJobs     map[string]*retiredJob
+	currentPrevHash [32]byte
+	lastCleanAt     time.Time
 	seenShares      map[string]struct{}
 	connectedAt     time.Time
 	lastShareAt     time.Time
@@ -75,9 +86,10 @@ type sv1Session struct {
 	sharesSinceVD   int
 	suggestedDiff   float64
 	startDiffTuned  bool
-	lastReject      string
-	lastRejectAt    time.Time
-	kicked          bool
+	lastReject       string
+	lastRejectAt     time.Time
+	kicked           bool
+	disconnectReason string
 }
 
 type sv1Request struct {
@@ -99,6 +111,7 @@ func (e *PoolEngine) handleSV1Conn(ctx context.Context, conn net.Conn, spec Port
 		writer:        bufio.NewWriter(conn),
 		currentDiff:   spec.StartDiff,
 		jobs:          make(map[string]*sv1Job),
+		retiredJobs:   make(map[string]*retiredJob),
 		seenShares:    make(map[string]struct{}),
 		connectedAt:   time.Now().UTC(),
 		lastVarDiffAt: time.Now().UTC(),
@@ -113,20 +126,32 @@ func (e *PoolEngine) handleSV1Conn(ctx context.Context, conn net.Conn, spec Port
 		e.mu.Lock()
 		delete(e.sessions, sess.id)
 		e.mu.Unlock()
-		if sess.authorized {
-			evName := "disconnected"
-			sess.mu.Lock()
-			if sess.kicked {
-				evName = "kicked"
+		sess.mu.Lock()
+		wasAuth := sess.authorized
+		evName := "disconnected"
+		reason := sess.disconnectReason
+		if sess.kicked {
+			evName = "kicked"
+			if reason == "" {
+				reason = "kicked-by-admin"
 			}
-			sess.mu.Unlock()
+		}
+		if reason == "" {
+			reason = "client-closed"
+		}
+		worker := sess.worker
+		addr := sess.address
+		ua := sess.userAgent
+		sess.mu.Unlock()
+		if wasAuth {
 			e.db.RecordConnectionEvent(storage.ConnectionEvent{
-				Worker:    sess.worker,
-				Address:   sess.address,
+				Worker:    worker,
+				Address:   addr,
 				PortName:  spec.Name,
 				Event:     evName,
-				UserAgent: sess.userAgent,
+				UserAgent: ua,
 				RemoteIP:  sess.remoteIP,
+				Reason:    reason,
 			})
 		}
 	}()
@@ -136,6 +161,7 @@ func (e *PoolEngine) handleSV1Conn(ctx context.Context, conn net.Conn, spec Port
 	for scanner.Scan() {
 		select {
 		case <-ctx.Done():
+			sess.setDisconnectReason("server-shutdown")
 			return
 		default:
 		}
@@ -149,19 +175,57 @@ func (e *PoolEngine) handleSV1Conn(ctx context.Context, conn net.Conn, spec Port
 		}
 		sess.handleRequest(req)
 	}
+	if err := scanner.Err(); err != nil {
+		sess.setDisconnectReason("read-error: " + err.Error())
+	}
 }
 
-func (s *sv1Session) sendJSON(v any) {
+func (s *sv1Session) setDisconnectReason(reason string) {
+	s.mu.Lock()
+	if s.disconnectReason == "" {
+		s.disconnectReason = reason
+	}
+	s.mu.Unlock()
+}
+
+func (s *sv1Session) sendJSON(v any) error {
+	s.sendMu.Lock()
+	defer s.sendMu.Unlock()
+	return s.sendJSONLocked(v)
+}
+
+func (s *sv1Session) sendJSONLocked(v any) error {
 	b, err := json.Marshal(v)
 	if err != nil {
-		return
+		return err
 	}
 	b = append(b, '\n')
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	_ = s.conn.SetWriteDeadline(time.Now().Add(4 * time.Second))
-	_, _ = s.writer.Write(b)
-	_ = s.writer.Flush()
+	if s.conn != nil {
+		_ = s.conn.SetWriteDeadline(time.Now().Add(4 * time.Second))
+	}
+	if _, err = s.writer.Write(b); err == nil {
+		err = s.writer.Flush()
+	}
+	if err != nil {
+		if s.engine != nil {
+			s.engine.diagNotifyWriteFails.Add(1)
+		}
+		s.mu.Lock()
+		worker := s.worker
+		if s.disconnectReason == "" {
+			s.disconnectReason = "write-error: " + err.Error()
+		}
+		s.mu.Unlock()
+		if worker == "" {
+			worker = s.remoteIP
+		}
+		log.Printf("[sv1] write failed for %s (%s), closing session: %v", worker, s.id, err)
+		if s.conn != nil {
+			_ = s.conn.Close()
+		}
+		return err
+	}
+	return nil
 }
 
 func (s *sv1Session) sendResult(id any, result any, errObj any) {
@@ -393,15 +457,38 @@ func (s *sv1Session) pushPreparedJob(prep *PreparedTemplate, clean bool) {
 		clean:            clean,
 	}
 
+	now := time.Now().UTC()
+	s.sendMu.Lock()
+	defer s.sendMu.Unlock()
+
 	s.mu.Lock()
-	if clean {
-		s.jobs = make(map[string]*sv1Job)
-		s.seenShares = make(map[string]struct{})
+	if s.retiredJobs == nil {
+		s.retiredJobs = make(map[string]*retiredJob)
 	}
+	if clean {
+		for oldID, oldJob := range s.jobs {
+			s.retiredJobs[oldID] = &retiredJob{job: oldJob, retiredAt: now}
+		}
+		s.jobs = make(map[string]*sv1Job)
+		for oldID, rj := range s.retiredJobs {
+			if now.Sub(rj.retiredAt) > retiredJobRetention {
+				delete(s.retiredJobs, oldID)
+			}
+		}
+		// Prune seenShares only for jobs that are no longer active or retired
+		for k := range s.seenShares {
+			jID, _, _ := strings.Cut(k, ":")
+			if _, inRetired := s.retiredJobs[jID]; !inRetired {
+				delete(s.seenShares, k)
+			}
+		}
+		s.lastCleanAt = now
+	}
+	s.currentPrevHash = prep.PrevHashInternal
 	s.jobs[jobID] = job
 	s.mu.Unlock()
 
-	s.sendJSON(map[string]any{
+	_ = s.sendJSONLocked(map[string]any{
 		"id":     nil,
 		"method": "mining.notify",
 		"params": []any{
@@ -441,6 +528,28 @@ func (s *sv1Session) handleSubmit(req sv1Request) {
 		return
 	}
 	job, ok := s.jobs[jobID]
+	retiredPrevBlock := false
+	var heldIDs []string
+	retiredCount := len(s.retiredJobs)
+	lastCleanAt := s.lastCleanAt
+	if !ok && s.retiredJobs != nil {
+		if rj, found := s.retiredJobs[jobID]; found && recvAt.Sub(rj.retiredAt) <= retiredJobRetention {
+			if rj.job.prevHashInternal == s.currentPrevHash {
+				// Same block prevhash: accept retired job normally (protects against ordering races)
+				job = rj.job
+				ok = true
+			} else {
+				// Previous block: always stale, never credited to the new block
+				retiredPrevBlock = true
+			}
+		}
+	}
+	if !ok && !retiredPrevBlock {
+		heldIDs = make([]string, 0, len(s.jobs))
+		for id := range s.jobs {
+			heldIDs = append(heldIDs, id)
+		}
+	}
 	jobDiff := s.currentDiff
 	if ok && job.diff > 0 {
 		jobDiff = job.diff
@@ -457,7 +566,20 @@ func (s *sv1Session) handleSubmit(req sv1Request) {
 	connectedAt := s.connectedAt
 	s.mu.Unlock()
 
+	if retiredPrevBlock {
+		s.engine.diagStalePrevBlock.Add(1)
+		s.recordReject(worker, addr, assignedDiff, true, "stale-previous-block", 0)
+		s.sendResult(req.ID, false, []any{21, "stale share (previous block)", nil})
+		return
+	}
 	if !ok {
+		s.engine.diagJobNotFound.Add(1)
+		sinceClean := "never"
+		if !lastCleanAt.IsZero() {
+			sinceClean = recvAt.Sub(lastCleanAt).Round(time.Millisecond).String()
+		}
+		log.Printf("[sv1] job-not-found worker=%s port=%s submitted=%s held=%v retired=%d since_clean=%s",
+			worker, s.portSpec.Name, jobID, heldIDs, retiredCount, sinceClean)
 		s.recordReject(worker, addr, assignedDiff, true, "job-not-found", 0)
 		s.sendResult(req.ID, false, []any{21, "job not found (stale)", nil})
 		return

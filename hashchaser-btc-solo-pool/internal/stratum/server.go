@@ -111,6 +111,14 @@ type PoolEngine struct {
 	en1Seq atomic.Uint32
 	jobSeq atomic.Uint64
 
+	// beta.15 stale-burst hardening diagnostics
+	diagJobNotFound      atomic.Int64
+	diagStalePrevBlock   atomic.Int64
+	diagNotifyWriteFails atomic.Int64
+	diagMu               sync.RWMutex
+	diagLastTplBuildMs   float64
+	diagMaxTplBuildMs    float64
+
 	eventMu  sync.RWMutex
 	eventSub map[chan LiveEvent]struct{}
 
@@ -169,6 +177,41 @@ func (e *PoolEngine) initSV2AuthorityKey() {
 	e.sv2AuthorityPriv = priv
 	e.sv2AuthorityPubKey = EncodeSV2AuthorityPubKey(xOnly)
 	log.Printf("[sv2] Noise NX authority public key ready (%s)", e.sv2AuthorityPubKey)
+}
+
+// HardeningDiagnostics exposes beta.15 stale-burst & notify-delivery counters.
+type HardeningDiagnostics struct {
+	JobNotFound         int64   `json:"job_not_found"`
+	StalePreviousBlock  int64   `json:"stale_previous_block"`
+	NotifyWriteFailures int64   `json:"notify_write_failures"`
+	LastTemplateBuildMs float64 `json:"last_template_build_ms"`
+	MaxTemplateBuildMs  float64 `json:"max_template_build_ms"`
+}
+
+func (e *PoolEngine) recordTemplateBuildMs(ms float64) {
+	if ms < 0 {
+		ms = 0
+	}
+	e.diagMu.Lock()
+	e.diagLastTplBuildMs = ms
+	if ms > e.diagMaxTplBuildMs {
+		e.diagMaxTplBuildMs = ms
+	}
+	e.diagMu.Unlock()
+}
+
+func (e *PoolEngine) Diagnostics() HardeningDiagnostics {
+	e.diagMu.RLock()
+	lastMs := e.diagLastTplBuildMs
+	maxMs := e.diagMaxTplBuildMs
+	e.diagMu.RUnlock()
+	return HardeningDiagnostics{
+		JobNotFound:         e.diagJobNotFound.Load(),
+		StalePreviousBlock:  e.diagStalePrevBlock.Load(),
+		NotifyWriteFailures: e.diagNotifyWriteFails.Load(),
+		LastTemplateBuildMs: lastMs,
+		MaxTemplateBuildMs:  maxMs,
+	}
 }
 
 // SV2AuthorityPublicKey returns the SRI Base58Check-encoded Stratum V2 Authority Public Key.
@@ -948,7 +991,9 @@ func (e *PoolEngine) RefreshTemplateWithSource(source string, detectedAt time.Ti
 	defer cancel()
 
 	// Hot path: call ONLY getblocktemplate (getblockchaininfo runs on chainInfoLoop)
+	gbtStart := time.Now()
 	tpl, err := e.rpc.GetBlockTemplate(ctx)
+	e.recordTemplateBuildMs(roundMs(time.Since(gbtStart)))
 	if err != nil {
 		e.mu.Lock()
 		if e.template == nil {

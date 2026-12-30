@@ -116,7 +116,8 @@ CREATE TABLE IF NOT EXISTS connection_events (
 	port_name TEXT NOT NULL,
 	event TEXT NOT NULL,
 	user_agent TEXT NOT NULL DEFAULT '',
-	remote_ip TEXT NOT NULL DEFAULT ''
+	remote_ip TEXT NOT NULL DEFAULT '',
+	reason TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_conn_ts ON connection_events(ts);
 
@@ -132,6 +133,7 @@ CREATE TABLE IF NOT EXISTS miner_wattage (
 	// Safe upgrade migrations (ignore error if columns already exist)
 	_, _ = d.sql.Exec("ALTER TABLE blocks_found ADD COLUMN is_test INTEGER NOT NULL DEFAULT 0")
 	_, _ = d.sql.Exec("ALTER TABLE shares ADD COLUMN worker_uptime_sec INTEGER NOT NULL DEFAULT 0")
+	_, _ = d.sql.Exec("ALTER TABLE connection_events ADD COLUMN reason TEXT NOT NULL DEFAULT ''")
 	_, _ = d.sql.Exec("CREATE INDEX IF NOT EXISTS idx_shares_accepted_diff ON shares(accepted, share_diff DESC)")
 
 	// Record first_boot_ts if not already set (for 15-window "filling" state)
@@ -831,6 +833,7 @@ type ConnectionEvent struct {
 	Event     string `json:"event"`
 	UserAgent string `json:"user_agent"`
 	RemoteIP  string `json:"remote_ip"`
+	Reason    string `json:"reason"`
 }
 
 func (d *DB) RecordConnectionEvent(ev ConnectionEvent) {
@@ -840,17 +843,17 @@ func (d *DB) RecordConnectionEvent(ev ConnectionEvent) {
 		ev.Timestamp = time.Now().UTC().Unix()
 	}
 	_, _ = d.sql.Exec(`
-		INSERT INTO connection_events(ts, worker, address, port_name, event, user_agent, remote_ip)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		ev.Timestamp, ev.Worker, ev.Address, ev.PortName, ev.Event, ev.UserAgent, ev.RemoteIP,
+		INSERT INTO connection_events(ts, worker, address, port_name, event, user_agent, remote_ip, reason)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		ev.Timestamp, ev.Worker, ev.Address, ev.PortName, ev.Event, ev.UserAgent, ev.RemoteIP, ev.Reason,
 	)
 }
 
 func (d *DB) ListConnectionEvents(limit int) []ConnectionEvent {
 	if limit <= 0 {
-		limit = 30
+		limit = 200
 	}
-	rows, err := d.sql.Query("SELECT id, ts, worker, address, port_name, event, user_agent, remote_ip FROM connection_events ORDER BY ts DESC LIMIT ?", limit)
+	rows, err := d.sql.Query("SELECT id, ts, worker, address, port_name, event, user_agent, remote_ip, COALESCE(reason, '') FROM connection_events ORDER BY ts DESC LIMIT ?", limit)
 	if err != nil {
 		return nil
 	}
@@ -858,7 +861,7 @@ func (d *DB) ListConnectionEvents(limit int) []ConnectionEvent {
 	var out []ConnectionEvent
 	for rows.Next() {
 		var e ConnectionEvent
-		if err := rows.Scan(&e.ID, &e.Timestamp, &e.Worker, &e.Address, &e.PortName, &e.Event, &e.UserAgent, &e.RemoteIP); err == nil {
+		if err := rows.Scan(&e.ID, &e.Timestamp, &e.Worker, &e.Address, &e.PortName, &e.Event, &e.UserAgent, &e.RemoteIP, &e.Reason); err == nil {
 			out = append(out, e)
 		}
 	}

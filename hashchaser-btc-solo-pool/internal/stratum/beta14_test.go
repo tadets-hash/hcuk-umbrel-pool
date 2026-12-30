@@ -382,17 +382,17 @@ func TestBeta14SV2GraceWindowLivePulseAndRejectReason(t *testing.T) {
 		t.Fatal("SV2 session missing from ListClients()")
 	}
 
-	// Verify clean=true new-block job clears prevDiff grace window
+	// beta.15: Verify clean=true new-block job PRESERVES prevDiff grace window
 	sess.mu.Lock()
 	sess.prevDiff = 512
-	sess.prevDiffUntil = time.Now().UTC().Add(45 * time.Second)
+	sess.prevDiffUntil = time.Now().UTC().Add(90 * time.Second)
 	sess.mu.Unlock()
 	sess.pushJob(tpl, true)
 	<-msgCh
 	<-msgCh
 	sess.mu.Lock()
-	if sess.prevDiff != 0 || !sess.prevDiffUntil.IsZero() {
-		t.Fatalf("expected clean=true job to clear prevDiff grace window, got prevDiff=%.1f", sess.prevDiff)
+	if sess.prevDiff != 512 || sess.prevDiffUntil.IsZero() {
+		t.Fatalf("expected clean=true job to preserve prevDiff grace window in beta.15, got prevDiff=%.1f", sess.prevDiff)
 	}
 	sess.mu.Unlock()
 }
