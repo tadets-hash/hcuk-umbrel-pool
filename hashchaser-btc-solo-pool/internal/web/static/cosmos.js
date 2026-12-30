@@ -896,14 +896,8 @@
     // Orbiting miners (prepare projected positions BEFORE drawing central cube for true front/back depth sorting)
     const portFiltered = !!(state.port_filter && state.port_filter !== 'all');
     const haveMiners = !!(state.miners && state.miners.length > 0);
-    // Honest empty orbit when a specific port filter has 0 miners online (no fake placeholder orbs).
-    const miners = haveMiners
-      ? state.miners
-      : (portFiltered ? [] : [
-          { worker: 'Awaiting miners', port_name: 'Orbit', ambient: true },
-          { worker: 'Spark Ready', port_name: 'Spark', ambient: true },
-          { worker: 'SV2 Ready', port_name: 'SV2', ambient: true }
-        ]);
+    // POOL-19: Never draw fake placeholder orbiting objects when no miners are connected or loading.
+    const miners = haveMiners ? state.miners : [];
 
     // Forget positions of miners no longer drawn, so old beams cannot start from hidden miners.
     const drawnWorkers = new Set(miners.filter(m => !m.ambient && m.worker).map(m => m.worker));
@@ -1534,13 +1528,54 @@
   function rowsForHit(hit) {
     if (hit.kind === 'miner') {
       const m = hit.miner || {};
+      // POOL-13: Match local miner IP against LAN scan peers to list all active pools on dual/multi-pool devices.
+      const localEntry = {
+        label: 'This Pool',
+        percent: 0,
+        isLocal: true,
+        link: activePoolLink('', m.address, true)
+      };
+      const pools = [localEntry];
+      const seenKeys = new Set(['local']);
+      const matchedPeers = (state.lan_peers || []).filter(p => p && m.remote_ip && p.ip === m.remote_ip);
+      for (const dv of matchedPeers) {
+        if (Array.isArray(dv.all_pools) && dv.all_pools.length > 0) {
+          for (const ap of dv.all_pools) {
+            if (ap.is_local_pool) {
+              if (Number(ap.percent) > 0 && localEntry.percent === 0) localEntry.percent = Number(ap.percent);
+              continue;
+            }
+            const k = String(ap.url || ap.host || ap.pool_label || '').toLowerCase();
+            if (!k || seenKeys.has(k)) continue;
+            seenKeys.add(k);
+            pools.push({
+              label: ap.pool_label || ap.host || 'Pool',
+              percent: Number(ap.percent) || 0,
+              isLocal: false,
+              link: activePoolLink(ap.url || '', ap.wallet || '', false)
+            });
+          }
+        } else if (dv.pool_url) {
+          const k = String(dv.pool_url).toLowerCase();
+          if (!seenKeys.has(k)) {
+            seenKeys.add(k);
+            pools.push({
+              label: dv.pool_label || dv.pool_url,
+              percent: 0,
+              isLocal: false,
+              link: activePoolLink(dv.pool_url, dv.wallet || '', false)
+            });
+          }
+        }
+      }
       return [{
         name: m.worker,
         ip: m.remote_ip,
         model: m.user_agent || m.port_name,
         hcukOS: isHcukOS(m.user_agent),
         hashrate: m.hashrate_hps > 0 ? fmtHashShort(m.hashrate_hps) : '',
-        pool: activePoolLink('', m.address, true)
+        pool: activePoolLink('', m.address, true),
+        pools: pools.length > 1 ? pools : null
       }];
     }
     const devs = hit.kind === 'system' ? (hit.devices || []) : [hit.dev];

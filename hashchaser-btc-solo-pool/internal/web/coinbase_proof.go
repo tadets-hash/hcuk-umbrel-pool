@@ -167,20 +167,28 @@ func (s *Server) buildProof(address, worker, portName string, forceRole string) 
 				w = strings.Join(extra, ", ")
 			}
 		}
-		label := "Trusted Pool payout"
+		label := "Trusted Pool share"
 		if len(outputs) == 1 && role == "solo" {
-			label = "Solo finder (100%)"
+			label = "Preview: Solo finder (100%)"
 		} else if isFee {
 			label = "Pool fee"
 			w = ""
 		} else if o.Address == address {
-			label = "Block finder"
+			if mode == "bonus" && settings.FamilyFinderBonus > 0 {
+				label = fmt.Sprintf("Preview: Block finder (%.0f%% bonus + share)", settings.FamilyFinderBonus)
+			} else {
+				label = "Preview: Block finder"
+			}
 		}
 		if role == "family" && mode == "solo" && !isFee {
-			label = "Trusted Pool port · Solo mode finder"
+			label = "Preview: Trusted Pool · Solo mode finder"
+		}
+		shortAddr := o.Address
+		if len(shortAddr) > 15 {
+			shortAddr = shortAddr[:8] + "…" + shortAddr[len(shortAddr)-5:]
 		}
 		list = append(list, proofOutput{
-			Index: i, Address: o.Address, ShortAddress: bitcoin.ShortenAddress(o.Address),
+			Index: i, Address: o.Address, ShortAddress: shortAddr,
 			Worker: w, Label: label, Sats: o.ValueSats, BTC: FormatBTC8(o.ValueSats),
 			SharePct: math.Round(pct*10000) / 10000, ScriptHex: hex.EncodeToString(o.ScriptPubKey), IsFee: isFee,
 		})
@@ -232,6 +240,8 @@ func (s *Server) buildProof(address, worker, portName string, forceRole string) 
 		"preview_role":           role,
 		"pool_mode":              mode,
 		"family_mode_setting":    settings.FamilyMode,
+		"family_fee_pct":         settings.FamilyFeePct,
+		"family_finder_bonus":    settings.FamilyFinderBonus,
 		"finder_address":         address,
 		"finder_short_address":   bitcoin.ShortenAddress(address),
 		"finder_worker":          worker,

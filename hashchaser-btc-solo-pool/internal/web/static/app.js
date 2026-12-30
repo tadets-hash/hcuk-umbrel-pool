@@ -1341,7 +1341,7 @@ async function loadCoinbaseTab() {
       '<div class="card"><div class="k">TEMPLATE HEIGHT</div><div class="v mono org">#' + Number(d.height || 0).toLocaleString() + '</div></div>' +
       '<div class="card"><div class="k">NETWORK DIFFICULTY</div><div class="v mono">' + fmtDiff(d.network_difficulty || 0) + '</div></div>' +
       '<div class="card"><div class="k">BLOCK REWARD + FEES</div><div class="v mono org">' + escHtml(d.reward_btc) + ' BTC</div><div class="dim" style="font-size:10.5px">subsidy ' + escHtml(d.subsidy_btc) + ' · fees ' + escHtml(d.fees_btc) + '</div></div>' +
-      '<div class="card"><div class="k">SELECTED MINER</div><div class="v">' + escHtml(d.finder_worker || '—') + '</div><div class="mono dim" style="font-size:10.5px">' + escHtml(d.finder_short_address || '') + '</div></div>' +
+      '<div class="card"><div class="k">PREVIEW FINDER</div><div class="v">' + escHtml(d.finder_worker || '—') + '</div><div class="mono dim" style="font-size:10.5px">' + escHtml(d.finder_short_address || '') + '</div></div>' +
       '<div class="card"><div class="k">PORT</div><div class="v">' + escHtml(portLabel(d.port_name || '')) + ' :' + (d.port || '') + ' ' + roleBadge(d.live_port_role) + '</div></div>' +
       '<div class="card"><div class="k">PREVIEW</div><div class="v">' + escHtml(roleLbl) + '</div><div class="dim" style="font-size:10.5px">mode ' + escHtml(String(d.pool_mode || 'solo').toUpperCase()) + (d.preview_role === 'family' && d.family_mode_setting ? ' · setting ' + escHtml(String(d.family_mode_setting).toUpperCase()) : '') + '</div></div>' +
       (d.switch_telemetry ? ('<div class="card"><div class="k">TEMPLATE SWITCH</div><div class="v mono cyan">' + Number(d.switch_telemetry.total_switch_ms || 0).toFixed(1) + ' ms</div><div class="dim" style="font-size:10.5px">' + escHtml(String(d.switch_telemetry.wake_source || 'poll').toUpperCase()) + ' · avg ' + Number(d.switch_telemetry.avg_total_switch_ms || 0).toFixed(1) + ' ms</div></div>') : '');
@@ -1349,12 +1349,37 @@ async function loadCoinbaseTab() {
     const badge = document.getElementById('cbModeBadge');
     badge.textContent = d.preview_role === 'family' ? (String(d.pool_mode || '') === 'bonus' ? 'TRUSTED POOL BONUS' : 'TRUSTED POOL · ' + String(d.pool_mode || '').toUpperCase()) : 'SOLO';
     badge.className = 'badge ' + (d.preview_role === 'family' ? 'b-role-family' : 'b-role-solo');
-    document.getElementById('cbOutputsTitle').textContent = 'Live Coinbase Payout Proof · ' + roleLbl;
+    const finderName = d.finder_worker || 'the selected miner';
+    document.getElementById('cbOutputsTitle').textContent = 'Preview: if ' + finderName + ' finds the next block · ' + roleLbl;
+
+    const sumEl = document.getElementById('cbPlainSummary');
+    if (sumEl) {
+      const feePct = Number(d.family_fee_pct || 0);
+      const bonusPct = Number(d.family_finder_bonus || 0);
+      const modeStr = String(d.pool_mode || 'solo').toLowerCase();
+      let summary = '';
+      if (d.preview_role !== 'family' || modeStr === 'solo') {
+        summary = '<b>Preview only (no block found yet):</b> If <b>' + escHtml(finderName) + '</b> finds the next block, <b>100%</b> of the block reward + fees goes directly to its wallet.';
+      } else if (modeStr === 'bonus') {
+        const restPct = Math.max(0, 100 - feePct - bonusPct);
+        summary = '<b>Preview only (no block found yet):</b> If <b>' + escHtml(finderName) + '</b> finds the next block: ' +
+          (feePct > 0 ? 'pool fee <b>' + feePct.toFixed(1).replace(/\.0$/, '') + '%</b>, ' : '') +
+          'finder bonus <b>' + bonusPct.toFixed(1).replace(/\.0$/, '') + '%</b>, remaining <b>' + restPct.toFixed(1).replace(/\.0$/, '') + '%</b> split by PPLNS shares across wallets below.';
+      } else {
+        const restPct = Math.max(0, 100 - feePct);
+        summary = '<b>Preview only (no block found yet):</b> If <b>' + escHtml(finderName) + '</b> finds the next block: ' +
+          (feePct > 0 ? 'pool fee <b>' + feePct.toFixed(1).replace(/\.0$/, '') + '%</b>, ' : '') +
+          'remaining <b>' + restPct.toFixed(1).replace(/\.0$/, '') + '%</b> split by ' + escHtml(modeStr.toUpperCase()) + ' shares across wallets below.';
+      }
+      summary += ' <span class="dim">Miners sharing the same payout wallet (or that mined to it earlier this round) are grouped into one on-chain output.</span>';
+      sumEl.innerHTML = summary;
+    }
 
     const outs = d.outputs || [];
+    const shortenCb = (a) => (a && a.length > 15 ? a.slice(0, 8) + '…' + a.slice(-5) : (a || ''));
     document.getElementById('cbOutputsBody').innerHTML = outs.length ? outs.map(o =>
       '<tr><td class="mono dim">' + (o.index + 1) + '</td>' +
-      '<td><span class="mono" style="font-size:11.5px">' + escHtml(o.address) + '</span>' + (o.worker ? renderCbWorkers(o.worker) : '') + '</td>' +
+      '<td><span class="mono" style="font-size:11.5px">' + escHtml(o.short_address || shortenCb(o.address)) + '</span>' + (o.worker ? renderCbWorkers(o.worker) : '') + '</td>' +
       '<td style="font-size:11.5px">' + escHtml(o.label) + '</td>' +
       '<td class="mono org" style="text-align:right">' + escHtml(o.btc) + '</td>' +
       '<td class="mono" style="text-align:right">' + Number(o.share_pct || 0).toFixed(2) + '%</td></tr>').join('')
