@@ -18,6 +18,8 @@ description: >-
   - Live Cosmos BTC↔BCH Focus-Swap: tap the distant hcukPOOL BTC cluster to glide it into the foreground with live telemetry
   - 15 Best Shares milestone windows, year heatmap, Privacy Lock, global Dismiss Celebration, Cosmos legend, and one-click Pool Log download
 
+  The bundled pruned Bitcoin Cash Node (BCHN) needs time for its initial sync and uses roughly 6–8 GB of disk at the default pruning setting. Set APP_BCH_PRUNE_MB in the app environment and restart to change the pruning target in MiB (default 5500, minimum 550; 2000 or higher is recommended).
+
   Designed, directed, and hardware-tested by @HashChaserUK · Built with Grok Bot.
 developer: HashChaserUK
 website: https://github.com/tadets-hash/hcuk-umbrel-pool

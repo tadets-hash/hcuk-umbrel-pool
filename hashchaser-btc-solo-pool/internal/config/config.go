@@ -96,6 +96,7 @@ type PoolSettings struct {
 	// Cosmos BTC<->BCH Focus-Swap & Sibling Pool Discovery (beta.17 / BCH beta.1)
 	SiblingPoolURL     string `json:"sibling_pool_url"`     // "" = auto-discover same host on sibling port; "off" = disabled
 	CosmosFocusTimeout string `json:"cosmos_focus_timeout"` // "15m", "30m" (default), "1h", "manual"
+	CosmosFocusBannerStyle string `json:"cosmos_focus_banner_style"` // "pill" (default) or "bar"
 	CosmosFocusScope   string `json:"cosmos_focus_scope"`   // "native" (default) or "all"
 }
 
@@ -147,6 +148,7 @@ func DefaultSettings() PoolSettings {
 		HcukOSTheme:           "subtle",
 		SiblingPoolURL:        "",
 		CosmosFocusTimeout:    "30m",
+		CosmosFocusBannerStyle: "pill",
 		CosmosFocusScope:      "native",
 	}
 }

@@ -85,6 +85,9 @@ function renderFocusBanners() {
       meta = devs.length + ' local LAN miner' + (devs.length === 1 ? '' : 's');
     }
     const timerTxt = snap.expiresAt > 0 ? ('Auto-return ' + fmtFocusCountdown(snap.remainingSec)) : 'Manual return';
+    const focusVisuals = (window.HCUK_CosmosState && window.HCUK_CosmosState.visuals) || {};
+    el.classList.toggle('variant-bar', focusVisuals.cosmos_focus_banner_style === 'bar');
+    el.dataset.bannerStyle = focusVisuals.cosmos_focus_banner_style === 'bar' ? 'bar' : 'pill';
     el.style.setProperty('--focus-accent', accent);
     el.style.display = 'flex';
     el.innerHTML =
@@ -518,7 +521,8 @@ async function loadDashboard() {
         cosmos_miner_pb_duration: st.cosmos_miner_pb_duration || '1h',
         cosmos_pool_pb_duration: st.cosmos_pool_pb_duration || '4h',
         cosmos_focus_timeout: st.cosmos_focus_timeout || '30m',
-        cosmos_focus_scope: st.cosmos_focus_scope || 'native'
+        cosmos_focus_scope: st.cosmos_focus_scope || 'native',
+        cosmos_focus_banner_style: st.cosmos_focus_banner_style === 'bar' ? 'bar' : 'pill'
       },
       coin_profile: d.coin_profile || latestCoinProfile,
       sibling: latestSiblingTelemetry
@@ -1138,6 +1142,8 @@ async function loadSettings() {
   if (ftEl) ftEl.value = s.cosmos_focus_timeout || '30m';
   const fsEl = document.getElementById('setCosmosFocusScope');
   if (fsEl) fsEl.value = s.cosmos_focus_scope || 'native';
+  const fbsEl = document.getElementById('setCosmosFocusBannerStyle');
+  if (fbsEl) fbsEl.value = s.cosmos_focus_banner_style === 'bar' ? 'bar' : 'pill';
   const suEl = document.getElementById('setSiblingPoolURL');
   if (suEl) suEl.value = s.sibling_pool_url || '';
   const thEl = document.getElementById('setHcukOSTheme');
@@ -1269,6 +1275,7 @@ async function saveSettings() {
     cosmos_distant_group: document.getElementById('setCosmosDistantGroup').value,
     cosmos_focus_timeout: (document.getElementById('setCosmosFocusTimeout') || {}).value || '30m',
     cosmos_focus_scope: (document.getElementById('setCosmosFocusScope') || {}).value || 'native',
+    cosmos_focus_banner_style: (document.getElementById('setCosmosFocusBannerStyle') || {}).value || 'pill',
     sibling_pool_url: ((document.getElementById('setSiblingPoolURL') || {}).value || '').trim(),
     hcukos_theme: (document.getElementById('setHcukOSTheme') || {}).value || 'subtle',
     lan_scan_cidr: document.getElementById('setLanScanCIDR').value.trim(),

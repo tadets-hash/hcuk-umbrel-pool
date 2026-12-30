@@ -516,6 +516,9 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		incoming.SiblingPoolURL = strings.TrimSpace(incoming.SiblingPoolURL)
 		incoming.CosmosFocusTimeout = NormalizeCosmosFocusTimeout(incoming.CosmosFocusTimeout)
 		incoming.CosmosFocusScope = NormalizeCosmosFocusScope(incoming.CosmosFocusScope)
+		if incoming.CosmosFocusBannerStyle != "bar" {
+			incoming.CosmosFocusBannerStyle = "pill"
+		}
 		if err := s.engine.ApplySettings(incoming); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return

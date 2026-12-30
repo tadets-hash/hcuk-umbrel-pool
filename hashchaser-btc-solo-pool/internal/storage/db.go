@@ -211,6 +211,9 @@ func (d *DB) LoadSettings() (config.PoolSettings, error) {
 	if def.CosmosCubeMotion == "" {
 		def.CosmosCubeMotion = baseDef.CosmosCubeMotion
 	}
+	if def.CosmosFocusBannerStyle != "bar" {
+		def.CosmosFocusBannerStyle = "pill"
+	}
 	if def.CosmosDistantGroup == "" {
 		def.CosmosDistantGroup = baseDef.CosmosDistantGroup
 	}

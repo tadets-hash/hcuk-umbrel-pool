@@ -1,12 +1,23 @@
-# HashChaser Umbrel Community App Store — BTC Solo Pool (`v1.0.0-beta.16`)
+# HashChaser Umbrel Community App Store — BTC Solo Pool (`v1.0.0-beta.17`) & BCH Solo Pool (`v1.0.0-beta.1`)
 
-> **Beta Pre-Release (`v1.0.0-beta.16`):** This is the initial beta pre-release of **HashChaserUK BTC Pool** (`Sortem Venor`), verified locally against Bitcoin Core `v28.1.0 -regtest` across all four Bitcoin address formats, Stratum V1 & V2, and all Trusted Family & Friends payout modes. Ready for review and controlled hardware testing before the `v1.0.0` stable tag.
+> **Beta Pre-Release (`v1.0.0-beta.17`):** This is the initial beta pre-release of **HashChaserUK BTC Pool** (`Sortem Venor`), verified locally against Bitcoin Core `v28.1.0 -regtest` across all four Bitcoin address formats, Stratum V1 & V2, and all Trusted Family & Friends payout modes. Ready for review and controlled hardware testing before the `v1.0.0` stable tag.
 
 An official-compliant **Umbrel Community App Store** repository shipping **HashChaserUK BTC Pool** — a self-hosted, single-binary Go Bitcoin solo & Trusted Family & Friends mining pool with SQLite persistence and the **Cosmos** dark-theme Web UI.
 
 ---
 
-## Features (`v1.0.0-beta.16`)
+## Bitcoin Cash Pool (`v1.0.0-beta.1`)
+
+Install **HashChaserUK BCH Pool** from the same Umbrel community app store to run a separate BCH solo pool. Web UI: `:4340`; mining ports: Spark `:4341`, Orbit `:4343`, Supernova `:4345`, SV2 `:4346`, Trusted Pool `:4347`. Use a BCH CashAddr payout address.
+
+The app bundles a pruned Bitcoin Cash Node. Its initial sync takes time and uses roughly 6–8 GB of disk at the default setting. `APP_BCH_PRUNE_MB` changes the pruning target in MiB after an app restart: default `5500`, minimum `550`; `2000` or higher is recommended. Lower values below `550` are raised to `550`, and invalid values use the default. Disabling pruning later requires downloading the pruned block data again.
+
+## Features (`v1.0.0-beta.17`)
+
+### What's new in BTC v1.0.0-beta.17
+- **Cosmos BTC↔BCH Focus-Swap:** Tap the other native pool to bring its live telemetry into the foreground. Choose a return timeout and a Floating Pill (default) or Docked Bar banner in Settings.
+- **SV2 VarDiff:** Idle difficulty step-downs are followed by a fresh mining job.
+- **Active Miners:** See a note when local miners are working on another or backup pool.
 
 ### What's new in v1.0.0-beta.16
 - **Download pool log:** One click from the Dashboard Active Miners card or Settings downloads a single diagnostic JSON file. An optional CSV exports connection events. Wallet addresses are always masked; Privacy Lock also hides wallets, network addresses and block-found details.

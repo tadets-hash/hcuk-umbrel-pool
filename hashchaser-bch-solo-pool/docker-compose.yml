@@ -10,7 +10,7 @@ services:
   # and maps P2P to host :8334 so it never collides with Bitcoin Core (:8333).
   # To point at an external/standalone BCHN node instead, set APP_BCH_NODE_IP / APP_BCH_RPC_PORT.
   bchn:
-    image: zquestz/bitcoin-cash-node:28.0.1
+    image: zquestz/bitcoin-cash-node:29.2.0
     restart: on-failure
     stop_grace_period: 60s
     volumes:
@@ -18,10 +18,11 @@ services:
     ports:
       - "8334:8333"
     command:
+      - bitcoind
       - -datadir=/data
       - -server=1
       - -txindex=0
-      - -prune=5500
+      - -prune=${APP_BCH_PRUNE_EFFECTIVE:-5500}
       - -rpcbind=0.0.0.0
       - -rpcallowip=10.0.0.0/8
       - -rpcallowip=172.16.0.0/12
@@ -60,3 +61,4 @@ services:
       APP_BCH_RPC_PASS: "${APP_BCH_RPC_PASS:-hcukbchlocal}"
       APP_BCH_ZMQ_HASHBLOCK_PORT: "${APP_BCH_ZMQ_HASHBLOCK_PORT:-28344}"
       APP_DATA_DIR: "/data"
+      HCUK_SIBLING_URL: "${APP_HCUK_BCH_SIBLING_URL:-http://hashchaser-btc-solo-pool_web_1:4330}"

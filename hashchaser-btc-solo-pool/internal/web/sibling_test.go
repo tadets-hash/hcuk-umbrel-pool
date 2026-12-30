@@ -116,6 +116,17 @@ func TestBTCBeta16ToBeta17UpgradePreservesData(t *testing.T) {
 	if NormalizeCosmosFocusTimeout(loaded.CosmosFocusTimeout) != "30m" || NormalizeCosmosFocusScope(loaded.CosmosFocusScope) != "native" {
 		t.Fatalf("expected sensible focus-swap defaults on upgrade")
 	}
+	if loaded.CosmosFocusBannerStyle != "pill" {
+		t.Fatalf("expected default pill banner, got %q", loaded.CosmosFocusBannerStyle)
+	}
+	loaded.CosmosFocusBannerStyle = "bar"
+	if err := db2.SaveSettings(loaded); err != nil {
+		t.Fatal(err)
+	}
+	bannerReload, err := db2.LoadSettings()
+	if err != nil || bannerReload.CosmosFocusBannerStyle != "bar" {
+		t.Fatalf("bar banner setting did not persist: %q, %v", bannerReload.CosmosFocusBannerStyle, err)
+	}
 	health := db2.GetShareHealth("all")
 	if health.Accepted != 1 {
 		t.Fatalf("expected 1 preserved accepted share, got %d", health.Accepted)
