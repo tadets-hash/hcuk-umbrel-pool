@@ -61,6 +61,8 @@ func NewServer(cfg config.Config, db *storage.DB, engine *stratum.PoolEngine, sc
 	mux.HandleFunc("/api/test/clear-blocks", s.handleTestClearBlocks)
 	mux.HandleFunc("/api/export/best-shares.csv", s.handleExportBestSharesCSV)
 	mux.HandleFunc("/api/export/blocks.csv", s.handleExportBlocksCSV)
+	mux.HandleFunc("/api/export/pool-log.json", s.handleExportPoolLog)
+	mux.HandleFunc("/api/export/connection-events.csv", s.handleExportConnectionEventsCSV)
 	mux.HandleFunc("/api/ws", s.handleWS)
 
 	// Embedded static UI

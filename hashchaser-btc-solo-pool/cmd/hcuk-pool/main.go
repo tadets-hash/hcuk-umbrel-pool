@@ -11,12 +11,14 @@ import (
 	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/bitcoin"
 	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/config"
 	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/lan"
+	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/poollog"
 	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/storage"
 	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/stratum"
 	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/web"
 )
 
 func main() {
+	poollog.Install()
 	cfg := config.LoadFromEnv()
 	log.Printf("[hcuk-pool] HashChaserUK BTC Pool v%s starting (network=%s, web=:%d, rpc=%s:%d)",
 		config.Version, cfg.Network, cfg.WebPort, cfg.BitcoinRPCHost, cfg.BitcoinRPCPort)

@@ -119,6 +119,7 @@ type PoolEngine struct {
 	diagLastTplBuildMs   float64
 	diagMaxTplBuildMs    float64
 
+	recent   recentPoolEvents
 	eventMu  sync.RWMutex
 	eventSub map[chan LiveEvent]struct{}
 
@@ -303,6 +304,7 @@ func (e *PoolEngine) EmitEvent(ev LiveEvent) {
 }
 
 func (e *PoolEngine) emit(ev LiveEvent) {
+	e.rememberEvent(ev)
 	e.eventMu.RLock()
 	defer e.eventMu.RUnlock()
 	for ch := range e.eventSub {
