@@ -24,6 +24,8 @@ type DB struct {
 	sql       *sql.DB
 	mu        sync.Mutex
 	startedAt time.Time
+	coinMu     sync.Mutex
+	coinTicker string
 }
 
 func Open(dataDir string) (*DB, error) {
@@ -177,7 +179,12 @@ func (d *DB) SetMeta(key, val string) error {
 // --- Settings ---
 
 func (d *DB) LoadSettings() (config.PoolSettings, error) {
-	def := config.DefaultSettings()
+	return d.LoadSettingsForCoin(config.CoinBTC)
+}
+
+// LoadSettingsForCoin loads saved settings on top of the coin's defaults (BCH beta.2).
+func (d *DB) LoadSettingsForCoin(coin string) (config.PoolSettings, error) {
+	def := config.DefaultSettingsForCoin(coin)
 	var raw string
 	err := d.sql.QueryRow("SELECT v FROM kv_meta WHERE k = 'pool_settings'").Scan(&raw)
 	if err == sql.ErrNoRows {
@@ -187,7 +194,17 @@ func (d *DB) LoadSettings() (config.PoolSettings, error) {
 		return def, err
 	}
 	if err := json.Unmarshal([]byte(raw), &def); err != nil {
-		return config.DefaultSettings(), err
+		return config.DefaultSettingsForCoin(coin), err
+	}
+	if config.NormalizeCoin(coin) == config.CoinBCH {
+		// BCH beta.1 saved BTC defaults on first run: migrate untouched BTC values to BCH defaults.
+		btcDef := config.DefaultSettings()
+		if def.MempoolURL == btcDef.MempoolURL || def.MempoolURL == "https://mempool.space" {
+			def.MempoolURL = ""
+		}
+		if def.BTCPriceGBP == btcDef.BTCPriceGBP {
+			def.BTCPriceGBP = config.ProfileForCoin(coin).DefaultPriceGBP
+		}
 	}
 	// Always enforce locked tag
 	def.LockedTag = bitcoin.LockedCoinbaseTag
@@ -784,6 +801,26 @@ type BlockRecord struct {
 	IsTest       bool               `json:"is_test"`
 }
 
+// SetCoinTicker sets the ticker stored for newly found blocks (BCH beta.2).
+func (d *DB) SetCoinTicker(t string) {
+	d.coinMu.Lock()
+	d.coinTicker = t
+	d.coinMu.Unlock()
+	if t == "BCH" {
+		// beta.1 recorded found blocks with the BTC default ticker.
+		_, _ = d.sql.Exec("UPDATE blocks_found SET coin = 'BCH' WHERE coin = 'BTC' OR coin = ''")
+	}
+}
+
+func (d *DB) defaultCoinTicker() string {
+	d.coinMu.Lock()
+	defer d.coinMu.Unlock()
+	if d.coinTicker != "" {
+		return d.coinTicker
+	}
+	return "BTC"
+}
+
 func (d *DB) RecordBlock(b BlockRecord) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -791,7 +828,7 @@ func (d *DB) RecordBlock(b BlockRecord) error {
 		b.FoundAt = time.Now().UTC().Unix()
 	}
 	if b.Coin == "" {
-		b.Coin = "BTC"
+		b.Coin = d.defaultCoinTicker()
 	}
 	if b.OutputsJSON == "" {
 		b.OutputsJSON = "[]"
@@ -936,10 +973,14 @@ func (d *DB) ExportBestSharesCSV(startDay, endDay string) (string, error) {
 }
 
 func (d *DB) ExportBlocksCSV(startTS, endTS int64) (string, error) {
+	return d.ExportBlocksCSVForCoin(startTS, endTS, "BTC")
+}
+
+func (d *DB) ExportBlocksCSVForCoin(startTS, endTS int64, ticker string) (string, error) {
 	blocks := d.ListBlocks(startTS, endTS)
 	var sb strings.Builder
 	w := csv.NewWriter(&sb)
-	_ = w.Write([]string{"Coin", "Date & Time (GMT)", "Payout Wallet", "Port", "Mode", "Block Height", "Subsidy (BTC)", "Fees (BTC)", "GBP at Find Time (Frozen)", "Finder Worker", "Block Hash", "Coinbase TxID"})
+	_ = w.Write([]string{"Coin", "Date & Time (GMT)", "Payout Wallet", "Port", "Mode", "Block Height", "Subsidy ("+ticker+")", "Fees ("+ticker+")", "GBP at Find Time (Frozen)", "Finder Worker", "Block Hash", "Coinbase TxID"})
 	for _, b := range blocks {
 		tStr := time.Unix(b.FoundAt, 0).UTC().Format("2006-01-02 15:04:05 GMT")
 		_ = w.Write([]string{

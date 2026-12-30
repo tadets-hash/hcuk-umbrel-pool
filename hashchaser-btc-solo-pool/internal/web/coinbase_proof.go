@@ -331,7 +331,7 @@ func (s *Server) handleCoinbaseProof(w http.ResponseWriter, r *http.Request) {
 		st := s.engine.Settings()
 		address = st.DonationAddress
 		if address == "" {
-			address = "bc1q7n70rumyv6lvu8avpml0c3uggvssfu52egum3q"
+			address = s.previewFallbackAddress()
 		}
 		worker = "preview"
 	}

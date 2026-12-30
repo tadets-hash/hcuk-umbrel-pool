@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"os"
 	"net/http"
 	"net/url"
 	"sort"
@@ -55,6 +56,8 @@ type Status struct {
 
 // Scanner performs polite, read-only RFC1918 LAN discovery for distant pool visualisation.
 type Scanner struct {
+	cfg         config.Config
+	observedLAN string
 	mu          sync.RWMutex
 	peers       []Peer
 	status      Status
@@ -86,6 +89,7 @@ func NewScanner(cfg config.Config, getSettings func() config.PoolSettings, getMi
 	}
 
 	return &Scanner{
+		cfg:         cfg,
 		peers:       []Peer{},
 		localPorts:  localPorts,
 		localHosts:  localHosts,
@@ -178,6 +182,11 @@ func (s *Scanner) runOnce(ctx context.Context) {
 		minerIPs = s.getMinerIPs()
 	}
 	subnet, ips, err := DetectSubnet(settings.LanScanCIDR, minerIPs)
+	if strings.TrimSpace(settings.LanScanCIDR) == "" && s.cfg.EffectiveCoin() == config.CoinBCH {
+		// BCH beta.2: ignore Docker-internal addresses (Umbrel app network 10.21.0.0/16,
+		// bridge 172.16.0.0/12) and prefer the host LAN learned from miners or the sibling pool.
+		subnet, ips, err = detectHostLANSubnet(minerIPs, s.siblingSubnet(), s.observedHostLAN())
+	}
 	if err != nil {
 		s.mu.Lock()
 		s.status.Enabled = true
@@ -743,4 +752,124 @@ func walletFromUser(user string) string {
 		return u[:idx]
 	}
 	return u
+}
+
+func isDockerInternalIPv4(ip net.IP) bool {
+	ip4 := ip.To4()
+	if ip4 == nil {
+		return false
+	}
+	if ip4[0] == 10 && ip4[1] == 21 {
+		return true
+	}
+	return ip4[0] == 172 && ip4[1] >= 16 && ip4[1] <= 31
+}
+
+func subnetOf(ip net.IP) (string, []net.IP) {
+	ip4 := ip.To4()
+	sub := fmt.Sprintf("%d.%d.%d.0/24", ip4[0], ip4[1], ip4[2])
+	_, ipnet, _ := net.ParseCIDR(sub)
+	return sub, enumerateSubnetIPs(ipnet)
+}
+
+func hostLANCandidate(raw string) net.IP {
+	host := raw
+	if h, _, err := net.SplitHostPort(raw); err == nil {
+		host = h
+	}
+	ip := net.ParseIP(strings.TrimSpace(host))
+	if ip == nil || !IsRFC1918IPv4(ip) || isDockerInternalIPv4(ip) {
+		return nil
+	}
+	return ip
+}
+
+// NoteObservedHostLAN records the host the browser used to open the dashboard (BCH beta.2).
+// A private LAN address such as 192.168.50.124 identifies the host LAN even when the
+// container itself only sees the Umbrel Docker network.
+func (s *Scanner) NoteObservedHostLAN(host string) {
+	if s == nil || s.cfg.EffectiveCoin() != config.CoinBCH {
+		return
+	}
+	if hostLANCandidate(host) == nil {
+		return
+	}
+	s.mu.Lock()
+	s.observedLAN = host
+	s.mu.Unlock()
+}
+
+func (s *Scanner) observedHostLAN() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.observedLAN
+}
+
+func detectHostLANSubnet(minerIPs []string, sibling string, observed string) (string, []net.IP, error) {
+	if ip := hostLANCandidate(os.Getenv("HCUK_LAN_SUBNET")); ip != nil {
+		sub, ips := subnetOf(ip)
+		return sub, ips, nil
+	}
+	if cidr := strings.TrimSpace(os.Getenv("HCUK_LAN_SUBNET")); strings.Contains(cidr, "/") {
+		if _, ipnet, err := net.ParseCIDR(cidr); err == nil && IsRFC1918IPv4(ipnet.IP) && !isDockerInternalIPv4(ipnet.IP) {
+			sub, ips := subnetOf(ipnet.IP)
+			return sub, ips, nil
+		}
+	}
+	for _, raw := range minerIPs {
+		if ip := hostLANCandidate(raw); ip != nil {
+			sub, ips := subnetOf(ip)
+			return sub, ips, nil
+		}
+	}
+	if ip := hostLANCandidate(sibling); ip != nil {
+		sub, ips := subnetOf(ip)
+		return sub, ips, nil
+	}
+	if ip := hostLANCandidate(observed); ip != nil {
+		sub, ips := subnetOf(ip)
+		return sub, ips, nil
+	}
+	for _, ip4 := range localRFC1918IPs() {
+		if !isDockerInternalIPv4(ip4) {
+			sub, ips := subnetOf(ip4)
+			return sub, ips, nil
+		}
+	}
+	return "", nil, fmt.Errorf("host LAN subnet not detected yet (set LAN Subnet Override, e.g. 192.168.50.0/24)")
+}
+
+// siblingSubnet asks the sibling hcukPOOL which LAN subnet it scans (best effort).
+func (s *Scanner) siblingSubnet() string {
+	base := strings.TrimSpace(os.Getenv("HCUK_SIBLING_URL"))
+	if base == "" {
+		base = fmt.Sprintf("http://127.0.0.1:%d", s.cfg.CoinProfile().SiblingDefaultPort)
+	}
+	if strings.EqualFold(base, "off") {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(base, "/")+"/api/dashboard", nil)
+	if err != nil {
+		return ""
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	var d struct {
+		LanScanStatus struct {
+			Subnet string `json:"subnet"`
+		} `json:"lan_scan_status"`
+	}
+	if json.NewDecoder(resp.Body).Decode(&d) != nil {
+		return ""
+	}
+	sub := d.LanScanStatus.Subnet
+	if i := strings.IndexByte(sub, '/'); i > 0 {
+		sub = sub[:i]
+	}
+	return sub
 }

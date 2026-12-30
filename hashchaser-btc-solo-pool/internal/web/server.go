@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -31,6 +32,13 @@ var upgrader = websocket.Upgrader{
 }
 
 type Server struct {
+	mempoolMu sync.Mutex
+	syncMu        sync.Mutex
+	syncStartAt   time.Time
+	syncStartProg float64
+	mempoolAt time.Time
+	mempoolV  map[string]any
+
 	siblingCache siblingCache
 	cfg     config.Config
 	db      *storage.DB
@@ -85,9 +93,19 @@ func NewServer(cfg config.Config, db *storage.DB, engine *stratum.PoolEngine, sc
 	fileServer := http.FileServer(http.FS(sub))
 	mux.Handle("/", fileServer)
 
+	var handler http.Handler = mux
+	if cfg.EffectiveCoin() == config.CoinBCH && scanner != nil {
+		handler = http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+			scanner.NoteObservedHostLAN(req.Host)
+			if fwd := req.Header.Get("X-Forwarded-Host"); fwd != "" {
+				scanner.NoteObservedHostLAN(fwd)
+			}
+			mux.ServeHTTP(rw, req)
+		})
+	}
 	s.srv = &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.WebPort),
-		Handler:           mux,
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	return s
@@ -308,13 +326,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	topShares := s.db.GetTopShares(portFilter, netDiff, 100)
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"version":        s.cfg.AppVersion(),
-		"coin":           s.cfg.EffectiveCoin(),
-		"coin_profile":   s.cfg.CoinProfile(),
-		"network":        s.engine.Network(),
-		"uptime_seconds": int64(time.Since(s.engine.StartedAt()).Seconds()),
-		"node": map[string]any{
+	nodeMap := map[string]any{
 			"online":       online,
 			"last_error":   lastErr,
 			"height":       blockHeight,
@@ -322,7 +334,17 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 			"subsidy_sats": subsidySats,
 			"fees_sats":    feesSats,
 			"total_sats":   rewardSats,
-		},
+	}
+	if s.engine.Coin() == config.CoinBCH {
+		nodeMap["sync"] = s.nodeSyncSummary(info)
+	}
+	dash := map[string]any{
+		"version":        s.cfg.AppVersion(),
+		"coin":           s.cfg.EffectiveCoin(),
+		"coin_profile":   s.cfg.CoinProfile(),
+		"network":        s.engine.Network(),
+		"uptime_seconds": int64(time.Since(s.engine.StartedAt()).Seconds()),
+		"node": nodeMap,
 		"kpis": map[string]any{
 			"pool_hashrate_hps": totalHPS,
 			"online_miners":     len(miners),
@@ -363,7 +385,11 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		"reject_reasons":    s.db.GetRejectBreakdown(portFilter),
 		"network_stats":        s.engine.NetworkStats(),
 		"sv2_authority_pubkey": s.engine.SV2AuthorityPublicKey(),
-	})
+	}
+	if s.engine.Coin() == config.CoinBCH {
+		dash["mempool"] = s.mempoolSummary()
+	}
+	writeJSON(w, http.StatusOK, dash)
 }
 
 func (s *Server) handleBestShares(w http.ResponseWriter, r *http.Request) {
@@ -649,7 +675,7 @@ func (s *Server) handleExportBestSharesCSV(w http.ResponseWriter, r *http.Reques
 
 func (s *Server) handleExportBlocksCSV(w http.ResponseWriter, r *http.Request) {
 	_, _, startTS, endTS, label := parseDateRange(r)
-	csvData, err := s.db.ExportBlocksCSV(startTS, endTS)
+	csvData, err := s.db.ExportBlocksCSVForCoin(startTS, endTS, strings.ToUpper(s.engine.Coin()))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -720,7 +746,7 @@ func (s *Server) handleCoinbase(w http.ResponseWriter, r *http.Request) {
 	// Pick an active miner's address & port for live payout preview, or fallback to donation address
 	previewAddr := settings.DonationAddress
 	if previewAddr == "" {
-		previewAddr = "bc1q7n70rumyv6lvu8avpml0c3uggvssfu52egum3q"
+		previewAddr = s.previewFallbackAddress()
 	}
 	previewWorker := "preview"
 	previewSpec := s.engine.PortSpecs()[1] // Orbit default
@@ -872,7 +898,7 @@ func (s *Server) handleTestSimulateBlock(w http.ResponseWriter, r *http.Request)
 	portName := "Orbit"
 	wallet := settings.DonationAddress
 	if wallet == "" {
-		wallet = "bc1q7n70rumyv6lvu8avpml0c3uggvssfu52egum3q"
+		wallet = s.previewFallbackAddress()
 	}
 	if len(miners) > 0 {
 		worker = miners[0].Worker
@@ -896,7 +922,7 @@ func (s *Server) handleTestSimulateBlock(w http.ResponseWriter, r *http.Request)
 	fiatGBP := totalBTC * settings.BTCPriceGBP
 	rec := storage.BlockRecord{
 		FoundAt:      now.Unix(),
-		Coin:         "BTC",
+		Coin:         strings.ToUpper(s.engine.Coin()),
 		Height:       height,
 		BlockHash:    testHash,
 		CoinbaseTxID: testTxid,

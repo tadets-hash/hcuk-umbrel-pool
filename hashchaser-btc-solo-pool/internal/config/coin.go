@@ -7,7 +7,7 @@ const (
 	CoinBCH = "bch"
 
 	BTCVersion = "1.0.0-beta.17"
-	BCHVersion = "1.0.0-beta.1"
+	BCHVersion = "1.0.0-beta.2"
 )
 
 // CoinProfile describes coin-specific branding, consensus rules, and default ports.
@@ -33,6 +33,16 @@ type CoinProfile struct {
 	SiblingAccentHex   string  `json:"sibling_accent_hex"`
 	SiblingDefaultPort int     `json:"sibling_default_port"`
 	DefaultPriceGBP    float64 `json:"default_price_gbp"`
+
+	// UI labels (BCH beta.2): the web UI reads every coin-specific word from here.
+	NodeName          string   `json:"node_name,omitempty"`
+	NodeShort         string   `json:"node_short,omitempty"`
+	AddressFormats    []string `json:"address_formats,omitempty"`
+	AddressExample    string   `json:"address_example,omitempty"`
+	AddressFormatsTxt string   `json:"address_formats_text,omitempty"`
+	ExplorerURL       string   `json:"explorer_url,omitempty"`
+	BlockStyleLabel   string   `json:"block_style_label,omitempty"`
+	HalvingInterval   int64    `json:"halving_interval,omitempty"`
 }
 
 // NormalizeCoin normalizes a coin identifier to "btc" or "bch" (defaults to "btc").
@@ -78,6 +88,14 @@ func ProfileForCoin(coin string) CoinProfile {
 			SiblingAccentHex:   "#F7931A",
 			SiblingDefaultPort: 4330,
 			DefaultPriceGBP:    340.0,
+			NodeName:           "Bitcoin Cash Node",
+			NodeShort:          "BCHN",
+			AddressFormats:     []string{"CashAddr bitcoincash:q…", "CashAddr P2SH bitcoincash:p…", "Legacy 1…", "Legacy 3…"},
+			AddressExample:     "bitcoincash:qYourBitcoinCashAddress",
+			AddressFormatsTxt:  "CashAddr (bitcoincash:q… / bitcoincash:p…) and Legacy (1… / 3…) addresses supported",
+			ExplorerURL:        "https://blockchair.com/bitcoin-cash",
+			BlockStyleLabel:    "Bitcoin Cash Green (Default)",
+			HalvingInterval:    210000,
 		}
 	}
 	return CoinProfile{

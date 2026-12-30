@@ -128,7 +128,7 @@ type PoolEngine struct {
 }
 
 func NewPoolEngine(cfg config.Config, db *storage.DB, rpc *bitcoin.RPCClient) (*PoolEngine, error) {
-	settings, err := db.LoadSettings()
+	settings, err := db.LoadSettingsForCoin(cfg.EffectiveCoin())
 	if err != nil {
 		settings = config.DefaultSettingsForCoin(cfg.EffectiveCoin())
 	}
@@ -1337,7 +1337,7 @@ func (e *PoolEngine) recordFoundBlock(tpl *bitcoin.BlockTemplate, blockHashHex, 
 	s := e.Settings()
 	btcPrice := s.BTCPriceGBP
 	if btcPrice <= 0 {
-		btcPrice = 68420.0
+		btcPrice = e.cfg.CoinProfile().DefaultPriceGBP
 	}
 	totalBTC := float64(tpl.CoinbaseValue) / 1e8
 	fiatVal := math.Round(totalBTC*btcPrice*100) / 100
@@ -1354,7 +1354,7 @@ func (e *PoolEngine) recordFoundBlock(tpl *bitcoin.BlockTemplate, blockHashHex, 
 
 	rec := storage.BlockRecord{
 		FoundAt:      time.Now().UTC().Unix(),
-		Coin:         "BTC",
+		Coin:         strings.ToUpper(e.Coin()),
 		Height:       tpl.Height,
 		BlockHash:    blockHashHex,
 		CoinbaseTxID: coinbaseTxidHex,
@@ -1419,3 +1419,6 @@ func (e *PoolEngine) Coin() string { return e.cfg.EffectiveCoin() }
 
 // CoinProfile returns the active CoinProfile for this pool engine.
 func (e *PoolEngine) CoinProfile() config.CoinProfile { return e.cfg.CoinProfile() }
+
+// RPC returns the node RPC client (may be nil).
+func (e *PoolEngine) RPC() *bitcoin.RPCClient { return e.rpc }

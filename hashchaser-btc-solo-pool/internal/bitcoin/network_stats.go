@@ -45,6 +45,20 @@ type NetworkStats struct {
 	CurrentSubsidyBTC        float64 `json:"current_subsidy_btc"`
 	NextSubsidyBTC           float64 `json:"next_subsidy_btc"`
 	UpdatedAt                int64   `json:"updated_at"`
+
+	// Node sync progress (BCH beta.2; populated for both coins, shown by the UI during IBD)
+	Syncing         bool    `json:"syncing"`
+	SyncProgressPct float64 `json:"sync_progress_pct"`
+	NodeBlocks      int64   `json:"node_blocks"`
+	NodeHeaders     int64   `json:"node_headers"`
+	SyncETASeconds  int64   `json:"sync_eta_seconds"`
+
+	// BCH ASERT view
+	Difficulty24hAgo    float64 `json:"difficulty_24h_ago,omitempty"`
+	Difficulty24hChange float64 `json:"difficulty_24h_change_pct,omitempty"`
+	Has24hChange        bool    `json:"has_24h_change,omitempty"`
+	Trend               string  `json:"trend,omitempty"`
+	SampleBlocks        int64   `json:"sample_blocks,omitempty"`
 }
 
 // ComputeNetworkStats computes Difficulty Adjustment and Halving Countdown purely from
@@ -139,6 +153,12 @@ func FetchNetworkStatsForCoin(ctx context.Context, rpc *RPCClient, info *Blockch
 	if err != nil {
 		return nil, err
 	}
+	if coin == "bch" && info != nil {
+		ns.NodeBlocks = info.Blocks
+		ns.NodeHeaders = info.Headers
+		ns.SyncProgressPct = math.Round(info.VerificationProgress*10000) / 100
+		ns.Syncing = info.InitialBlockDownload || (info.Headers > 0 && info.Blocks < info.Headers-1) || info.VerificationProgress < 0.9999
+	}
 	if coin == "bch" {
 		ns.Coin = "bch"
 		ns.DAA = "ASERT (per-block)"
@@ -160,6 +180,49 @@ func FetchNetworkStatsForCoin(ctx context.Context, rpc *RPCClient, info *Blockch
 					}
 				}
 			}
+		}
+		ns.EstimatedChangePct = 0
+		ns.HasPreviousChange = false
+		ns.PreviousChangePct = 0
+		if ns.Height > 144 && !ns.Syncing {
+			target := ns.TipTime - 86400
+			for h := ns.Height - 100; h > ns.Height-400 && h > 0; h -= 12 {
+				hh, err := rpc.GetBlockHash(ctx, h)
+				if err != nil {
+					break
+				}
+				hd, err := rpc.GetBlockHeader(ctx, hh)
+				if err != nil {
+					break
+				}
+				if hd.Time <= target {
+					if hd.Difficulty > 0 && ns.CurrentDifficulty > 0 {
+						ns.Difficulty24hAgo = hd.Difficulty
+						ns.Difficulty24hChange = math.Round(((ns.CurrentDifficulty-hd.Difficulty)/hd.Difficulty)*10000) / 100
+						ns.Has24hChange = true
+					}
+					break
+				}
+			}
+		}
+		switch {
+		case ns.AvgBlockTimeSec < 570:
+			ns.Trend = "faster"
+		case ns.AvgBlockTimeSec > 630:
+			ns.Trend = "slower"
+		default:
+			ns.Trend = "on-target"
+		}
+		ns.SampleBlocks = 144
+		// BCH halving every 210,000 blocks; next at 1,050,000 after the 2024 halving.
+		avg := ns.AvgBlockTimeSec
+		if avg <= 0 || ns.Syncing {
+			avg = TargetBlockTimeSeconds
+		}
+		ns.EstimatedHalvingSeconds = int64(math.Round(float64(ns.HalvingBlocksRemaining) * avg))
+		ns.EstimatedHalvingUnix = ns.TipTime + ns.EstimatedHalvingSeconds
+		if ns.Syncing {
+			ns.Has24hChange = false
 		}
 	} else {
 		ns.Coin = "btc"

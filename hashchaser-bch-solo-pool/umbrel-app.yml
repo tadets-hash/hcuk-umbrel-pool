@@ -4,7 +4,7 @@ name: HashChaserUK BCH Pool
 tagline: Self-hosted Bitcoin Cash solo & Trusted Pool Payout mining pool with Cosmos UI
 icon: https://raw.githubusercontent.com/tadets-hash/hcuk-umbrel-pool/main/assets/bch-pool-icon.png
 category: bitcoin
-version: "1.0.0-beta.1"
+version: "1.0.0-beta.2"
 port: 4340
 description: >-
   HashChaserUK BCH Pool ("Sortem Venor") is a self-hosted Bitcoin Cash (BCH) solo
@@ -29,6 +29,18 @@ repo: https://github.com/tadets-hash/hcuk-umbrel-pool
 support: https://github.com/tadets-hash/hcuk-umbrel-pool/issues
 gallery: []
 releaseNotes: >-
+  v1.0.0-beta.2: Removes Bitcoin leftovers from the BCH pool. Connect and Settings
+  show the BCH stratum ports (:4341, :4343, :4345, :4346, :4347). Save & Apply
+  cannot change those ports. LAN scan skips the Docker network and uses the host
+  LAN. Mempool figures come from the Bitcoin Cash Node RPC, with an optional
+  Blockchair link. Labels, payout address formats, units, the centre block colour,
+  and the Buy Me a Coffee heading now say Bitcoin Cash / BCH. The difficulty card
+  shows ASERT (difficulty now vs 24h ago, average block time, trend) and hides
+  estimates while the node is syncing. The next halving is block 1,050,000.
+  A node sync progress bar appears on the Network card during initial sync.
+  Upgrading from beta.1 clears a saved BTC mempool URL and replaces the BTC
+  default price if it was left unchanged.
+
   v1.0.0-beta.1: Initial Bitcoin Cash (BCH) solo & Trusted Pool Payout release.
   Full CashAddr validation, no-SegWit coinbase/GBT, ASERT DAA stats, 32 MB block
   support, BCH Green (#0AC18E) hcukPOOL branding, non-colliding ports (:4340–:4347),

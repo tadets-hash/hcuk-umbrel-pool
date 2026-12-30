@@ -139,6 +139,7 @@
     if (isPrivateHost(host)) {
       const port = poolPortOf(poolURL);
       if (port >= 4331 && port <= 4337) return { url: 'http://' + host + ':4330/', label: 'HashChaser Pool' };
+      if (String(webPort) === '4340' && port >= 4341 && port <= 4347) return { url: 'http://' + host + ':4340/', label: 'HashChaser Pool' };
       // Local DATUM Gateway dashboards. 23334 = Umbrel DATUM SHA-256 (:7152).
       // 23335 = DATUM BLAKE2b alternate, 23336 = Umbrel DATUM BLAKE2b used by Goldshell/CGMiner.
       // 28915 is Paperclip's upstream stratum port; a LAN gateway listening there still has the DATUM stats page on :7153.

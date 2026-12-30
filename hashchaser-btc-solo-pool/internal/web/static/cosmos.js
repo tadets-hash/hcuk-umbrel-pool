@@ -542,9 +542,10 @@
     const style = visuals.blockStyle || 'gold';
     const isHcuk = style === 'hcuk';
     const isWire = style === 'wireframe';
+    const bchCube = !!(state && state.coin_profile && state.coin_profile.coin === 'bch');
 
     const shieldR = sz * 1.48;
-    const glowRGB = isHcuk ? '234, 88, 12' : '247, 147, 26';
+    const glowRGB = bchCube ? '10, 193, 142' : (isHcuk ? '234, 88, 12' : '247, 147, 26');
 
     // Forcefield shield ring when intact, OR open pulsing amber-gold aura during 100-confirmation maturity window!
     if (shieldIntegrity > 0.02) {
@@ -663,13 +664,14 @@
     ];
 
     const heightStr = state.height ? Number(state.height).toLocaleString() : 'SYNCING';
-    const subsidyStr = ((state.subsidy_sats || 312500000) / 1e8).toFixed(3) + ' BTC';
-    const feesStr = ((state.fees_sats || 0) / 1e8).toFixed(4) + ' BTC';
+    const cubeTicker = (state.coin_profile && state.coin_profile.ticker) || 'BTC';
+    const subsidyStr = ((state.subsidy_sats || 312500000) / 1e8).toFixed(3) + ' ' + cubeTicker;
+    const feesStr = ((state.fees_sats || 0) / 1e8).toFixed(4) + ' ' + cubeTicker;
     const diffStr = fmtDiff(state.difficulty || 0);
     const bestStr = fmtDiff(state.best_share || 0);
 
-    const baseTopRGB = isHcuk ? [251, 146, 60] : [253, 186, 77];
-    const baseSideRGB = isHcuk ? [210, 74, 15] : [247, 147, 26];
+    const baseTopRGB = bchCube ? [94, 234, 212] : (isHcuk ? [251, 146, 60] : [253, 186, 77]);
+    const baseSideRGB = bchCube ? [10, 193, 142] : (isHcuk ? [210, 74, 15] : [247, 147, 26]);
     const light = [-0.38, 0.78, 0.50];
 
     const visible = [];
@@ -695,9 +697,9 @@
       ctx.closePath();
 
       if (isWire) {
-        ctx.fillStyle = f.id === 'top' ? 'rgba(247, 147, 26, 0.14)' : 'rgba(247, 147, 26, 0.07)';
+        ctx.fillStyle = bchCube ? (f.id === 'top' ? 'rgba(10, 193, 142, 0.14)' : 'rgba(10, 193, 142, 0.07)') : (f.id === 'top' ? 'rgba(247, 147, 26, 0.14)' : 'rgba(247, 147, 26, 0.07)');
         ctx.fill();
-        ctx.strokeStyle = f.id === 'top' ? '#FDBA4D' : '#F7931A';
+        ctx.strokeStyle = bchCube ? (f.id === 'top' ? '#5EEAD4' : '#0AC18E') : (f.id === 'top' ? '#FDBA4D' : '#F7931A');
         ctx.lineWidth = 1.7;
         ctx.stroke();
       } else {
@@ -1042,6 +1044,8 @@
 
     const fsOverlay = document.getElementById('fsOverlay');
     const isPure = fullscreen && fsOverlay && fsOverlay.classList.contains('pure');
+    const fsGuide = document.getElementById('fsCosmosGuide');
+    if (fsGuide && state && state.coin_profile && state.coin_profile.coin === 'bch') fsGuide.style.display = isPure ? 'none' : '';
     const fsLabelsOff = fullscreen && fsOverlay && fsOverlay.classList.contains('no-labels');
     const ptr = fullscreen ? hoverState.fs : hoverState.dash;
 
@@ -1628,8 +1632,10 @@
       const fade = np.t < 1.6 ? 1 : Math.max(0, 1 - (np.t - 1.6) / (np.duration - 1.6));
       const pulseR = shieldR + prog * (Math.max(maxRx, maxRy) * 1.05 - shieldR);
       ctx.save();
-      ctx.strokeStyle = 'rgba(45, 212, 191, ' + (0.72 * (1 - prog * 0.75) * fade).toFixed(3) + ')';
-      ctx.lineWidth = 2.6 * (1 - prog * 0.5);
+      const strongPulse = !!(state && state.coin_profile && state.coin_profile.coin === 'bch');
+      ctx.strokeStyle = 'rgba(45, 212, 191, ' + ((strongPulse ? 1 : 0.72) * (1 - prog * 0.75) * fade).toFixed(3) + ')';
+      ctx.lineWidth = (strongPulse ? 6.5 : 2.6) * (1 - prog * 0.5);
+      if (strongPulse) { ctx.shadowColor = 'rgba(45, 212, 191, 0.9)'; ctx.shadowBlur = 18 * (1 - prog); }
       ctx.beginPath();
       ctx.ellipse(cx, cy, pulseR, pulseR * 0.56, 0, 0, Math.PI * 2);
       ctx.stroke();

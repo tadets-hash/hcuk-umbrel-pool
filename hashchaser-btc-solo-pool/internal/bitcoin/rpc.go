@@ -245,3 +245,20 @@ func (c *RPCClient) GetBlockCount(ctx context.Context) (int64, error) {
 	}
 	return n, nil
 }
+
+// MempoolInfo is the subset of getmempoolinfo shown on the BCH pool (BCH beta.2).
+type MempoolInfo struct {
+	Size          int64   `json:"size"`
+	Bytes         int64   `json:"bytes"`
+	Usage         int64   `json:"usage"`
+	MaxMempool    int64   `json:"maxmempool"`
+	MempoolMinFee float64 `json:"mempoolminfee"`
+}
+
+func (c *RPCClient) GetMempoolInfo(ctx context.Context) (*MempoolInfo, error) {
+	var m MempoolInfo
+	if err := c.Call(ctx, "getmempoolinfo", nil, &m); err != nil {
+		return nil, err
+	}
+	return &m, nil
+}

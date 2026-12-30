@@ -1,4 +1,131 @@
 
+// ==================== BCH beta.2: coin-profile driven labels ====================
+function isBCH() { return latestCoinProfile && latestCoinProfile.coin === 'bch'; }
+function coinTicker() { return (latestCoinProfile && latestCoinProfile.ticker) || 'BTC'; }
+function coinName() { return (latestCoinProfile && latestCoinProfile.name) || 'Bitcoin'; }
+function coinNodeName() { return (latestCoinProfile && latestCoinProfile.node_name) || 'Bitcoin Core'; }
+function coinPort(name) {
+  const specs = (lastDash && lastDash.port_specs) || [];
+  const s = specs.find(p => p.name === name);
+  if (s) return s.port;
+  const p = latestCoinProfile || {};
+  return ({ Spark: p.default_spark_port, Orbit: p.default_orbit_port, Supernova: p.default_supernova_port, SV2: p.default_sv2_port, Family: p.default_family_port })[name] || '';
+}
+function setText(el, txt) { if (el && el.textContent !== txt) el.textContent = txt; }
+function applyCoinLabels(d) {
+  if (!isBCH()) return;
+  const tk = coinTicker();
+  const prof = latestCoinProfile;
+  document.querySelectorAll('[data-port]').forEach(b => {
+    const n = b.getAttribute('data-port');
+    if (!n || n === 'all') return;
+    b.childNodes.forEach(c => { if (c.nodeType === 3 && /:\d+/.test(c.nodeValue)) c.nodeValue = c.nodeValue.replace(/:\d+/, ':' + coinPort(n)); });
+  });
+  document.querySelectorAll('.cosmos-legend span').forEach(sp => {
+    sp.childNodes.forEach(c => {
+      if (c.nodeType !== 3) return;
+      const m = c.nodeValue.match(/Trusted Pool :(\d+)/);
+      if (m) c.nodeValue = c.nodeValue.replace(/:\d+/, ':' + coinPort('Family'));
+    });
+  });
+  // Settings port rows: each row's badge names the port
+  const badgePort = { 'Spark': 'Spark', 'Orbit': 'Orbit', 'Supernova': 'Supernova', 'Stratum V2': 'SV2', 'Trusted Pool': 'Family' };
+  document.querySelectorAll('.port-row .mono.org').forEach(el => {
+    const badge = el.parentElement && el.parentElement.querySelector('.badge');
+    const key = badge && badgePort[badge.textContent.trim()];
+    if (key && /^:\d+$/.test(el.textContent.trim())) setText(el, ':' + coinPort(key));
+  });
+  const orbit = coinPort('Orbit'), spark = coinPort('Spark'), nova = coinPort('Supernova'), fam = coinPort('Family');
+  document.querySelectorAll('code').forEach(c => {
+    let t = c.textContent;
+    t = t.replace(/:4333\b/g, ':' + orbit).replace(/:4331\b/g, ':' + spark).replace(/:4335\b/g, ':' + nova).replace(/:4337\b/g, ':' + fam).replace(/:4336\b/g, ':' + coinPort('SV2'));
+    if (t !== c.textContent) c.textContent = t;
+  });
+  document.querySelectorAll('.dim, .muted, option, p, span, div, b').forEach(el => {
+    el.childNodes.forEach(c => {
+      if (c.nodeType !== 3) return;
+      let t = c.nodeValue;
+      const o = t;
+      t = t.replace(/Supernova :4335/g, 'Supernova :' + nova).replace(/Port :4337/g, 'Port :' + fam).replace(/Payout \(:4337\)/g, 'Payout (:' + fam + ')').replace(/\(:4337 OFF\)/g, '(:' + fam + ' OFF)');
+      if (t !== o) c.nodeValue = t;
+    });
+  });
+  // Address chips
+  const chips = document.querySelectorAll('#page-connect .badge');
+  const fmts = prof.address_formats || [];
+  let ci = 0;
+  chips.forEach(ch => {
+    const t = ch.textContent.trim();
+    if (/^(Legacy 1…|Nested SegWit 3…|Native SegWit bc1q…|Taproot bc1p…|CashAddr.*|Legacy 3…)$/.test(t) && ci < fmts.length) setText(ch, fmts[ci++]);
+  });
+  document.querySelectorAll('#page-connect .muted').forEach(el => {
+    if (el.textContent.includes('4 Bitcoin address formats')) el.textContent = el.textContent.replace('all 4 Bitcoin address formats supported', prof.address_formats_text || '');
+  });
+  // Units
+  document.querySelectorAll('.ct, th, small, .dim').forEach(el => {
+    if (el.children.length) return;
+    const t = el.textContent.trim();
+    if (t === 'Total BTC Won') setText(el, 'Total ' + tk + ' Won');
+    else if (t === 'BTC') setText(el, tk);
+    else if (t === 'Fee Payout BTC Address') setText(el, 'Fee Payout ' + tk + ' Address');
+    else if (t === 'OP_RETURN SegWit witness commitment') { const box = document.getElementById('cbWitness'); el.style.display = 'none'; if (box) box.style.display = 'none'; }
+    else if (t === 'Coinbase Signature & Witness Commitment') setText(el, 'Coinbase Signature');
+    else if (t === 'Bitcoin Core & Mempool') setText(el, coinNodeName() + ' & Mempool');
+    else if (t === 'Local Mempool URL') setText(el, 'External Explorer URL (optional)');
+    else if (t === 'Bitcoin address (on-chain)') setText(el, 'Bitcoin (BTC) donation address (on-chain)');
+  });
+  const fee = document.getElementById('setFamFeeAddr');
+  if (fee) fee.placeholder = 'bitcoincash:q… / bitcoincash:p… / 1… / 3…';
+  const mp = document.getElementById('setMempoolUrl');
+  if (mp) mp.placeholder = prof.explorer_url || '';
+  document.querySelectorAll('p.muted, .dim, .muted').forEach(el => {
+    if (el.children.length > 3) return;
+    let h = el.innerHTML;
+    const o = h;
+    h = h.replace('HashChaserUK BTC Pool is free', (prof.app_name || 'HashChaserUK BCH Pool') + ' is free');
+    h = h.replace('full 3.125 BTC subsidy', 'full ' + tk + ' block subsidy');
+    h = h.replace('while Bitcoin Core builds', 'while the ' + coinNodeName() + ' builds');
+    h = h.replace('or touches Bitcoin Core', 'or touches the ' + coinNodeName());
+    h = h.replace('Strict 100-byte Bitcoin consensus', 'Strict 100-byte ' + coinName() + ' consensus');
+    if (h !== o) el.innerHTML = h;
+  });
+  const sub = document.getElementById('cbModalSub');
+  if (sub) setText(sub, 'Assembled directly from the ' + coinNodeName() + ' block template');
+  const bs = document.querySelector('#setCosmosBlockStyle option[value="gold"]');
+  if (bs) setText(bs, prof.block_style_label || 'Bitcoin Cash Green (Default)');
+  document.querySelectorAll('#setHcukOSTheme option').forEach(o => { if (o.textContent.includes('Bitcoin orange')) o.textContent = o.textContent.replace('Bitcoin orange', 'Bitcoin Cash green'); });
+  const badge = document.querySelector('.qr-card .badge.b-sv2');
+  if (badge && badge.textContent.includes('On-Chain BTC')) setText(badge, '₿ On-Chain BTC donation');
+  renderBCHMempool(d && d.mempool);
+}
+
+function blockExplorerHref(base, b) {
+  if (isBCH() && /blockchair\.com/i.test(base || '')) {
+    return base.replace(/\/$/, '') + '/block/' + encodeURIComponent(b.height);
+  }
+  return (base || '') + '/block/' + encodeURIComponent(b.block_hash);
+}
+
+function renderBCHMempool(mp) {
+  const card = document.getElementById('netCardBody');
+  if (!card || !isBCH()) return;
+  let el = document.getElementById('bchMempoolLine');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'bchMempoolLine';
+    el.className = 'dim';
+    el.style.cssText = 'font-size:11px;margin-top:8px';
+    card.parentElement.appendChild(el);
+  }
+  const ex = ((cachedSettings && cachedSettings.mempool_url) || (latestCoinProfile.explorer_url) || '').replace(/\/$/, '');
+  const link = ex ? ' · <a class="org" target="_blank" rel="noopener" href="' + escHtml(ex) + '">Explorer ↗</a>' : '';
+  if (mp && mp.available) {
+    el.innerHTML = 'Mempool (node RPC): <b>' + Number(mp.tx_count || 0).toLocaleString() + '</b> tx · ' + (Number(mp.bytes || 0) / 1e6).toFixed(2) + ' MB · min fee ' + Number(mp.min_fee_bch_kb || 0).toFixed(8) + ' BCH/kB' + link;
+  } else {
+    el.innerHTML = 'Mempool: waiting for ' + coinNodeName() + ' RPC' + link;
+  }
+}
+
 // ==================== COIN PROFILE, SIBLING POLLING & FOCUS-SWAP ====================
 let latestSiblingTelemetry = null;
 let latestCoinProfile = { coin: 'btc', ticker: 'BTC', name: 'Bitcoin', accent_hex: '#F7931A', daa: '2016-block retarget' };
@@ -438,17 +565,26 @@ async function loadDashboard() {
     const r = await fetch('/api/dashboard?port=' + encodeURIComponent(dashPort));
     const d = await r.json();
     lastDash = d;
+    if (d.coin_profile) applyCoinProfile(d.coin_profile, d.version);
 
     // Header
     const pill = document.getElementById('nodePill');
     const ptxt = document.getElementById('nodePillText');
     if (d.node.online) {
       pill.classList.remove('warn');
-      ptxt.textContent = (latestCoinProfile.coin === 'bch' ? 'BCHN · #' : (latestCoinProfile.coin === 'bch' ? 'BCHN · #' : 'Bitcoin Core · #') + '') + Number(d.node.height).toLocaleString();
+      const sync = d.node.sync || {};
+      if (isBCH() && sync.syncing) {
+        pill.classList.add('warn');
+        ptxt.textContent = coinNodeName() + ' · Syncing ' + Number(sync.progress_pct || 0).toFixed(1) + '%';
+      } else {
+        pill.classList.remove('warn');
+        ptxt.textContent = coinNodeName() + ' · #' + Number(d.node.height).toLocaleString();
+      }
     } else {
       pill.classList.add('warn');
-      ptxt.textContent = 'Bitcoin Core · Connecting';
+      ptxt.textContent = coinNodeName() + ' · Connecting';
     }
+    applyCoinLabels(d);
     document.getElementById('uptimeVal').textContent = fmtUptime(d.uptime_seconds);
     document.getElementById('cosmosNetBadge').textContent = (d.network || 'mainnet').toUpperCase();
 
@@ -888,7 +1024,7 @@ async function loadBlocks() {
   const lockBtn = document.getElementById('btnLockBlocksNow');
   if (lockBtn) lockBtn.style.display = d.privacy_enabled ? 'inline-flex' : 'none';
   document.getElementById('blkCount').innerHTML = (d.count || 0) + ' <small>blocks</small>';
-  document.getElementById('blkTotalBTC').innerHTML = (d.total_btc || 0).toFixed(4) + ' <small>BTC</small>';
+  document.getElementById('blkTotalBTC').innerHTML = (d.total_btc || 0).toFixed(4) + ' <small>' + coinTicker() + '</small>';
   document.getElementById('blkTotalGBP').innerHTML = '£' + Number(d.total_gbp || 0).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' <small>GBP</small>';
 
   const tb = document.getElementById('blocksTableBody');
@@ -900,7 +1036,7 @@ async function loadBlocks() {
   }
   const latest = new Date(rows[0].found_at * 1000).toISOString().replace('T', ' ').slice(0, 16) + ' GMT';
   document.getElementById('blkLastFound').textContent = 'Last found ' + latest;
-  const mempoolBase = (d.mempool_url || 'https://mempool.space').replace(/\/$/, '');
+  const mempoolBase = (d.mempool_url || (isBCH() ? (latestCoinProfile.explorer_url || '') : 'https://mempool.space')).replace(/\/$/, '');
 
   tb.innerHTML = rows.map(b => {
     const dt = new Date(b.found_at * 1000).toISOString().replace('T', ' ').slice(0, 16) + ' GMT';
@@ -909,13 +1045,13 @@ async function loadBlocks() {
     const matCls = b.mature ? 'pbar mature' : 'pbar';
     const matTxt = b.mature ? '<span class="grn">100/100 Mature</span>' : '<span class="org">' + b.confirmations + '/100 Confirming</span>';
     return '<tr>' +
-      '<td><span class="badge b-orbit">' + b.coin + '</span>' + (b.is_test ? ' <span class="badge b-test">TEST</span>' : '') + '</td>' +
+      '<td><span class="badge b-orbit">' + escHtml(isBCH() ? coinTicker() : b.coin) + '</span>' + (b.is_test ? ' <span class="badge b-test">TEST</span>' : '') + '</td>' +
       '<td class="mono">' + dt + '</td>' +
       '<td class="mono muted" title="' + b.payout_wallet + '">' + b.short_wallet + '</td>' +
       '<td>' + ((b.is_test || !b.block_hash || !(Number(b.height) > 0))
         ? '<span class="badge b-off mono" title="' + (b.is_test ? 'Simulated test block — no on-chain mempool entry' : 'No block height available') + '">' + (Number(b.height) > 0 ? Number(b.height).toLocaleString() : '—') + '</span>'
-        : '<a class="badge b-orbit mono" style="text-decoration:none" target="_blank" href="' + mempoolBase + '/block/' + encodeURIComponent(b.block_hash) + '">' + Number(b.height).toLocaleString() + '</a>') + '</td>' +
-      '<td class="mono">' + sub + ' + ' + fee + ' BTC</td>' +
+        : '<a class="badge b-orbit mono" style="text-decoration:none" target="_blank" href="' + blockExplorerHref(mempoolBase, b) + '">' + Number(b.height).toLocaleString() + '</a>') + '</td>' +
+      '<td class="mono">' + sub + ' + ' + fee + ' ' + coinTicker() + '</td>' +
       '<td class="mono grn">£' + Number(b.fiat_value_gbp).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '</td>' +
       '<td><span class="' + matCls + '"><i style="width:' + b.confirmations + '%"></i></span>' + matTxt + '</td>' +
       '<td><b>' + b.finder_worker + '</b> ' + portBadge(b.port_name) + ' <span class="badge b-off">' + b.pool_mode + '</span></td>' +
@@ -976,7 +1112,7 @@ function renderConnectGuide() {
   const roles = currentPortRoles();
   const famPorts = ['Spark', 'Orbit', 'Supernova', 'SV2', 'Family'].filter(n => roles[n] === 'family');
   const soloPorts = ['Spark', 'Orbit', 'Supernova', 'SV2', 'Family'].filter(n => roles[n] !== 'family');
-  const portNums = { Spark: 4331, Orbit: 4333, Supernova: 4335, SV2: 4336, Family: 4337 };
+  const portNums = { Spark: coinPort('Spark') || 4331, Orbit: coinPort('Orbit') || 4333, Supernova: coinPort('Supernova') || 4335, SV2: coinPort('SV2') || 4336, Family: coinPort('Family') || 4337 };
   const recName = connectMode === 'family'
     ? (famPorts.includes('Family') ? 'Family' : (famPorts[0] || 'Family'))
     : (soloPorts.includes('Orbit') ? 'Orbit' : (soloPorts[0] || 'Orbit'));
@@ -988,25 +1124,25 @@ function renderConnectGuide() {
     const copyRow = '<div style="display:flex;gap:6px;max-width:520px;margin-top:6px"><input type="text" readonly value="' + recURL + '" class="mono" style="width:100%;font-size:11.5px;padding:6px 8px" />' +
       '<button class="btn sm" data-copy="' + recURL + '" onclick="copyText(this.dataset.copy, this)">Copy</button></div>';
     if (connectMode === 'solo') {
-      ex.innerHTML = '<b class="org">Solo:</b> if your miner finds a block on a <b>Solo</b> port, <b>100% of the block reward + fees</b> is paid directly to the Bitcoin address you use as the Stratum username. ' +
+      ex.innerHTML = '<b class="org">Solo:</b> if your miner finds a block on a <b>Solo</b> port, <b>100% of the block reward + fees</b> is paid directly to the ' + coinName() + ' address you use as the Stratum username. ' +
         'Recommended Solo port: <b>' + portLabel(recName) + ' :' + recPort + '</b>. Currently Solo: ' + (soloPorts.map(n => portLabel(n) + ' :' + portNums[n]).join(', ') || 'none') + '.' + copyRow + sv2Key;
     } else {
       const mode = ((lastDash && lastDash.settings) || {}).family_mode || '';
       ex.innerHTML = '<b class="pink">Trusted Pool Payout:</b> if any miner on a <b>Trusted Pool</b> port finds a block, the reward is split <b>inside the coinbase transaction</b> between the trusted members, using the Trusted Pool mode chosen in Settings ' +
         '(<b>PROP</b>: by shares since the last Trusted Pool block · <b>PPLNS</b>: by the last N shares · <b>Trusted Pool BONUS</b>: pool fee first, then the finder bonus % of what is left, then the rest split by PPLNS shares across all miners in the window, so the finder gets the bonus plus their own PPLNS share · <b>Solo</b>: finder takes all). ' +
-        'Each member mines with <b>their own</b> Bitcoin address as the username, so everyone is paid to their own wallet. ' +
+        'Each member mines with <b>their own</b> ' + coinName() + ' address as the username, so everyone is paid to their own wallet. ' +
         'Recommended Trusted Pool port: <b>' + portLabel(recName) + ' :' + recPort + '</b>' + (famPorts.length ? '' : ' <span style="color:var(--red)">(no port is currently set to Trusted Pool — set one in Settings)</span>') +
         '. Currently Trusted Pool: ' + (famPorts.map(n => portLabel(n) + ' :' + portNums[n]).join(', ') || 'none') +
-        (mode ? '' : '. <span style="color:var(--red)">Port :4337 stays closed until a Trusted Pool mode is selected in Settings.</span>') +
+        (mode ? '' : '. <span style="color:var(--red)">Port :' + coinPort('Family') + ' stays closed until a Trusted Pool mode is selected in Settings.</span>') +
         ' Check the exact split any time on the <a href="#" onclick="switchPage(\'coinbase\');return false" class="org">Coinbase</a> tab.' + copyRow + sv2Key;
     }
   }
   const cards = [
-    { name: 'Spark', port: 4331, proto: 'SV1+SV2', cls: 'spark', best: 'ESP32, NerdMiners, CYDs (SV1 & SV2 auto-detect)', diff: 'Low VarDiff (KH/s–MH/s)' },
-    { name: 'Orbit', port: 4333, proto: 'SV1+SV2', cls: 'orbit', best: 'Bitaxe, NerdQX, Nano 3S, BitForge (SV1 & SV2 auto-detect)', diff: 'Auto-VarDiff (TH/s home ASICs)' },
-    { name: 'Supernova', port: 4335, proto: 'SV1+SV2', cls: 'nova', best: 'High-hashrate rentals / PH/s rigs (SV1 & SV2 auto-detect)', diff: 'High VarDiff (default OFF)' },
-    { name: 'SV2', port: 4336, proto: 'SV2', cls: 'sv2', best: 'Dedicated Stratum V2 Solo alias (backwards-compatible)', diff: 'Auto-VarDiff (KH/s → PH/s)' },
-    { name: 'Family', port: 4337, proto: 'SV1+SV2', cls: 'family', best: 'Trusted Pool Payout (SV1 & SV2 auto-detect)', diff: 'Solo / PROP / PPLNS / Bonus (closed until mode set)' }
+    { name: 'Spark', port: coinPort('Spark') || 4331, proto: 'SV1+SV2', cls: 'spark', best: 'ESP32, NerdMiners, CYDs (SV1 & SV2 auto-detect)', diff: 'Low VarDiff (KH/s–MH/s)' },
+    { name: 'Orbit', port: coinPort('Orbit') || 4333, proto: 'SV1+SV2', cls: 'orbit', best: 'Bitaxe, NerdQX, Nano 3S, BitForge (SV1 & SV2 auto-detect)', diff: 'Auto-VarDiff (TH/s home ASICs)' },
+    { name: 'Supernova', port: coinPort('Supernova') || 4335, proto: 'SV1+SV2', cls: 'nova', best: 'High-hashrate rentals / PH/s rigs (SV1 & SV2 auto-detect)', diff: 'High VarDiff (default OFF)' },
+    { name: 'SV2', port: coinPort('SV2') || 4336, proto: 'SV2', cls: 'sv2', best: 'Dedicated Stratum V2 Solo alias (backwards-compatible)', diff: 'Auto-VarDiff (KH/s → PH/s)' },
+    { name: 'Family', port: coinPort('Family') || 4337, proto: 'SV1+SV2', cls: 'family', best: 'Trusted Pool Payout (SV1 & SV2 auto-detect)', diff: 'Solo / PROP / PPLNS / Bonus (closed until mode set)' }
   ];
   document.getElementById('connectCards').innerHTML = cards.map(c => {
     const on = ports[c.name];
@@ -1042,15 +1178,15 @@ function renderFwTab(fw) {
   const host = window.location.hostname || 'umbrel.local';
   const map = {
     hcukos: '<p><b>1.</b> Open your miner web UI → <b>Pool Settings</b>.</p>' +
-      '<p><b>2.</b> Stratum URL: <code class="mono org">' + host + '</code> · Port: <code class="mono org">4333</code> (Orbit) or <code class="mono org">4331</code> (Spark).</p>' +
-      '<p><b>3.</b> Stratum User: <code class="mono org">bc1qYourBitcoinAddress.Tabit</code> (supports 1…, 3…, bc1q…, bc1p…).</p>' +
+      '<p><b>2.</b> Stratum URL: <code class="mono org">' + host + '</code> · Port: <code class="mono org">' + (coinPort('Orbit') || 4333) + '</code> (Orbit) or <code class="mono org">' + (coinPort('Spark') || 4331) + '</code> (Spark).</p>' +
+      '<p><b>3.</b> Stratum User: <code class="mono org">' + (isBCH() ? 'bitcoincash:qYourBitcoinCashAddress.Tabit</code> (CashAddr bitcoincash:q… / p… or Legacy 1… / 3…).' : 'bc1qYourBitcoinAddress.Tabit</code> (supports 1…, 3…, bc1q…, bc1p…).') + '</p>' +
       '<p><b>4.</b> Password: <code class="mono">x</code> → Save &amp; Restart.</p>',
     avalon: '<p><b>1.</b> Open Avalon / Nano 3S dashboard → <b>Pool Configuration</b>.</p>' +
-      '<p><b>2.</b> Pool 1 URL: <code class="mono org">stratum+tcp://' + host + ':4333</code>.</p>' +
-      '<p><b>3.</b> Worker: <code class="mono org">bc1qYourBitcoinAddress.ThetaOrionis</code> · Password: <code class="mono">x</code>.</p>',
+      '<p><b>2.</b> Pool 1 URL: <code class="mono org">stratum+tcp://' + host + ':' + (coinPort('Orbit') || 4333) + '</code>.</p>' +
+      '<p><b>3.</b> Worker: <code class="mono org">' + (isBCH() ? 'bitcoincash:qYourBitcoinCashAddress.ThetaOrionis' : 'bc1qYourBitcoinAddress.ThetaOrionis') + '</code> · Password: <code class="mono">x</code>.</p>',
     antminer: '<p><b>1.</b> Open Antminer / Whatsminer → <b>Miner Configuration</b>.</p>' +
-      '<p><b>2.</b> Pool URL: <code class="mono org">stratum+tcp://' + host + ':4333</code> (or <code class="mono">:4335</code> for PH/s rigs).</p>' +
-      '<p><b>3.</b> Worker: <code class="mono org">bc1pYourTaprootAddress.Antares</code> · Password: <code class="mono">x</code>.</p>'
+      '<p><b>2.</b> Pool URL: <code class="mono org">stratum+tcp://' + host + ':' + (coinPort('Orbit') || 4333) + '</code> (or <code class="mono">:' + (coinPort('Supernova') || 4335) + '</code> for PH/s rigs).</p>' +
+      '<p><b>3.</b> Worker: <code class="mono org">' + (isBCH() ? 'bitcoincash:qYourBitcoinCashAddress.Antares' : 'bc1pYourTaprootAddress.Antares') + '</code> · Password: <code class="mono">x</code>.</p>'
   };
   document.getElementById('fwGuideContent').innerHTML = map[fw] || map.hcukos;
 }
@@ -1401,7 +1537,7 @@ async function openCoinbaseInspector() {
       '<tr><td><b>' + (o.label || 'Payout') + '</b></td>' +
       '<td class="mono" style="font-size:11.5px" title="' + o.address + '">' + o.address + '</td>' +
       '<td class="mono">' + Number(o.percentage || 0).toFixed(2) + '%</td>' +
-      '<td class="mono org">' + Number(o.btc || 0).toFixed(8) + ' BTC</td>' +
+      '<td class="mono org">' + Number(o.btc || 0).toFixed(8) + ' ' + coinTicker() + '</td>' +
       '<td class="mono dim">' + Number(o.sats || 0).toLocaleString() + '</td></tr>'
     ).join('');
 
@@ -1412,7 +1548,7 @@ async function openCoinbaseInspector() {
       '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px">' +
         '<div class="card" style="padding:10px 12px"><div class="dim" style="font-size:10.5px">TEMPLATE HEIGHT</div><div class="mono org" style="font-size:16px;font-weight:700">#' + Number(d.height || 0).toLocaleString() + '</div></div>' +
         '<div class="card" style="padding:10px 12px"><div class="dim" style="font-size:10.5px">POOL MODE</div><div class="mono" style="font-size:15px;font-weight:700">' + String(d.pool_mode || 'solo').toUpperCase() + '</div></div>' +
-        '<div class="card" style="padding:10px 12px"><div class="dim" style="font-size:10.5px">SEGWIT WITNESS</div><div class="mono ' + (d.has_witness_commitment ? 'grn' : 'muted') + '" style="font-size:14px;font-weight:700">' + (d.has_witness_commitment ? '✓ Commitment Active' : 'None in template') + '</div></div>' +
+        (isBCH() ? '' : '<div class="card" style="padding:10px 12px"><div class="dim" style="font-size:10.5px">SEGWIT WITNESS</div><div class="mono ' + (d.has_witness_commitment ? 'grn' : 'muted') + '" style="font-size:14px;font-weight:700">' + (d.has_witness_commitment ? '✓ Commitment Active' : 'None in template') + '</div></div>') +
       '</div>' +
 
       '<div style="margin-bottom:14px">' +
@@ -1431,8 +1567,8 @@ async function openCoinbaseInspector() {
       '</div>' +
 
       '<div style="margin-bottom:14px">' +
-        '<div class="ct" style="margin-bottom:6px">Payout Outputs (' + Number(d.total_btc || 0).toFixed(8) + ' BTC)</div>' +
-        '<div class="table-scroll table-wrap"><table><thead><tr><th>Label</th><th>Address</th><th>Share</th><th>BTC</th><th>Sats</th></tr></thead><tbody>' +
+        '<div class="ct" style="margin-bottom:6px">Payout Outputs (' + Number(d.total_btc || 0).toFixed(8) + ' ' + coinTicker() + ')</div>' +
+        '<div class="table-scroll table-wrap"><table><thead><tr><th>Label</th><th>Address</th><th>Share</th><th>' + coinTicker() + '</th><th>Sats</th></tr></thead><tbody>' +
         (outsHtml || '<tr><td colspan="5" class="muted">No outputs</td></tr>') +
         '</tbody></table></div>' +
       '</div>' +
@@ -1590,7 +1726,7 @@ async function loadCoinbaseTab() {
     document.getElementById('cbKpis').innerHTML =
       '<div class="card"><div class="k">TEMPLATE HEIGHT</div><div class="v mono org">#' + Number(d.height || 0).toLocaleString() + '</div></div>' +
       '<div class="card"><div class="k">NETWORK DIFFICULTY</div><div class="v mono">' + fmtDiff(d.network_difficulty || 0) + '</div></div>' +
-      '<div class="card"><div class="k">BLOCK REWARD + FEES</div><div class="v mono org">' + escHtml(d.reward_btc) + ' BTC</div><div class="dim" style="font-size:10.5px">subsidy ' + escHtml(d.subsidy_btc) + ' · fees ' + escHtml(d.fees_btc) + '</div></div>' +
+      '<div class="card"><div class="k">BLOCK REWARD + FEES</div><div class="v mono org">' + escHtml(d.reward_btc) + ' ' + coinTicker() + '</div><div class="dim" style="font-size:10.5px">subsidy ' + escHtml(d.subsidy_btc) + ' · fees ' + escHtml(d.fees_btc) + '</div></div>' +
       '<div class="card"><div class="k">PREVIEW FINDER</div><div class="v">' + escHtml(d.finder_worker || '—') + '</div><div class="mono dim" style="font-size:10.5px">' + escHtml(d.finder_short_address || '') + '</div></div>' +
       '<div class="card"><div class="k">PORT</div><div class="v">' + escHtml(portLabel(d.port_name || '')) + ' :' + (d.port || '') + ' ' + roleBadge(d.live_port_role) + '</div></div>' +
       '<div class="card"><div class="k">PREVIEW</div><div class="v">' + escHtml(roleLbl) + '</div><div class="dim" style="font-size:10.5px">mode ' + escHtml(String(d.pool_mode || 'solo').toUpperCase()) + (d.preview_role === 'family' && d.family_mode_setting ? ' · setting ' + escHtml(String(d.family_mode_setting).toUpperCase()) : '') + '</div></div>' +
@@ -1633,9 +1769,9 @@ async function loadCoinbaseTab() {
       '<td style="font-size:11.5px">' + escHtml(o.label) + '</td>' +
       '<td class="mono org" style="text-align:right">' + escHtml(o.btc) + '</td>' +
       '<td class="mono" style="text-align:right">' + Number(o.share_pct || 0).toFixed(2) + '%</td></tr>').join('')
-      : '<tr><td colspan="5" class="muted" style="text-align:center;padding:18px">' + (d.template_available ? 'No payout outputs' : 'Waiting for Bitcoin Core block template…') + (d.build_error ? ' · ' + escHtml(d.build_error) : '') + '</td></tr>';
+      : '<tr><td colspan="5" class="muted" style="text-align:center;padding:18px">' + (d.template_available ? 'No payout outputs' : 'Waiting for ' + coinNodeName() + ' block template…') + (d.build_error ? ' · ' + escHtml(d.build_error) : '') + '</td></tr>';
     document.getElementById('cbOutputsFoot').textContent = outs.length
-      ? ('Total outputs: ' + d.total_output_btc + ' BTC ' + (d.outputs_match_reward ? '✓ equals template reward + fees' : '⚠ does not match template reward'))
+      ? ('Total outputs: ' + d.total_output_btc + ' ' + coinTicker() + ' ' + (d.outputs_match_reward ? '✓ equals template reward + fees' : '⚠ does not match template reward'))
       : '';
 
     document.getElementById('cbSigText').textContent = d.signature_text || '—';
@@ -1731,10 +1867,12 @@ function renderNetworkStatsCard(ns) {
   const body = document.getElementById('netCardBody');
   if (!body) return;
   if (!lastNetStats || !lastNetStats.available) {
-    body.innerHTML = '<div class="muted" style="font-size:12px">Waiting for Bitcoin Core epoch headers…</div>';
+    if (isBCH()) { renderBCHNetworkCard(lastNetStats || {}, body); return; }
+    body.innerHTML = '<div class="muted" style="font-size:12px">' + (isBCH() ? ('Waiting for ' + coinNodeName() + ' headers…') : 'Waiting for Bitcoin Core epoch headers…') + '</div>';
     return;
   }
   const s = lastNetStats;
+  if (isBCH()) { renderBCHNetworkCard(s, body); return; }
   if (netCardTab === 'diff') {
     const est = Number(s.estimated_change_pct || 0);
     const estCol = est > 2 ? '#F87171' : (est < -0.5 ? '#4ADE80' : '#FDBA4D');
@@ -1762,7 +1900,7 @@ function renderNetworkStatsCard(ns) {
     body.innerHTML =
       '<div style="display:flex;justify-content:space-between;align-items:baseline;font-size:11.5px;margin-top:6px">' +
         '<span class="mono"><b>' + Number(s.halving_progress_pct || 0).toFixed(2) + '%</b> to block #' + Number(s.next_halving_height || 0).toLocaleString() + '</span>' +
-        '<span class="muted mono">' + Number(s.current_subsidy_btc || 3.125) + ' → ' + Number(s.next_subsidy_btc || 1.5625) + ' BTC</span>' +
+        '<span class="muted mono">' + Number(s.current_subsidy_btc || 3.125) + ' → ' + Number(s.next_subsidy_btc || 1.5625) + ' ' + coinTicker() + '</span>' +
       '</div>' +
       '<div class="net-prog-track"><div class="net-prog-fill halving" style="width:' + Math.min(100, Math.max(1, s.halving_progress_pct || 0)) + '%"></div></div>' +
       '<div class="net-stat-grid">' +
@@ -1813,20 +1951,20 @@ function renderSwitchTelemetry(tele, rejectReasons) {
   renderRejectExplainerContent(rejectReasons || []);
 }
 
-const REJECT_REASON_GUIDE = [
+function rejectReasonGuide() { return [
   { key: 'duplicate-share', title: 'Duplicate share', desc: 'The miner submitted the exact same job + nonce twice.', tip: 'Usually a miner firmware quirk — check for firmware updates.' },
-  { key: 'stale-previous-block', title: 'Stale (previous block)', desc: 'Share arrived just after a new Bitcoin block was found.', tip: 'Normal in tiny amounts (<0.5%). Keep ZMQ enabled and host CPU low.' },
-  { key: 'job-not-found', title: 'Job not found / stale', desc: 'Share referenced a job ID the pool no longer holds.', tip: 'Check WiFi stability, slow Bitcoin Core templates, or overloaded host CPU.' },
+  { key: 'stale-previous-block', title: 'Stale (previous block)', desc: 'Share arrived just after a new ' + coinName() + ' block was found.', tip: 'Normal in tiny amounts (<0.5%). Keep ZMQ enabled and host CPU low.' },
+  { key: 'job-not-found', title: 'Job not found / stale', desc: 'Share referenced a job ID the pool no longer holds.', tip: 'Check WiFi stability, slow ' + coinNodeName() + ' templates, or overloaded host CPU.' },
   { key: 'stale-share', title: 'SV2 stale share', desc: 'Stratum V2 share arrived for an expired or unknown job.', tip: 'Same as job-not-found: keep ZMQ on and local network latency low.' },
   { key: 'difficulty-too-low', title: 'Difficulty too low', desc: 'Share hash did not meet the assigned target difficulty.', tip: 'Occasional during VarDiff step-ups; if persistent, check miner firmware or port MinDiff.' },
   { key: 'invalid-extranonce2', title: 'Invalid extranonce2 / params', desc: 'Extranonce2 byte length, ntime, or nonce did not match the port.', tip: 'Home miners use 4-byte extranonce2 (default); switch a port to 8 bytes only for hashrate rentals.' }
-];
+]; }
 
 function renderRejectExplainerContent(activeReasons) {
   const el = document.getElementById('dashRejectExplainer');
   if (!el) return;
   const activeSet = new Set((activeReasons || []).map(r => r.reason));
-  el.innerHTML = REJECT_REASON_GUIDE.map(item => {
+  el.innerHTML = rejectReasonGuide().map(item => {
     const isHit = activeSet.has(item.key);
     return '<div style="margin-bottom:6px;padding-bottom:6px;border-bottom:1px solid rgba(148,163,184,.12)">' +
       '<span class="mono" style="color:' + (isHit ? '#FCA5A5' : '#2DD4BF') + ';font-weight:700">' + escHtml(item.key) + '</span>' +
@@ -1905,3 +2043,43 @@ document.getElementById('btnJumpConnectionHistory').addEventListener('click', ()
     try { localStorage.setItem('hcuk_' + id, guide.open ? 'open' : 'closed'); } catch (_) {}
   });
 });
+
+function renderBCHNetworkCard(s, body) {
+  const sync = (lastDash && lastDash.node && lastDash.node.sync) || {};
+  let syncHtml = '';
+  if (sync.syncing) {
+    const pct = Math.max(0, Math.min(100, Number(sync.progress_pct || 0)));
+    syncHtml = '<div style="margin:6px 0 10px"><div style="display:flex;justify-content:space-between;font-size:11.5px"><span class="mono"><b>' + coinNodeName() + ' syncing ' + pct.toFixed(2) + '%</b></span>' +
+      '<span class="muted mono">' + Number(sync.blocks || 0).toLocaleString() + ' / ' + Number(sync.headers || 0).toLocaleString() + ' blocks' + (sync.eta_seconds ? ' · ETA ' + fmtCountdown(sync.eta_seconds) : '') + '</span></div>' +
+      '<div class="net-prog-track"><div class="net-prog-fill" style="width:' + Math.max(1, pct) + '%"></div></div></div>';
+  }
+  if (netCardTab === 'diff') {
+    if (sync.syncing) {
+      body.innerHTML = syncHtml + '<div class="muted" style="font-size:12px">ASERT difficulty figures appear once the ' + coinNodeName() + ' has finished syncing.</div>';
+      return;
+    }
+    const ch = Number(s.difficulty_24h_change_pct || 0);
+    const arrow = !s.has_24h_change ? '—' : (ch > 0.05 ? '▲' : (ch < -0.05 ? '▼' : '▶'));
+    const col = ch > 0.05 ? '#F87171' : (ch < -0.05 ? '#4ADE80' : '#FDBA4D');
+    const avgMin = ((s.avg_block_time_sec || 600) / 60).toFixed(2);
+    const trend = s.trend === 'faster' ? '▲ faster than 10 min' : (s.trend === 'slower' ? '▼ slower than 10 min' : '▶ on target');
+    body.innerHTML = syncHtml +
+      '<div style="display:flex;justify-content:space-between;align-items:baseline;font-size:11.5px;margin-top:6px"><span class="mono"><b>ASERT DAA</b> · difficulty adjusts every block</span><span class="muted mono">32 MB blocks</span></div>' +
+      '<div class="net-stat-grid">' +
+      '<div class="net-stat-box"><div class="lbl">Difficulty Now</div><div class="val org">' + fmtDiff(s.current_difficulty || 0) + '</div><div class="sub">24h ago: <span class="mono">' + (s.has_24h_change ? fmtDiff(s.difficulty_24h_ago) : '—') + '</span></div></div>' +
+      '<div class="net-stat-box"><div class="lbl">Change vs 24h Ago</div><div class="val" style="color:' + col + '">' + arrow + ' ' + (s.has_24h_change ? ((ch >= 0 ? '+' : '') + ch.toFixed(2) + '%') : '—') + '</div><div class="sub">ASERT per-block</div></div>' +
+      '<div class="net-stat-box"><div class="lbl">Avg Block Time</div><div class="val cyan">' + avgMin + ' min</div><div class="sub">last ' + Number(s.sample_blocks || 144) + ' blocks · ' + trend + '</div></div>' +
+      '</div>';
+  } else {
+    const estDate = s.estimated_halving_unix ? new Date(s.estimated_halving_unix * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—';
+    body.innerHTML = syncHtml +
+      '<div style="display:flex;justify-content:space-between;align-items:baseline;font-size:11.5px;margin-top:6px"><span class="mono"><b>' + Number(s.halving_progress_pct || 0).toFixed(2) + '%</b> to block #' + Number(s.next_halving_height || 0).toLocaleString() + '</span>' +
+      '<span class="muted mono">' + Number(s.current_subsidy_btc || 0) + ' → ' + Number(s.next_subsidy_btc || 0) + ' BCH</span></div>' +
+      '<div class="net-prog-track"><div class="net-prog-fill halving" style="width:' + Math.min(100, Math.max(1, s.halving_progress_pct || 0)) + '%"></div></div>' +
+      '<div class="net-stat-grid">' +
+      '<div class="net-stat-box"><div class="lbl">Blocks Remaining</div><div class="val org">' + Number(s.halving_blocks_remaining || 0).toLocaleString() + '</div><div class="sub">' + Number(s.halving_blocks_done || 0).toLocaleString() + ' / 210,000 done</div></div>' +
+      '<div class="net-stat-box"><div class="lbl">Est. Halving Date</div><div class="val cyan">' + estDate + '</div><div class="sub">from live BCH block times</div></div>' +
+      '<div class="net-stat-box"><div class="lbl">Countdown</div><div class="val">' + fmtCountdown(s.estimated_halving_seconds) + '</div><div class="sub">100% local node RPC</div></div>' +
+      '</div>';
+  }
+}
