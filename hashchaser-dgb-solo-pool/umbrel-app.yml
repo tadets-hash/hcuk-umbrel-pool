@@ -4,7 +4,7 @@ name: HashChaserUK DGB Pool
 tagline: Self-hosted DigiByte (SHA256d) solo & Trusted Pool Payout mining pool with Cosmos UI
 icon: https://raw.githubusercontent.com/tadets-hash/hcuk-umbrel-pool/main/assets/dgb-pool-icon.png
 category: bitcoin
-version: "1.0.0-beta.1"
+version: "1.0.0-beta.2"
 port: 4350
 description: >-
   HashChaserUK DGB Pool ("Sortem Venor") is a self-hosted DigiByte (DGB, SHA256d algo)
@@ -32,6 +32,7 @@ repo: https://github.com/tadets-hash/hcuk-umbrel-pool
 support: https://github.com/tadets-hash/hcuk-umbrel-pool/issues
 gallery: []
 releaseNotes: >-
+  v1.0.0-beta.2: Hotfix restores Cosmos rendering and lets the DGB pool discover both BTC and BCH. The switcher lists every other installed pool. Shared controls such as the Cosmos (All) filter and the syncing node chip now use DigiByte blue instead of Bitcoin orange.
   v1.0.0-beta.1: Initial DigiByte (DGB, SHA256d) solo & Trusted Pool Payout pre-release.
   Bundles pruned DigiByte Core v9.26.7 (APP_DGB_PRUNE_MB default 5500, min 550) with
   per-install RPC password and P2P on :12024. Full SHA256d multi-algo GBT, SegWit &

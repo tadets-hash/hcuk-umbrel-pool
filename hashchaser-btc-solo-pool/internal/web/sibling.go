@@ -304,7 +304,59 @@ func (s *Server) resolveSiblingURL() (string, bool) {
 	return targets[0].URL, false
 }
 
+func siblingCandidateURLs(rs resolvedSibling) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(u string) {
+		u = normalizeSiblingBaseURL(u)
+		if u == "" || seen[u] {
+			return
+		}
+		seen[u] = true
+		out = append(out, u)
+	}
+	add(rs.URL)
+	host := strings.TrimSpace(rs.Target.DefaultDockerHost)
+	if host != "" {
+		add("http://" + host)
+		add("http://" + strings.ReplaceAll(host, "_", "-"))
+	}
+	if rs.Target.DefaultPort > 0 {
+		add(fmt.Sprintf("http://127.0.0.1:%d", rs.Target.DefaultPort))
+	}
+	return out
+}
+
 func fetchOneSibling(ctx context.Context, rs resolvedSibling) map[string]any {
+	var last map[string]any
+	for _, base := range siblingCandidateURLs(rs) {
+		got := fetchSiblingAt(ctx, rs, base)
+		if avail, _ := got["available"].(bool); avail {
+			if coin, _ := got["coin"].(string); coin == "" || coin == rs.Target.Coin {
+				return got
+			}
+			got["available"] = false
+			got["reason"] = "sibling coin mismatch"
+		}
+		last = got
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	if last == nil {
+		last = map[string]any{
+			"available":      false,
+			"coin":           rs.Target.Coin,
+			"ticker":         rs.Target.Ticker,
+			"configured_url": rs.URL,
+			"reason":         "sibling pool not reachable",
+		}
+	}
+	return last
+}
+
+func fetchSiblingAt(ctx context.Context, rs resolvedSibling, baseURL string) map[string]any {
+	rs.URL = baseURL
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rs.URL+"/api/sibling/summary", nil)
 	if err != nil {
 		return map[string]any{

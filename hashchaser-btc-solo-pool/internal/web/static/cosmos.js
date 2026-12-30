@@ -47,10 +47,28 @@
     window.dispatchEvent(new CustomEvent('hcuk:focus-changed', { detail: getFocusSnapshot() }));
   }
 
+  function getAvailableSiblings(st) {
+    if (!st) return [];
+    if (Array.isArray(st.siblings) && st.siblings.length) {
+      return st.siblings.filter(s => s && s.available);
+    }
+    return (st.sibling && st.sibling.available) ? [st.sibling] : [];
+  }
+
+  function getActiveSibling(st) {
+    const list = getAvailableSiblings(st);
+    if (!list.length) return null;
+    if (focusState.siblingCoin) {
+      const match = list.find(s => s.coin === focusState.siblingCoin);
+      if (match) return match;
+    }
+    return list[0];
+  }
+
   function getFocusSnapshot() {
     const st = window.HCUK_CosmosState || {};
     const homeProf = st.coin_profile || { coin: 'btc', ticker: 'BTC', accent_hex: '#F7931A', app_name: 'HashChaserUK BTC Pool' };
-    const sib = st.sibling && st.sibling.available ? st.sibling : null;
+    const sib = getActiveSibling(st);
     const remMs = focusState.expiresAt > 0 ? Math.max(0, focusState.expiresAt - Date.now()) : 0;
     return {
       mode: focusState.mode,
@@ -62,12 +80,16 @@
     };
   }
 
-  function focusSibling() {
+  function focusSibling(coin) {
     const st = window.HCUK_CosmosState || {};
-    if (!st.sibling || !st.sibling.available) return false;
+    const list = getAvailableSiblings(st);
+    if (!list.length) return false;
+    const target = coin ? list.find(s => s.coin === coin) : list[0];
+    if (!target) return false;
     const timeoutStr = (st.visuals && st.visuals.cosmos_focus_timeout) || '30m';
     const ms = parseTimeoutMs(timeoutStr);
     focusState.mode = 'sibling';
+    focusState.siblingCoin = target.coin || '';
     focusState.extTarget = null;
     focusState.animStart = performance.now();
     focusState.expiresAt = ms > 0 ? (Date.now() + ms) : 0;
@@ -673,8 +695,8 @@
     const diffStr = fmtDiff(state.difficulty || 0);
     const bestStr = fmtDiff(state.best_share || 0);
 
-    const baseTopRGB = bchCube ? [94, 234, 212] : (isHcuk ? [251, 146, 60] : [253, 186, 77]);
-    const baseSideRGB = bchCube ? [10, 193, 142] : (isHcuk ? [210, 74, 15] : [247, 147, 26]);
+    const baseTopRGB = dgbCube ? [96, 180, 255] : (bchCube ? [94, 234, 212] : (isHcuk ? [251, 146, 60] : [253, 186, 77]));
+    const baseSideRGB = dgbCube ? [0, 136, 255] : (bchCube ? [10, 193, 142] : (isHcuk ? [210, 74, 15] : [247, 147, 26]));
     const light = [-0.38, 0.78, 0.50];
 
     const visible = [];
@@ -700,9 +722,9 @@
       ctx.closePath();
 
       if (isWire) {
-        ctx.fillStyle = bchCube ? (f.id === 'top' ? 'rgba(10, 193, 142, 0.14)' : 'rgba(10, 193, 142, 0.07)') : (f.id === 'top' ? 'rgba(247, 147, 26, 0.14)' : 'rgba(247, 147, 26, 0.07)');
+        ctx.fillStyle = dgbCube ? (f.id === 'top' ? 'rgba(0, 136, 255, 0.16)' : 'rgba(0, 136, 255, 0.08)') : (bchCube ? (f.id === 'top' ? 'rgba(10, 193, 142, 0.14)' : 'rgba(10, 193, 142, 0.07)') : (f.id === 'top' ? 'rgba(247, 147, 26, 0.14)' : 'rgba(247, 147, 26, 0.07)'));
         ctx.fill();
-        ctx.strokeStyle = bchCube ? (f.id === 'top' ? '#5EEAD4' : '#0AC18E') : (f.id === 'top' ? '#FDBA4D' : '#F7931A');
+        ctx.strokeStyle = dgbCube ? (f.id === 'top' ? '#60B4FF' : '#0088FF') : (bchCube ? (f.id === 'top' ? '#5EEAD4' : '#0AC18E') : (f.id === 'top' ? '#FDBA4D' : '#F7931A'));
         ctx.lineWidth = 1.7;
         ctx.stroke();
       } else {
@@ -1056,7 +1078,7 @@
     if (focusState.mode !== 'home') {
       if (focusState.expiresAt > 0 && Date.now() >= focusState.expiresAt) {
         returnHome();
-      } else if (focusState.mode === 'sibling' && (!state.sibling || !state.sibling.available)) {
+      } else if (focusState.mode === 'sibling' && !getActiveSibling(state)) {
         returnHome();
       } else if (Date.now() - focusState.lastBannerTick >= 1000) {
         focusState.lastBannerTick = Date.now();
@@ -1650,7 +1672,7 @@
       const fade = np.t < 1.6 ? 1 : Math.max(0, 1 - (np.t - 1.6) / (np.duration - 1.6));
       const pulseR = shieldR + prog * (Math.max(maxRx, maxRy) * 1.05 - shieldR);
       ctx.save();
-      const strongPulse = true;
+      const strongPulse = !!(state && state.coin_profile && (state.coin_profile.coin === 'bch' || state.coin_profile.coin === 'dgb'));
       ctx.strokeStyle = 'rgba(45, 212, 191, ' + ((strongPulse ? 1 : 0.72) * (1 - prog * 0.75) * fade).toFixed(3) + ')';
       ctx.lineWidth = (strongPulse ? 6.5 : 2.6) * (1 - prog * 0.5);
       if (strongPulse) { ctx.shadowColor = 'rgba(45, 212, 191, 0.9)'; ctx.shadowBlur = 18 * (1 - prog); }

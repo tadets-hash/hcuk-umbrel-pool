@@ -7,9 +7,9 @@ const (
 	CoinBCH = "bch"
 	CoinDGB = "dgb"
 
-	BTCVersion = "1.0.0-beta.18"
-	BCHVersion = "1.0.0-beta.4"
-	DGBVersion = "1.0.0-beta.1"
+	BTCVersion = "1.0.0-beta.19"
+	BCHVersion = "1.0.0-beta.5"
+	DGBVersion = "1.0.0-beta.2"
 )
 
 // SiblingTarget identifies a native hcukPOOL sibling (BTC, BCH, or DGB) for
