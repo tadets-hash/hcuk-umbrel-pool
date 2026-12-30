@@ -21,9 +21,6 @@ func (s *Server) nodeSyncSummary(info *bitcoin.BlockchainInfo) map[string]any {
 		"blocks":       info.Blocks,
 		"headers":      info.Headers,
 	}
-	if s.engine.Coin() != "bch" {
-		return out
-	}
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
 	now := time.Now()

@@ -113,9 +113,10 @@
   }
 
   // Draws the native sibling (or distant home when swapped) hcukPOOL cluster in upper-right space
-  function drawNativeCluster(ctx, W, H, clusterInfo, hitKind, hits, ptr, fullscreen, isPure, fsLabelsOff, driftX, driftY) {
+  function drawNativeCluster(ctx, W, H, clusterInfo, hitKind, hits, ptr, fullscreen, isPure, fsLabelsOff, driftX, driftY, slotIdx) {
     if (!clusterInfo) return;
-    const x = Math.max(84, W - (fullscreen ? 128 : 88)) + driftX * 0.45;
+    const slot = slotIdx || 0;
+    const x = (slot === 0 ? Math.max(84, W - (fullscreen ? 128 : 88)) : Math.min(W - 84, fullscreen ? 128 : 88)) + driftX * 0.45;
     const y = (fullscreen ? 132 : 76) + driftY * 0.45;
     const accent = clusterInfo.accent || '#0AC18E';
     const baseR = fullscreen ? 26 : 19;
@@ -180,7 +181,7 @@
     ctx.restore();
 
     if (hits) {
-      hits.push({ kind: hitKind, x, y, r: baseR + 24, label: 'hcukPOOL ' + clusterInfo.ticker });
+      hits.push({ kind: hitKind, coin: clusterInfo.coin || '', x, y, r: baseR + 24, label: 'hcukPOOL ' + clusterInfo.ticker });
     }
   }
   let poolPBCelebration = null; // { worker, diff, startedAt, expiresAt, nextCometAt }
@@ -332,6 +333,7 @@
   function distantColor(key) {
     const k = String(key || '').toUpperCase();
     if (k === 'BCH') return '#22C55E';
+    if (k === 'DGB') return '#0088FF';
     if (k === 'DGB') return '#38BDF8';
     if (k === 'XEC') return '#06B6D4';
     if (k === 'LTC/DOGE') return '#EAB308';
@@ -543,9 +545,10 @@
     const isHcuk = style === 'hcuk';
     const isWire = style === 'wireframe';
     const bchCube = !!(state && state.coin_profile && state.coin_profile.coin === 'bch');
+    const dgbCube = !!(state && state.coin_profile && state.coin_profile.coin === 'dgb');
 
     const shieldR = sz * 1.48;
-    const glowRGB = bchCube ? '10, 193, 142' : (isHcuk ? '234, 88, 12' : '247, 147, 26');
+    const glowRGB = dgbCube ? '0, 136, 255' : (bchCube ? '10, 193, 142' : (isHcuk ? '234, 88, 12' : '247, 147, 26'));
 
     // Forcefield shield ring when intact, OR open pulsing amber-gold aura during 100-confirmation maturity window!
     if (shieldIntegrity > 0.02) {
@@ -1045,7 +1048,7 @@
     const fsOverlay = document.getElementById('fsOverlay');
     const isPure = fullscreen && fsOverlay && fsOverlay.classList.contains('pure');
     const fsGuide = document.getElementById('fsCosmosGuide');
-    if (fsGuide && state && state.coin_profile && state.coin_profile.coin === 'bch') fsGuide.style.display = isPure ? 'none' : '';
+    if (fsGuide) fsGuide.style.display = isPure ? 'none' : '';
     const fsLabelsOff = fullscreen && fsOverlay && fsOverlay.classList.contains('no-labels');
     const ptr = fullscreen ? hoverState.fs : hoverState.dash;
 
@@ -1063,7 +1066,8 @@
 
     // Build effectiveState based on focus-swap mode
     const homeProf = (state && state.coin_profile) || { coin: 'btc', ticker: 'BTC', accent_hex: '#F7931A' };
-    const sibData = (state && state.sibling && state.sibling.available) ? state.sibling : null;
+    const availSibs = getAvailableSiblings(state);
+    const sibData = getActiveSibling(state);
     let effectiveState = state;
     if (focusState.mode === 'sibling' && sibData) {
       effectiveState = Object.assign({}, state, {
@@ -1091,23 +1095,37 @@
       });
     }
 
-    // Draw native sibling cluster (when home) OR distant home cluster (when swapped)
-    if (focusState.mode === 'home' && sibData) {
-      drawNativeCluster(ctx, W, H, {
-        ticker: sibData.ticker || 'BCH',
-        accent: sibData.accent_hex || '#0AC18E',
-        minerCount: (sibData.kpis && sibData.kpis.active_miners) || (sibData.miners || []).length,
-        hashrateHPS: (sibData.kpis && sibData.kpis.total_hashrate_hps) || 0
-      }, 'sibling-cluster', hits, ptr, fullscreen, isPure, fsLabelsOff, driftX, driftY);
+    // Draw distant native hcukPOOL clusters (three-way BTC / BCH / DGB)
+    if (focusState.mode === 'home' && availSibs.length > 0) {
+      availSibs.slice(0, 2).forEach((s, idx) => {
+        drawNativeCluster(ctx, W, H, {
+          coin: s.coin,
+          ticker: s.ticker || 'BCH',
+          accent: s.accent_hex || '#0AC18E',
+          minerCount: (s.kpis && s.kpis.active_miners) || (s.miners || []).length,
+          hashrateHPS: (s.kpis && s.kpis.total_hashrate_hps) || 0
+        }, 'sibling-cluster', hits, ptr, fullscreen, isPure, fsLabelsOff, driftX, driftY, idx);
+      });
     } else if (focusState.mode !== 'home') {
       const homeMiners = (state && state.miners) || [];
       const homeHPS = homeMiners.reduce((acc, m) => acc + (m.hashrate_hps || 0), 0);
       drawNativeCluster(ctx, W, H, {
+        coin: homeProf.coin || 'btc',
         ticker: homeProf.ticker || 'BTC',
         accent: homeProf.accent_hex || '#F7931A',
         minerCount: homeMiners.length,
         hashrateHPS: homeHPS
-      }, 'home-cluster', hits, ptr, fullscreen, isPure, fsLabelsOff, driftX, driftY);
+      }, 'home-cluster', hits, ptr, fullscreen, isPure, fsLabelsOff, driftX, driftY, 0);
+      const otherSib = availSibs.find(s => focusState.mode !== 'sibling' || s.coin !== (sibData && sibData.coin));
+      if (otherSib) {
+        drawNativeCluster(ctx, W, H, {
+          coin: otherSib.coin,
+          ticker: otherSib.ticker,
+          accent: otherSib.accent_hex || '#0088FF',
+          minerCount: (otherSib.kpis && otherSib.kpis.active_miners) || (otherSib.miners || []).length,
+          hashrateHPS: (otherSib.kpis && otherSib.kpis.total_hashrate_hps) || 0
+        }, 'sibling-cluster', hits, ptr, fullscreen, isPure, fsLabelsOff, driftX, driftY, 1);
+      }
     }
 
     // Smooth cubic ease-out glide transform on focus-swap transition
@@ -1632,7 +1650,7 @@
       const fade = np.t < 1.6 ? 1 : Math.max(0, 1 - (np.t - 1.6) / (np.duration - 1.6));
       const pulseR = shieldR + prog * (Math.max(maxRx, maxRy) * 1.05 - shieldR);
       ctx.save();
-      const strongPulse = !!(state && state.coin_profile && state.coin_profile.coin === 'bch');
+      const strongPulse = true;
       ctx.strokeStyle = 'rgba(45, 212, 191, ' + ((strongPulse ? 1 : 0.72) * (1 - prog * 0.75) * fade).toFixed(3) + ')';
       ctx.lineWidth = (strongPulse ? 6.5 : 2.6) * (1 - prog * 0.5);
       if (strongPulse) { ctx.shadowColor = 'rgba(45, 212, 191, 0.9)'; ctx.shadowBlur = 18 * (1 - prog); }
@@ -1849,7 +1867,7 @@
 
   function bchHomeMiner(hit) {
     const st = window.HCUK_CosmosState || {};
-    return !!(hit && hit.kind === 'miner' && focusState.mode === 'home' && st.coin_profile && st.coin_profile.coin === 'bch');
+    return !!(hit && hit.kind === 'miner' && focusState.mode === 'home');
   }
 
   function bchHomePoolLink(m, matchedPeers) {
@@ -1978,7 +1996,7 @@
       if (!hit) { closeCosmosPopover(); return; }
       e.stopPropagation();
       if (hit.kind === 'sibling-cluster') {
-        focusSibling();
+        focusSibling(hit.coin);
         return;
       }
       if (hit.kind === 'home-cluster') {

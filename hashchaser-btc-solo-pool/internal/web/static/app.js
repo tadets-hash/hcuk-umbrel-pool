@@ -1,6 +1,8 @@
 
-// ==================== BCH beta.2: coin-profile driven labels ====================
+// ==================== Coin-profile driven labels (BTC / BCH / DGB) ====================
 function isBCH() { return latestCoinProfile && latestCoinProfile.coin === 'bch'; }
+function isDGB() { return latestCoinProfile && latestCoinProfile.coin === 'dgb'; }
+function isNonBTC() { return isBCH() || isDGB(); }
 function coinTicker() { return (latestCoinProfile && latestCoinProfile.ticker) || 'BTC'; }
 function coinName() { return (latestCoinProfile && latestCoinProfile.name) || 'Bitcoin'; }
 function coinNodeName() { return (latestCoinProfile && latestCoinProfile.node_name) || 'Bitcoin Core'; }
@@ -13,7 +15,7 @@ function coinPort(name) {
 }
 function setText(el, txt) { if (el && el.textContent !== txt) el.textContent = txt; }
 function applyCoinLabels(d) {
-  if (!isBCH()) return;
+  if (!isNonBTC()) return;
   const tk = coinTicker();
   const prof = latestCoinProfile;
   document.querySelectorAll('[data-port]').forEach(b => {
@@ -68,14 +70,14 @@ function applyCoinLabels(d) {
     if (t === 'Total BTC Won') setText(el, 'Total ' + tk + ' Won');
     else if (t === 'BTC') setText(el, tk);
     else if (t === 'Fee Payout BTC Address') setText(el, 'Fee Payout ' + tk + ' Address');
-    else if (t === 'OP_RETURN SegWit witness commitment') { const box = document.getElementById('cbWitness'); el.style.display = 'none'; if (box) box.style.display = 'none'; }
-    else if (t === 'Coinbase Signature & Witness Commitment') setText(el, 'Coinbase Signature');
+    else if (t === 'OP_RETURN SegWit witness commitment' && prof.segwit === false) { const box = document.getElementById('cbWitness'); el.style.display = 'none'; if (box) box.style.display = 'none'; }
+    else if (t === 'Coinbase Signature & Witness Commitment' && prof.segwit === false) setText(el, 'Coinbase Signature');
     else if (t === 'Bitcoin Core & Mempool') setText(el, coinNodeName() + ' & Mempool');
     else if (t === 'Local Mempool URL') setText(el, 'External Explorer URL (optional)');
     else if (t === 'Bitcoin address (on-chain)') setText(el, 'Bitcoin (BTC) donation address (on-chain)');
   });
   const fee = document.getElementById('setFamFeeAddr');
-  if (fee) fee.placeholder = 'bitcoincash:q… / bitcoincash:p… / 1… / 3…';
+  if (fee) fee.placeholder = isDGB() ? 'dgb1q… / dgb1p… / D… / S…' : 'bitcoincash:q… / bitcoincash:p… / 1… / 3…';
   const mp = document.getElementById('setMempoolUrl');
   if (mp) mp.placeholder = prof.explorer_url || '';
   document.querySelectorAll('p.muted, .dim, .muted').forEach(el => {
@@ -93,9 +95,13 @@ function applyCoinLabels(d) {
   if (sub) setText(sub, 'Assembled directly from the ' + coinNodeName() + ' block template');
   const bs = document.querySelector('#setCosmosBlockStyle option[value="gold"]');
   if (bs) setText(bs, prof.block_style_label || 'Bitcoin Cash Green (Default)');
-  document.querySelectorAll('#setHcukOSTheme option').forEach(o => { if (o.textContent.includes('Bitcoin orange')) o.textContent = o.textContent.replace('Bitcoin orange', 'Bitcoin Cash green'); });
+  document.querySelectorAll('#setHcukOSTheme option').forEach(o => { if (o.textContent.includes('Bitcoin orange')) o.textContent = o.textContent.replace('Bitcoin orange', isDGB() ? 'DigiByte blue' : 'Bitcoin Cash green'); });
   const badge = document.querySelector('.qr-card .badge.b-sv2');
   if (badge && badge.textContent.includes('On-Chain BTC')) setText(badge, '₿ On-Chain BTC donation');
+  if (isDGB()) {
+    const hTab = document.querySelector('[data-nettab="halving"]');
+    if (hTab) setText(hTab, 'Reward Reduction');
+  }
   renderBCHMempool(d && d.mempool);
 }
 
@@ -108,7 +114,7 @@ function blockExplorerHref(base, b) {
 
 function renderBCHMempool(mp) {
   const card = document.getElementById('netCardBody');
-  if (!card || !isBCH()) return;
+  if (!card || !isNonBTC()) return;
   let el = document.getElementById('bchMempoolLine');
   if (!el) {
     el = document.createElement('div');
@@ -120,7 +126,7 @@ function renderBCHMempool(mp) {
   const ex = ((cachedSettings && cachedSettings.mempool_url) || (latestCoinProfile.explorer_url) || '').replace(/\/$/, '');
   const link = ex ? ' · <a class="org" target="_blank" rel="noopener" href="' + escHtml(ex) + '">Explorer ↗</a>' : '';
   if (mp && mp.available) {
-    el.innerHTML = 'Mempool (node RPC): <b>' + Number(mp.tx_count || 0).toLocaleString() + '</b> tx · ' + (Number(mp.bytes || 0) / 1e6).toFixed(2) + ' MB · min fee ' + Number(mp.min_fee_bch_kb || 0).toFixed(8) + ' BCH/kB' + link;
+    el.innerHTML = 'Mempool (node RPC): <b>' + Number(mp.tx_count || 0).toLocaleString() + '</b> tx · ' + (Number(mp.bytes || 0) / 1e6).toFixed(2) + ' MB · min fee ' + Number(mp.min_fee_coin_kb != null ? mp.min_fee_coin_kb : (mp.min_fee_bch_kb || 0)).toFixed(8) + ' ' + coinTicker() + '/kB' + link;
   } else {
     el.innerHTML = 'Mempool: waiting for ' + coinNodeName() + ' RPC' + link;
   }
@@ -128,13 +134,14 @@ function renderBCHMempool(mp) {
 
 // ==================== COIN PROFILE, SIBLING POLLING & FOCUS-SWAP ====================
 let latestSiblingTelemetry = null;
+let latestSiblingsList = [];
 let latestCoinProfile = { coin: 'btc', ticker: 'BTC', name: 'Bitcoin', accent_hex: '#F7931A', daa: '2016-block retarget' };
 
 function applyCoinProfile(prof, version) {
   if (!prof) return;
   latestCoinProfile = prof;
-  const isBCH = prof.coin === 'bch';
-  document.body.classList.toggle('coin-bch', isBCH);
+  document.body.classList.toggle('coin-bch', prof.coin === 'bch');
+  document.body.classList.toggle('coin-dgb', prof.coin === 'dgb');
   document.title = (prof.app_name || ('HashChaserUK ' + prof.ticker + ' Pool')) + ' · Sortem Venor';
   const tkEl = document.getElementById('brandCoinTicker');
   if (tkEl) tkEl.textContent = prof.ticker || 'BTC';
@@ -165,9 +172,12 @@ async function pollSiblingTelemetry() {
     const r = await fetch('/api/sibling/telemetry', { cache: 'no-store' });
     if (!r.ok) return;
     const data = await r.json();
-    latestSiblingTelemetry = (data && data.available) ? data : null;
+    const rawList = (data && Array.isArray(data.siblings)) ? data.siblings.filter(s => s && s.available) : ((data && data.available) ? [data] : []);
+    latestSiblingsList = rawList;
+    latestSiblingTelemetry = rawList.length > 0 ? rawList[0] : null;
     if (window.HCUK_CosmosState) {
       window.HCUK_CosmosState.sibling = latestSiblingTelemetry;
+      window.HCUK_CosmosState.siblings = latestSiblingsList;
     }
     renderFocusBanners();
   } catch (_) {
@@ -187,20 +197,50 @@ function renderFocusBanners() {
   const fsEl = document.getElementById('fsFocusBanner');
   if (!window.HCUK_FocusSwap) return;
   const snap = window.HCUK_FocusSwap.getState();
-  const show = snap.mode !== 'home';
+  const focusVisuals = (window.HCUK_CosmosState && window.HCUK_CosmosState.visuals) || {};
+  const bannerStyle = focusVisuals.cosmos_focus_banner_style || 'pill';
+  const availSibs = Array.isArray(latestSiblingsList) ? latestSiblingsList : [];
+  const showSwapped = snap.mode !== 'home';
+  const showQuickPill = !showSwapped && availSibs.length > 0 && bannerStyle !== 'off';
   [dashEl, fsEl].forEach(el => {
     if (!el) return;
-    if (!show) {
+    if (!showSwapped && !showQuickPill) {
       el.style.display = 'none';
       return;
     }
-    const homeTicker = (snap.home && snap.home.ticker) || 'BTC';
+    const homeTicker = (snap.home && snap.home.ticker) || coinTicker();
+    const homeAccent = (snap.home && snap.home.accent_hex) || (latestCoinProfile && latestCoinProfile.accent_hex) || '#F7931A';
+    el.classList.toggle('variant-bar', bannerStyle === 'bar');
+    el.dataset.bannerStyle = bannerStyle === 'bar' ? 'bar' : 'pill';
+
+    if (showQuickPill) {
+      el.style.setProperty('--focus-accent', homeAccent);
+      el.style.display = 'flex';
+      const chips = availSibs.map(s => {
+        const acc = escHtml(s.accent_hex || '#0AC18E');
+        const rigs = (s.kpis && s.kpis.active_miners) || 0;
+        return '<button type="button" class="fb-chip" style="border-color:' + acc + '66" onclick="window.HCUK_FocusSwap && window.HCUK_FocusSwap.focusSibling(\'' + escHtml(s.coin) + '\')">' +
+          '<span class="fb-chip-dot" style="background:' + acc + '"></span>' +
+          '⇄ ' + escHtml(s.ticker) + ' <span class="muted" style="font-weight:500">(' + rigs + ')</span>' +
+        '</button>';
+      }).join('');
+      el.innerHTML =
+        '<div class="fb-left">' +
+          '<span class="fb-dot"></span>' +
+          '<span class="fb-title">hcukPOOL ' + escHtml(homeTicker) + '</span>' +
+          '<span class="fb-meta">Switch Cosmos view:</span>' +
+        '</div>' +
+        '<div class="fb-right"><div class="fb-swap-chips">' + chips + '</div></div>';
+      return;
+    }
+
     let accent = '#0AC18E';
     let title = '';
     let meta = '';
+    const activeCoin = (snap.mode === 'sibling' && snap.sibling) ? snap.sibling.coin : '';
     if (snap.mode === 'sibling' && snap.sibling) {
       accent = snap.sibling.accent_hex || '#0AC18E';
-      title = 'Viewing hcukPOOL ' + snap.sibling.ticker + ' (Live)';
+      title = 'Viewing hcukPOOL ' + escHtml(snap.sibling.ticker) + ' (Live)';
       const h = (snap.sibling.node && snap.sibling.node.height) ? ('Block #' + Number(snap.sibling.node.height).toLocaleString()) : '';
       const rigs = (snap.sibling.kpis && snap.sibling.kpis.active_miners) || 0;
       const hps = fmtHashrate((snap.sibling.kpis && snap.sibling.kpis.total_hashrate_hps) || 0);
@@ -211,10 +251,13 @@ function renderFocusBanners() {
       const devs = snap.external.devs || [];
       meta = devs.length + ' local LAN miner' + (devs.length === 1 ? '' : 's');
     }
+    const otherChips = availSibs.filter(s => s.coin !== activeCoin).map(s => {
+      const acc = escHtml(s.accent_hex || '#0AC18E');
+      return '<button type="button" class="fb-chip" style="border-color:' + acc + '66" onclick="window.HCUK_FocusSwap && window.HCUK_FocusSwap.focusSibling(\'' + escHtml(s.coin) + '\')">' +
+        '<span class="fb-chip-dot" style="background:' + acc + '"></span>⇄ ' + escHtml(s.ticker) +
+      '</button>';
+    }).join('');
     const timerTxt = snap.expiresAt > 0 ? ('Auto-return ' + fmtFocusCountdown(snap.remainingSec)) : 'Manual return';
-    const focusVisuals = (window.HCUK_CosmosState && window.HCUK_CosmosState.visuals) || {};
-    el.classList.toggle('variant-bar', focusVisuals.cosmos_focus_banner_style === 'bar');
-    el.dataset.bannerStyle = focusVisuals.cosmos_focus_banner_style === 'bar' ? 'bar' : 'pill';
     el.style.setProperty('--focus-accent', accent);
     el.style.display = 'flex';
     el.innerHTML =
@@ -224,8 +267,9 @@ function renderFocusBanners() {
         '<span class="fb-meta">' + meta + '</span>' +
       '</div>' +
       '<div class="fb-right">' +
+        (otherChips ? '<div class="fb-swap-chips">' + otherChips + '</div>' : '') +
         '<span class="fb-timer">' + timerTxt + '</span>' +
-        '<button type="button" class="btn sm" onclick="window.HCUK_FocusSwap && window.HCUK_FocusSwap.returnHome()">↩ Return to ' + homeTicker + '</button>' +
+        '<button type="button" class="btn sm" onclick="window.HCUK_FocusSwap && window.HCUK_FocusSwap.returnHome()">↩ Return to ' + escHtml(homeTicker) + '</button>' +
       '</div>';
   });
 }
@@ -573,7 +617,7 @@ async function loadDashboard() {
     if (d.node.online) {
       pill.classList.remove('warn');
       const sync = d.node.sync || {};
-      if (isBCH() && sync.syncing) {
+      if (sync.syncing) {
         pill.classList.add('warn');
         ptxt.textContent = coinNodeName() + ' · Syncing ' + Number(sync.progress_pct || 0).toFixed(1) + '%';
       } else {
@@ -644,7 +688,7 @@ async function loadDashboard() {
       active_maturity: d.active_maturity || { active: false, count: 0 },
       lan_peers: d.lan_peers || [],
       pool_link_overrides: st.pool_link_overrides || [],
-      ...((d.coin_profile && d.coin_profile.coin === 'bch') ? { privacy_locked: !!d.privacy_locked } : {}),
+      privacy_locked: !!d.privacy_locked,
       visuals: {
         cosmos_object_style: st.cosmos_object_style || 'auto',
         cosmos_worker_labels: st.cosmos_worker_labels || 'always',
@@ -662,7 +706,8 @@ async function loadDashboard() {
         cosmos_focus_banner_style: st.cosmos_focus_banner_style === 'bar' ? 'bar' : 'pill'
       },
       coin_profile: d.coin_profile || latestCoinProfile,
-      sibling: latestSiblingTelemetry
+      sibling: latestSiblingTelemetry,
+      siblings: latestSiblingsList
     };
     if (d.coin_profile) {
       applyCoinProfile(d.coin_profile, d.version);
@@ -1037,7 +1082,7 @@ async function loadBlocks() {
   }
   const latest = new Date(rows[0].found_at * 1000).toISOString().replace('T', ' ').slice(0, 16) + ' GMT';
   document.getElementById('blkLastFound').textContent = 'Last found ' + latest;
-  const mempoolBase = (d.mempool_url || (isBCH() ? (latestCoinProfile.explorer_url || '') : 'https://mempool.space')).replace(/\/$/, '');
+  const mempoolBase = (d.mempool_url || (isNonBTC() ? (latestCoinProfile.explorer_url || '') : 'https://mempool.space')).replace(/\/$/, '');
 
   tb.innerHTML = rows.map(b => {
     const dt = new Date(b.found_at * 1000).toISOString().replace('T', ' ').slice(0, 16) + ' GMT';
@@ -1841,7 +1886,7 @@ function setNetCardTab(tab) {
     b.classList.toggle('on', b.dataset.nettab === netCardTab);
   });
   const t = document.getElementById('netCardTitle');
-  if (t) t.textContent = netCardTab === 'halving' ? 'Halving Countdown' : 'Difficulty Adjustment';
+  if (t) t.textContent = netCardTab === 'halving' ? (isDGB() ? 'Reward Reduction' : 'Halving Countdown') : (isDGB() ? 'SHA256d Difficulty' : 'Difficulty Adjustment');
   renderNetworkStatsCard(lastNetStats);
 }
 
@@ -1868,12 +1913,12 @@ function renderNetworkStatsCard(ns) {
   const body = document.getElementById('netCardBody');
   if (!body) return;
   if (!lastNetStats || !lastNetStats.available) {
-    if (isBCH()) { renderBCHNetworkCard(lastNetStats || {}, body); return; }
-    body.innerHTML = '<div class="muted" style="font-size:12px">' + (isBCH() ? ('Waiting for ' + coinNodeName() + ' headers…') : 'Waiting for Bitcoin Core epoch headers…') + '</div>';
+    if (isNonBTC()) { renderBCHNetworkCard(lastNetStats || {}, body); return; }
+    body.innerHTML = '<div class="muted" style="font-size:12px">Waiting for ' + coinNodeName() + ' epoch headers…</div>';
     return;
   }
   const s = lastNetStats;
-  if (isBCH()) { renderBCHNetworkCard(s, body); return; }
+  if (isNonBTC()) { renderBCHNetworkCard(s, body); return; }
   if (netCardTab === 'diff') {
     const est = Number(s.estimated_change_pct || 0);
     const estCol = est > 2 ? '#F87171' : (est < -0.5 ? '#4ADE80' : '#FDBA4D');
@@ -2047,6 +2092,7 @@ document.getElementById('btnJumpConnectionHistory').addEventListener('click', ()
 
 function renderBCHNetworkCard(s, body) {
   const sync = (lastDash && lastDash.node && lastDash.node.sync) || {};
+  const dgb = isDGB();
   let syncHtml = '';
   if (sync.syncing) {
     const pct = Math.max(0, Math.min(100, Number(sync.progress_pct || 0)));
@@ -2056,12 +2102,24 @@ function renderBCHNetworkCard(s, body) {
   }
   if (netCardTab === 'diff') {
     if (sync.syncing) {
-      body.innerHTML = syncHtml + '<div class="muted" style="font-size:12px">ASERT difficulty figures appear once the ' + coinNodeName() + ' has finished syncing.</div>';
+      body.innerHTML = syncHtml + '<div class="muted" style="font-size:12px">' + (dgb ? 'MultiShield SHA256d' : 'ASERT') + ' difficulty figures appear once ' + coinNodeName() + ' has finished syncing.</div>';
       return;
     }
     const ch = Number(s.difficulty_24h_change_pct || 0);
     const arrow = !s.has_24h_change ? '—' : (ch > 0.05 ? '▲' : (ch < -0.05 ? '▼' : '▶'));
     const col = ch > 0.05 ? '#F87171' : (ch < -0.05 ? '#4ADE80' : '#FDBA4D');
+    if (dgb) {
+      const avgSec = Number(s.avg_block_time_sec || 15).toFixed(1);
+      const trend = s.trend === 'faster' ? '▲ faster than 15s' : (s.trend === 'slower' ? '▼ slower than 15s' : '▶ on target');
+      body.innerHTML = syncHtml +
+        '<div style="display:flex;justify-content:space-between;align-items:baseline;font-size:11.5px;margin-top:6px"><span class="mono"><b>MultiShield DAA</b> · SHA256d algo (1 of 5 algos)</span><span class="muted mono">15s target · 75s/algo</span></div>' +
+        '<div class="net-stat-grid">' +
+        '<div class="net-stat-box"><div class="lbl">SHA256d Difficulty</div><div class="val org">' + fmtDiff(s.current_difficulty || 0) + '</div><div class="sub">24h ago: <span class="mono">' + (s.has_24h_change ? fmtDiff(s.difficulty_24h_ago) : '—') + '</span></div></div>' +
+        '<div class="net-stat-box"><div class="lbl">Change vs 24h Ago</div><div class="val" style="color:' + col + '">' + arrow + ' ' + (s.has_24h_change ? ((ch >= 0 ? '+' : '') + ch.toFixed(2) + '%') : '—') + '</div><div class="sub">MultiShield per-algo</div></div>' +
+        '<div class="net-stat-box"><div class="lbl">Avg Block Time</div><div class="val cyan">' + avgSec + ' s</div><div class="sub">last ' + Number(s.sample_blocks || 240) + ' blocks · ' + trend + '</div></div>' +
+        '</div>';
+      return;
+    }
     const avgMin = ((s.avg_block_time_sec || 600) / 60).toFixed(2);
     const trend = s.trend === 'faster' ? '▲ faster than 10 min' : (s.trend === 'slower' ? '▼ slower than 10 min' : '▶ on target');
     body.innerHTML = syncHtml +
@@ -2073,13 +2131,15 @@ function renderBCHNetworkCard(s, body) {
       '</div>';
   } else {
     const estDate = s.estimated_halving_unix ? new Date(s.estimated_halving_unix * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—';
+    const interval = dgb ? '172,800' : '210,000';
+    const dateLbl = dgb ? 'Next 1% Reduction' : 'Est. Halving Date';
     body.innerHTML = syncHtml +
       '<div style="display:flex;justify-content:space-between;align-items:baseline;font-size:11.5px;margin-top:6px"><span class="mono"><b>' + Number(s.halving_progress_pct || 0).toFixed(2) + '%</b> to block #' + Number(s.next_halving_height || 0).toLocaleString() + '</span>' +
-      '<span class="muted mono">' + Number(s.current_subsidy_btc || 0) + ' → ' + Number(s.next_subsidy_btc || 0) + ' BCH</span></div>' +
+      '<span class="muted mono">' + Number(s.current_subsidy_btc || 0) + ' → ' + Number(s.next_subsidy_btc || 0) + ' ' + coinTicker() + '</span></div>' +
       '<div class="net-prog-track"><div class="net-prog-fill halving" style="width:' + Math.min(100, Math.max(1, s.halving_progress_pct || 0)) + '%"></div></div>' +
       '<div class="net-stat-grid">' +
-      '<div class="net-stat-box"><div class="lbl">Blocks Remaining</div><div class="val org">' + Number(s.halving_blocks_remaining || 0).toLocaleString() + '</div><div class="sub">' + Number(s.halving_blocks_done || 0).toLocaleString() + ' / 210,000 done</div></div>' +
-      '<div class="net-stat-box"><div class="lbl">Est. Halving Date</div><div class="val cyan">' + estDate + '</div><div class="sub">from live BCH block times</div></div>' +
+      '<div class="net-stat-box"><div class="lbl">Blocks Remaining</div><div class="val org">' + Number(s.halving_blocks_remaining || 0).toLocaleString() + '</div><div class="sub">' + Number(s.halving_blocks_done || 0).toLocaleString() + ' / ' + interval + ' done</div></div>' +
+      '<div class="net-stat-box"><div class="lbl">' + dateLbl + '</div><div class="val cyan">' + estDate + '</div><div class="sub">from live ' + coinTicker() + ' block times</div></div>' +
       '<div class="net-stat-box"><div class="lbl">Countdown</div><div class="val">' + fmtCountdown(s.estimated_halving_seconds) + '</div><div class="sub">100% local node RPC</div></div>' +
       '</div>';
   }

@@ -14,25 +14,25 @@ import (
 )
 
 // SiblingSummary is the compact live telemetry payload exposed at /api/sibling/summary
-// so a sibling native hcukPOOL (BTC <-> BCH) can render and focus-swap this pool in Cosmos.
+// so sibling native hcukPOOL instances (BTC, BCH, DGB) can discover and focus-swap in Cosmos.
 type SiblingSummary struct {
-	Available   bool                    `json:"available"`
-	Coin        string                  `json:"coin"`
-	Ticker      string                  `json:"ticker"`
-	Name        string                  `json:"name"`
-	AppName     string                  `json:"app_name"`
-	AccentHex   string                  `json:"accent_hex"`
-	Version     string                  `json:"version"`
-	WebPort     int                     `json:"web_port"`
-	UptimeSec   int64                   `json:"uptime_sec"`
-	PrivacyLock bool                    `json:"privacy_lock"`
-	Node        SiblingNodeSummary      `json:"node"`
-	KPIs        SiblingKPISummary       `json:"kpis"`
-	Ports       map[string]bool         `json:"ports"`
-	PortSpecs   any                     `json:"port_specs"`
-	PortRoles   any                     `json:"port_roles"`
-	Miners      []SiblingMinerSummary   `json:"miners"`
-	FetchedAt   int64                   `json:"fetched_at"`
+	Available   bool                  `json:"available"`
+	Coin        string                `json:"coin"`
+	Ticker      string                `json:"ticker"`
+	Name        string                `json:"name"`
+	AppName     string                `json:"app_name"`
+	AccentHex   string                `json:"accent_hex"`
+	Version     string                `json:"version"`
+	WebPort     int                   `json:"web_port"`
+	UptimeSec   int64                 `json:"uptime_sec"`
+	PrivacyLock bool                  `json:"privacy_lock"`
+	Node        SiblingNodeSummary    `json:"node"`
+	KPIs        SiblingKPISummary     `json:"kpis"`
+	Ports       map[string]bool       `json:"ports"`
+	PortSpecs   any                   `json:"port_specs"`
+	PortRoles   any                   `json:"port_roles"`
+	Miners      []SiblingMinerSummary `json:"miners"`
+	FetchedAt   int64                 `json:"fetched_at"`
 }
 
 type SiblingNodeSummary struct {
@@ -73,7 +73,7 @@ type SiblingMinerSummary struct {
 
 type siblingCache struct {
 	mu        sync.Mutex
-	url       string
+	key       string
 	fetchedAt time.Time
 	payload   map[string]any
 }
@@ -123,7 +123,7 @@ func (s *Server) buildSiblingSummary() SiblingSummary {
 	var netDiff float64
 	var height, rewardSats int64
 	if info != nil {
-		netDiff = info.Difficulty
+		netDiff = info.EffectiveDifficulty(s.engine.Coin())
 		height = info.Blocks
 	}
 	if tpl != nil {
@@ -183,32 +183,190 @@ func (s *Server) handleSiblingSummary(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.buildSiblingSummary())
 }
 
-// resolveSiblingURL returns the configured or auto-discovered sibling pool base URL.
-// Returns ("", true) when explicitly disabled via "off".
-func (s *Server) resolveSiblingURL() (string, bool) {
-	settings := s.engine.Settings()
-	raw := strings.TrimSpace(settings.SiblingPoolURL)
+type resolvedSibling struct {
+	Target config.SiblingTarget
+	URL    string
+}
+
+func normalizeSiblingBaseURL(raw string) string {
+	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		raw = strings.TrimSpace(s.cfg.SiblingURL)
+		return ""
 	}
-	if strings.EqualFold(raw, "off") || strings.EqualFold(raw, "none") || strings.EqualFold(raw, "disabled") {
-		return "", true
+	if !strings.HasPrefix(raw, "http://") && !strings.HasPrefix(raw, "https://") {
+		raw = "http://" + raw
 	}
-	if raw != "" {
-		if !strings.HasPrefix(raw, "http://") && !strings.HasPrefix(raw, "https://") {
-			raw = "http://" + raw
-		}
-		return strings.TrimRight(raw, "/"), false
-	}
+	return strings.TrimRight(raw, "/")
+}
+
+// resolveSiblingTargets returns all configured or auto-discovered sibling pool URLs
+// (BTC, BCH, DGB — excluding the current pool's coin).
+// Returns (nil, true) when explicitly disabled via "off" / "none" / "disabled".
+func (s *Server) resolveSiblingTargets() ([]resolvedSibling, bool) {
 	prof := s.cfg.CoinProfile()
-	// Default: same host on sibling default port
-	return fmt.Sprintf("http://127.0.0.1:%d", prof.SiblingDefaultPort), false
+	settings := s.engine.Settings()
+	rawSetting := strings.TrimSpace(settings.SiblingPoolURL)
+	if strings.EqualFold(rawSetting, "off") || strings.EqualFold(rawSetting, "none") || strings.EqualFold(rawSetting, "disabled") {
+		return nil, true
+	}
+	if rawSetting == "" {
+		rawEnv := strings.TrimSpace(s.cfg.SiblingURL)
+		if strings.EqualFold(rawEnv, "off") || strings.EqualFold(rawEnv, "none") || strings.EqualFold(rawEnv, "disabled") {
+			return nil, true
+		}
+	}
+
+	// Build default target map from profile.Siblings
+	byCoin := make(map[string]resolvedSibling, len(prof.Siblings))
+	order := make([]string, 0, len(prof.Siblings))
+	for _, t := range prof.Siblings {
+		byCoin[t.Coin] = resolvedSibling{
+			Target: t,
+			URL:    fmt.Sprintf("http://127.0.0.1:%d", t.DefaultPort),
+		}
+		order = append(order, t.Coin)
+	}
+
+	// Layer 1: HCUK_SIBLING_URLS env (e.g. "bch=http://...,dgb=http://...")
+	if multi := strings.TrimSpace(s.cfg.SiblingURLs); multi != "" {
+		for _, part := range strings.Split(multi, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			if eq := strings.IndexByte(part, '='); eq > 0 && !strings.Contains(part[:eq], "://") {
+				c := config.NormalizeCoin(part[:eq])
+				u := normalizeSiblingBaseURL(part[eq+1:])
+				if u != "" && c != prof.Coin {
+					if existing, ok := byCoin[c]; ok {
+						existing.URL = u
+						byCoin[c] = existing
+					}
+				}
+			}
+		}
+	}
+
+	// Layer 2: legacy single HCUK_SIBLING_URL env overrides first sibling if set
+	if single := strings.TrimSpace(s.cfg.SiblingURL); single != "" && len(order) > 0 {
+		u := normalizeSiblingBaseURL(single)
+		if u != "" {
+			first := byCoin[order[0]]
+			first.URL = u
+			byCoin[order[0]] = first
+		}
+	}
+
+	// Layer 3: user Settings.SiblingPoolURL (supports single URL or comma-separated coin=url list)
+	if rawSetting != "" {
+		if strings.Contains(rawSetting, ",") || strings.Contains(rawSetting, "=") {
+			for _, part := range strings.Split(rawSetting, ",") {
+				part = strings.TrimSpace(part)
+				if part == "" {
+					continue
+				}
+				if eq := strings.IndexByte(part, '='); eq > 0 && !strings.Contains(part[:eq], "://") {
+					c := config.NormalizeCoin(part[:eq])
+					u := normalizeSiblingBaseURL(part[eq+1:])
+					if u != "" && c != prof.Coin {
+						if existing, ok := byCoin[c]; ok {
+							existing.URL = u
+							byCoin[c] = existing
+						}
+					}
+				}
+			}
+		} else {
+			// Single custom URL in Settings: probe it as the primary sibling
+			u := normalizeSiblingBaseURL(rawSetting)
+			if u != "" && len(order) > 0 {
+				first := byCoin[order[0]]
+				first.URL = u
+				byCoin[order[0]] = first
+			}
+		}
+	}
+
+	out := make([]resolvedSibling, 0, len(order))
+	for _, c := range order {
+		out = append(out, byCoin[c])
+	}
+	return out, false
+}
+
+// resolveSiblingURL returns the primary configured or auto-discovered sibling pool base URL.
+// Retained for compatibility with existing callers and tests.
+func (s *Server) resolveSiblingURL() (string, bool) {
+	targets, disabled := s.resolveSiblingTargets()
+	if disabled || len(targets) == 0 {
+		return "", disabled
+	}
+	return targets[0].URL, false
+}
+
+func fetchOneSibling(ctx context.Context, rs resolvedSibling) map[string]any {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rs.URL+"/api/sibling/summary", nil)
+	if err != nil {
+		return map[string]any{
+			"available":      false,
+			"coin":           rs.Target.Coin,
+			"ticker":         rs.Target.Ticker,
+			"name":           rs.Target.Name,
+			"accent_hex":     rs.Target.AccentHex,
+			"configured_url": rs.URL,
+			"reason":         err.Error(),
+		}
+	}
+	resp, err := siblingClient.Do(req)
+	if err != nil {
+		return map[string]any{
+			"available":      false,
+			"coin":           rs.Target.Coin,
+			"ticker":         rs.Target.Ticker,
+			"name":           rs.Target.Name,
+			"accent_hex":     rs.Target.AccentHex,
+			"configured_url": rs.URL,
+			"reason":         "sibling pool not reachable",
+		}
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return map[string]any{
+			"available":      false,
+			"coin":           rs.Target.Coin,
+			"ticker":         rs.Target.Ticker,
+			"name":           rs.Target.Name,
+			"accent_hex":     rs.Target.AccentHex,
+			"configured_url": rs.URL,
+			"reason":         fmt.Sprintf("HTTP %d", resp.StatusCode),
+		}
+	}
+
+	var summary SiblingSummary
+	if err := json.NewDecoder(resp.Body).Decode(&summary); err != nil {
+		return map[string]any{
+			"available":      false,
+			"coin":           rs.Target.Coin,
+			"ticker":         rs.Target.Ticker,
+			"name":           rs.Target.Name,
+			"accent_hex":     rs.Target.AccentHex,
+			"configured_url": rs.URL,
+			"reason":         "invalid sibling payload",
+		}
+	}
+	summary.Available = true
+	rawBytes, _ := json.Marshal(summary)
+	var out map[string]any
+	_ = json.Unmarshal(rawBytes, &out)
+	out["configured_url"] = rs.URL
+	return out
 }
 
 func (s *Server) handleSiblingTelemetry(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	prof := s.cfg.CoinProfile()
-	baseURL, disabled := s.resolveSiblingURL()
+	targets, disabled := s.resolveSiblingTargets()
 	if disabled {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"available": false,
@@ -216,13 +374,20 @@ func (s *Server) handleSiblingTelemetry(w http.ResponseWriter, r *http.Request) 
 			"coin":      prof.SiblingCoin,
 			"ticker":    prof.SiblingTicker,
 			"accent":    prof.SiblingAccentHex,
+			"siblings":  []any{},
 			"reason":    "disabled in settings",
 		})
 		return
 	}
 
+	keyParts := make([]string, 0, len(targets))
+	for _, t := range targets {
+		keyParts = append(keyParts, t.Target.Coin+"="+t.URL)
+	}
+	cacheKey := strings.Join(keyParts, ",")
+
 	s.siblingCache.mu.Lock()
-	if s.siblingCache.url == baseURL && s.siblingCache.payload != nil && time.Since(s.siblingCache.fetchedAt) < 3*time.Second {
+	if s.siblingCache.key == cacheKey && s.siblingCache.payload != nil && time.Since(s.siblingCache.fetchedAt) < 3*time.Second {
 		cached := s.siblingCache.payload
 		s.siblingCache.mu.Unlock()
 		writeJSON(w, http.StatusOK, cached)
@@ -232,66 +397,39 @@ func (s *Server) handleSiblingTelemetry(w http.ResponseWriter, r *http.Request) 
 
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/api/sibling/summary", nil)
-	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"available": false,
-			"coin":      prof.SiblingCoin,
-			"ticker":    prof.SiblingTicker,
-			"reason":    err.Error(),
-		})
-		return
+
+	results := make([]map[string]any, len(targets))
+	var wg sync.WaitGroup
+	for i, t := range targets {
+		wg.Add(1)
+		go func(idx int, rs resolvedSibling) {
+			defer wg.Done()
+			results[idx] = fetchOneSibling(ctx, rs)
+		}(i, t)
 	}
-	resp, err := siblingClient.Do(req)
-	if err != nil {
-		res := map[string]any{
-			"available":      false,
-			"coin":           prof.SiblingCoin,
-			"ticker":         prof.SiblingTicker,
-			"accent_hex":     prof.SiblingAccentHex,
-			"configured_url": baseURL,
-			"reason":         "sibling pool not reachable",
+	wg.Wait()
+
+	// Pick the first available sibling as the top-level primary (for backward compat),
+	// while exposing all siblings in the "siblings" array for three-way BTC/BCH/DGB swap.
+	var primary map[string]any
+	for _, res := range results {
+		if avail, _ := res["available"].(bool); avail {
+			primary = res
+			break
 		}
-		s.siblingCache.mu.Lock()
-		s.siblingCache.url = baseURL
-		s.siblingCache.fetchedAt = time.Now()
-		s.siblingCache.payload = res
-		s.siblingCache.mu.Unlock()
-		writeJSON(w, http.StatusOK, res)
-		return
 	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"available":      false,
-			"coin":           prof.SiblingCoin,
-			"ticker":         prof.SiblingTicker,
-			"configured_url": baseURL,
-			"reason":         fmt.Sprintf("HTTP %d", resp.StatusCode),
-		})
-		return
+	if primary == nil && len(results) > 0 {
+		primary = results[0]
 	}
 
-	var summary SiblingSummary
-	if err := json.NewDecoder(resp.Body).Decode(&summary); err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"available": false,
-			"coin":      prof.SiblingCoin,
-			"ticker":    prof.SiblingTicker,
-			"reason":    "invalid sibling payload",
-		})
-		return
+	out := make(map[string]any, len(primary)+2)
+	for k, v := range primary {
+		out[k] = v
 	}
-	summary.Available = true
-	// Normalize into a map with configured_url included for UI link convenience
-	rawBytes, _ := json.Marshal(summary)
-	var out map[string]any
-	_ = json.Unmarshal(rawBytes, &out)
-	out["configured_url"] = baseURL
+	out["siblings"] = results
 
 	s.siblingCache.mu.Lock()
-	s.siblingCache.url = baseURL
+	s.siblingCache.key = cacheKey
 	s.siblingCache.fetchedAt = time.Now()
 	s.siblingCache.payload = out
 	s.siblingCache.mu.Unlock()

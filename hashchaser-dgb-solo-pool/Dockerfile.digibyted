@@ -1,0 +1,37 @@
+# syntax=docker/dockerfile:1
+FROM debian:bookworm-slim AS downloader
+
+ARG DIGIBYTE_VERSION=9.26.7
+ARG TARGETARCH
+
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /tmp/dgb
+RUN set -eux; \
+    case "${TARGETARCH}" in \
+      amd64) DGB_ARCH="x86_64-linux-gnu" ;; \
+      arm64) DGB_ARCH="aarch64-linux-gnu" ;; \
+      *) echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    TARBALL="digibyte-${DIGIBYTE_VERSION}-${DGB_ARCH}.tar.gz"; \
+    BASE_URL="https://github.com/DigiByte-Core/digibyte/releases/download/v${DIGIBYTE_VERSION}"; \
+    curl -fsSL -o "${TARBALL}" "${BASE_URL}/${TARBALL}"; \
+    curl -fsSL -o SHA256SUMS "${BASE_URL}/SHA256SUMS"; \
+    sha256sum -c --ignore-missing SHA256SUMS; \
+    tar -xzf "${TARBALL}"; \
+    install -m 0755 "digibyte-${DIGIBYTE_VERSION}/bin/digibyted" /usr/local/bin/digibyted; \
+    install -m 0755 "digibyte-${DIGIBYTE_VERSION}/bin/digibyte-cli" /usr/local/bin/digibyte-cli; \
+    rm -rf /tmp/dgb
+
+FROM debian:bookworm-slim
+
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /data
+
+COPY --from=downloader /usr/local/bin/digibyted /usr/local/bin/digibyted
+COPY --from=downloader /usr/local/bin/digibyte-cli /usr/local/bin/digibyte-cli
+
+VOLUME ["/data"]
+EXPOSE 12024 14022 28354
+
+ENTRYPOINT ["digibyted"]

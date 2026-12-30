@@ -117,14 +117,30 @@ func (c *RPCClient) Call(ctx context.Context, method string, params []any, out a
 }
 
 type BlockchainInfo struct {
-	Chain                string  `json:"chain"`
-	Blocks               int64   `json:"blocks"`
-	Headers              int64   `json:"headers"`
-	BestBlockHash        string  `json:"bestblockhash"`
-	Difficulty           float64 `json:"difficulty"`
-	VerificationProgress float64 `json:"verificationprogress"`
-	InitialBlockDownload bool    `json:"initialblockdownload"`
-	Pruned               bool    `json:"pruned"`
+	Chain                string             `json:"chain"`
+	Blocks               int64              `json:"blocks"`
+	Headers              int64              `json:"headers"`
+	BestBlockHash        string             `json:"bestblockhash"`
+	Difficulty           float64            `json:"difficulty"`
+	Difficulties         map[string]float64 `json:"difficulties,omitempty"`
+	VerificationProgress float64            `json:"verificationprogress"`
+	InitialBlockDownload bool               `json:"initialblockdownload"`
+	Pruned               bool               `json:"pruned"`
+}
+
+// EffectiveDifficulty returns the active PoW difficulty for the pool's coin.
+// On DigiByte (multi-algo), this reads difficulties["sha256d"] rather than the
+// tip block's algorithm difficulty.
+func (b *BlockchainInfo) EffectiveDifficulty(coin string) float64 {
+	if b == nil {
+		return 0
+	}
+	if coin == "dgb" && b.Difficulties != nil {
+		if d, ok := b.Difficulties["sha256d"]; ok && d > 0 {
+			return d
+		}
+	}
+	return b.Difficulty
 }
 
 type BlockHeader struct {
@@ -134,6 +150,8 @@ type BlockHeader struct {
 	MedianTime int64   `json:"mediantime"`
 	Difficulty float64 `json:"difficulty"`
 	Bits       string  `json:"bits"`
+	PowAlgo    string  `json:"pow_algo,omitempty"`
+	PowAlgoID  int     `json:"pow_algo_id,omitempty"`
 }
 
 type TemplateTx struct {
@@ -155,6 +173,8 @@ type BlockTemplate struct {
 	MinTime                  uint32       `json:"mintime"`
 	LongPollID               string       `json:"longpollid"`
 	DefaultWitnessCommitment string       `json:"default_witness_commitment"`
+	PowAlgo                  string       `json:"pow_algo,omitempty"`
+	PowAlgoID                int          `json:"pow_algo_id,omitempty"`
 }
 
 func (c *RPCClient) GetBlockchainInfo(ctx context.Context) (*BlockchainInfo, error) {
@@ -165,11 +185,15 @@ func (c *RPCClient) GetBlockchainInfo(ctx context.Context) (*BlockchainInfo, err
 	return &info, nil
 }
 
-// SetCoin sets the active coin profile ("btc" or "bch"). BCH omits the "segwit" GBT rule.
+// SetCoin sets the active coin profile ("btc", "bch", or "dgb").
+// BCH omits the "segwit" GBT rule; DGB requests the "sha256d" algorithm.
 func (c *RPCClient) SetCoin(coin string) {
-	if coin == "bch" {
+	switch coin {
+	case "bch":
 		c.coin = "bch"
-	} else {
+	case "dgb":
+		c.coin = "dgb"
+	default:
 		c.coin = "btc"
 	}
 }
@@ -181,10 +205,30 @@ func (c *RPCClient) gbtRules() []string {
 	return []string{"segwit"}
 }
 
+func (c *RPCClient) validateTemplateForCoin(tpl *BlockTemplate) error {
+	if c.coin != "dgb" || tpl == nil {
+		return nil
+	}
+	if tpl.PowAlgo != "" && tpl.PowAlgo != "sha256d" {
+		return fmt.Errorf("digibyte getblocktemplate returned algo %q (want sha256d)", tpl.PowAlgo)
+	}
+	if (tpl.Version & DGBBlockVersionAlgoMask) != DGBBlockVersionSHA256D {
+		return fmt.Errorf("digibyte template version 0x%08x missing SHA256D algo bits (want 0x%04x)", tpl.Version, DGBBlockVersionSHA256D)
+	}
+	return nil
+}
+
 func (c *RPCClient) GetBlockTemplate(ctx context.Context) (*BlockTemplate, error) {
 	var tpl BlockTemplate
-	params := []any{map[string]any{"rules": c.gbtRules()}}
+	req := map[string]any{"rules": c.gbtRules()}
+	params := []any{req}
+	if c.coin == "dgb" {
+		params = append(params, "sha256d")
+	}
 	if err := c.Call(ctx, "getblocktemplate", params, &tpl); err != nil {
+		return nil, err
+	}
+	if err := c.validateTemplateForCoin(&tpl); err != nil {
 		return nil, err
 	}
 	return &tpl, nil
@@ -197,7 +241,14 @@ func (c *RPCClient) GetBlockTemplateLongPoll(ctx context.Context, longPollID str
 	if longPollID != "" {
 		req["longpollid"] = longPollID
 	}
-	if err := c.callWithClient(ctx, c.longPollClient, "getblocktemplate", []any{req}, &tpl); err != nil {
+	params := []any{req}
+	if c.coin == "dgb" {
+		params = append(params, "sha256d")
+	}
+	if err := c.callWithClient(ctx, c.longPollClient, "getblocktemplate", params, &tpl); err != nil {
+		return nil, err
+	}
+	if err := c.validateTemplateForCoin(&tpl); err != nil {
 		return nil, err
 	}
 	return &tpl, nil

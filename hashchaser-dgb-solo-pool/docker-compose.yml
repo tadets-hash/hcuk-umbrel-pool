@@ -1,0 +1,65 @@
+version: "3.7"
+
+services:
+  app_proxy:
+    environment:
+      APP_HOST: hashchaser-dgb-solo-pool_web_1
+      APP_PORT: 4350
+
+  # Bundled DigiByte Core v9.26.7 — pruned SHA256d node using private Docker RPC (:14022)
+  # and ZMQ (:28354), with native P2P on :12024 (zero collision with BTC :8333 or BCH :8334).
+  # To point at an external/standalone DigiByte Core node instead, set APP_DGB_NODE_IP / APP_DGB_RPC_PORT.
+  digibyted:
+    image: ghcr.io/tadets-hash/hcuk-digibyted:9.26.7
+    restart: on-failure
+    stop_grace_period: 60s
+    volumes:
+      - ${APP_DATA_DIR}/digibyte-data:/data
+    ports:
+      - "12024:12024"
+    command:
+      - -datadir=/data
+      - -server=1
+      - -txindex=0
+      - -prune=${APP_DGB_PRUNE_EFFECTIVE:-5500}
+      - -algo=sha256d
+      - -rpcbind=0.0.0.0
+      - -rpcallowip=10.0.0.0/8
+      - -rpcallowip=172.16.0.0/12
+      - -rpcallowip=192.168.0.0/16
+      - -rpcuser=${APP_DGB_RPC_USER:-hcukdgb}
+      - -rpcpassword=${APP_DGB_RPC_PASS_EFFECTIVE}
+      - -zmqpubhashblock=tcp://0.0.0.0:28354
+
+  web:
+    image: ghcr.io/tadets-hash/hcuk-dgb-solo-pool:1.0.0-beta.1
+    user: "0:0"
+    restart: on-failure
+    stop_grace_period: 30s
+    depends_on:
+      - digibyted
+    volumes:
+      - ${APP_DATA_DIR}/data:/data
+    ports:
+      - "4351:4351"
+      - "4353:4353"
+      - "4355:4355"
+      - "4356:4356"
+      - "4357:4357"
+    environment:
+      HCUK_COIN: "dgb"
+      HCUK_NETWORK: "mainnet"
+      HCUK_WEB_PORT: "4350"
+      HCUK_SPARK_PORT: "4351"
+      HCUK_ORBIT_PORT: "4353"
+      HCUK_SUPERNOVA_PORT: "4355"
+      HCUK_SV2_PORT: "4356"
+      HCUK_FAMILY_PORT: "4357"
+      APP_DGB_NODE_IP: "${APP_DGB_NODE_IP:-digibyted}"
+      APP_DGB_RPC_PORT: "${APP_DGB_RPC_PORT:-14022}"
+      APP_DGB_RPC_USER: "${APP_DGB_RPC_USER:-hcukdgb}"
+      APP_DGB_RPC_PASS: "${APP_DGB_RPC_PASS_EFFECTIVE}"
+      APP_DGB_ZMQ_HASHBLOCK_PORT: "${APP_DGB_ZMQ_HASHBLOCK_PORT:-28354}"
+      APP_DATA_DIR: "/data"
+      HCUK_SIBLING_URLS: "${APP_HCUK_DGB_SIBLING_URLS:-btc=http://hashchaser-btc-solo-pool_web_1:4330,bch=http://hashchaser-bch-solo-pool_web_1:4340}"
+      HCUK_LAN_SUBNET: "${HCUK_LAN_SUBNET:-}"

@@ -180,7 +180,14 @@ func DecodeAddressForCoin(addr, coin string) (*DecodedAddress, error) {
 		return nil, errors.New("empty payout address")
 	}
 	low := strings.ToLower(addr)
-	if strings.ToLower(strings.TrimSpace(coin)) == "bch" {
+	coinNorm := strings.ToLower(strings.TrimSpace(coin))
+	if coinNorm == "dgb" {
+		return DecodeDigiByteAddress(addr)
+	}
+	if strings.HasPrefix(low, "dgb1") || strings.HasPrefix(low, "dgbt1") || strings.HasPrefix(low, "dgbrt1") {
+		return nil, fmt.Errorf("DigiByte (dgb1...) addresses are not valid on the %s pool", strings.ToUpper(coinNorm))
+	}
+	if coinNorm == "bch" {
 		if strings.HasPrefix(low, "bc1") || strings.HasPrefix(low, "tb1") || strings.HasPrefix(low, "bcrt1") {
 			return nil, errors.New("SegWit/Taproot addresses (bc1...) are not valid on Bitcoin Cash (BCH); use a CashAddr (bitcoincash:q...) or Legacy (1...) address")
 		}

@@ -4,7 +4,7 @@ name: HashChaserUK BTC Pool
 tagline: Self-hosted Bitcoin solo & Trusted Pool Payout mining pool with Cosmos UI
 icon: https://raw.githubusercontent.com/tadets-hash/hcuk-umbrel-pool/main/assets/btc-pool-icon.png
 category: bitcoin
-version: "1.0.0-beta.17"
+version: "1.0.0-beta.18"
 port: 4330
 description: >-
   HashChaserUK BTC Pool ("Sortem Venor") is a self-hosted Bitcoin solo and
@@ -26,6 +26,7 @@ repo: https://github.com/tadets-hash/hcuk-umbrel-pool
 support: https://github.com/tadets-hash/hcuk-umbrel-pool/issues
 gallery: []
 releaseNotes: >-
+  v1.0.0-beta.18: Three-way Cosmos Focus-Swap now discovers hcukPOOL BTC, BCH, and DGB simultaneously and lets you jump between any installed pool from distant clusters or the focus-swap pill. Also adds IBD stratum gating (refuses connections while the node is syncing so miners fail over cleanly), home-orbiter Cosmos popup links, and node sync progress bar.
   v1.0.0-beta.17: Cosmos BTC↔BCH Focus-Swap with live sibling-pool telemetry API
   (tap the distant hcukPOOL BCH cluster to glide it into the foreground with
   configurable 15m/30m/1h/manual auto-return and native-only or all-clusters scope),

@@ -196,7 +196,7 @@ func (d *DB) LoadSettingsForCoin(coin string) (config.PoolSettings, error) {
 	if err := json.Unmarshal([]byte(raw), &def); err != nil {
 		return config.DefaultSettingsForCoin(coin), err
 	}
-	if config.NormalizeCoin(coin) == config.CoinBCH {
+	if c := config.NormalizeCoin(coin); c == config.CoinBCH || c == config.CoinDGB {
 		// BCH beta.1 saved BTC defaults on first run: migrate untouched BTC values to BCH defaults.
 		btcDef := config.DefaultSettings()
 		if def.MempoolURL == btcDef.MempoolURL || def.MempoolURL == "https://mempool.space" {

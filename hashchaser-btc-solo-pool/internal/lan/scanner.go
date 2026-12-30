@@ -182,7 +182,7 @@ func (s *Scanner) runOnce(ctx context.Context) {
 		minerIPs = s.getMinerIPs()
 	}
 	subnet, ips, err := DetectSubnet(settings.LanScanCIDR, minerIPs)
-	if strings.TrimSpace(settings.LanScanCIDR) == "" && s.cfg.EffectiveCoin() == config.CoinBCH {
+	if strings.TrimSpace(settings.LanScanCIDR) == "" && (s.cfg.EffectiveCoin() == config.CoinBCH || s.cfg.EffectiveCoin() == config.CoinDGB) {
 		// BCH beta.2: ignore Docker-internal addresses (Umbrel app network 10.21.0.0/16,
 		// bridge 172.16.0.0/12) and prefer the host LAN learned from miners or the sibling pool.
 		subnet, ips, err = detectHostLANSubnet(minerIPs, s.siblingSubnet(), s.observedHostLAN())
@@ -788,7 +788,7 @@ func hostLANCandidate(raw string) net.IP {
 // A private LAN address such as 192.168.50.124 identifies the host LAN even when the
 // container itself only sees the Umbrel Docker network.
 func (s *Scanner) NoteObservedHostLAN(host string) {
-	if s == nil || s.cfg.EffectiveCoin() != config.CoinBCH {
+	if s == nil || (s.cfg.EffectiveCoin() != config.CoinBCH && s.cfg.EffectiveCoin() != config.CoinDGB) {
 		return
 	}
 	if hostLANCandidate(host) == nil {

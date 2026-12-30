@@ -224,6 +224,84 @@ func FetchNetworkStatsForCoin(ctx context.Context, rpc *RPCClient, info *Blockch
 		if ns.Syncing {
 			ns.Has24hChange = false
 		}
+	} else if coin == "dgb" {
+		ns.Coin = "dgb"
+		ns.DAA = "MultiShield (per-algo)"
+		ns.MaxBlockBytes = 4_000_000
+		shaDiff := info.EffectiveDifficulty("dgb")
+		if shaDiff > 0 {
+			ns.CurrentDifficulty = shaDiff
+		}
+		// Overall block cadence over last 240 blocks (~1h at 15s target)
+		sampleN := int64(240)
+		if ns.Height < sampleN {
+			sampleN = ns.Height
+		}
+		ns.AvgBlockTimeSec = float64(DGBTargetBlockTimeSec)
+		if sampleN > 0 {
+			if h, err := rpc.GetBlockHash(ctx, ns.Height-sampleN); err == nil {
+				if hdr, err := rpc.GetBlockHeader(ctx, h); err == nil && ns.TipTime > hdr.Time {
+					ns.AvgBlockTimeSec = math.Round((float64(ns.TipTime-hdr.Time)/float64(sampleN))*10) / 10
+				}
+			}
+		}
+		// 24h SHA256d difficulty (~5760 blocks ago at 15s spacing); search +/-25 blocks for a sha256d header
+		dayBlocks := int64(5760)
+		if !ns.Syncing && ns.Height > dayBlocks {
+			baseH := ns.Height - dayBlocks
+			for off := int64(0); off <= 25; off++ {
+				cand := baseH - off
+				if cand < 0 {
+					break
+				}
+				if h, err := rpc.GetBlockHash(ctx, cand); err == nil {
+					if hdr, err := rpc.GetBlockHeader(ctx, h); err == nil && hdr.PowAlgo == "sha256d" && hdr.Difficulty > 0 {
+						ns.Difficulty24hAgo = hdr.Difficulty
+						if ns.CurrentDifficulty > 0 {
+							ns.Difficulty24hChange = math.Round(((ns.CurrentDifficulty-hdr.Difficulty)/hdr.Difficulty)*10000) / 100
+							ns.Has24hChange = true
+						}
+						break
+					}
+				}
+			}
+		}
+		switch {
+		case ns.AvgBlockTimeSec < 13.5:
+			ns.Trend = "faster"
+		case ns.AvgBlockTimeSec > 16.5:
+			ns.Trend = "slower"
+		default:
+			ns.Trend = "on-target"
+		}
+		ns.SampleBlocks = sampleN
+		// DigiByte 1% monthly reward reduction schedule (Period VI: every 172,800 blocks from 1,430,000)
+		curSub := float64(DigiByteBlockSubsidy(ns.Height)) / 1e8
+		ns.CurrentSubsidyBTC = math.Round(curSub*1e4) / 1e4
+		if ns.Height >= DGBPeriodVIStartHeight && ns.Height < DGBLastRewardBlock {
+			monthIdx := (ns.Height - DGBPeriodVIStartHeight) / DGBMonthlyReductionBlocks
+			nextRedHeight := DGBPeriodVIStartHeight + (monthIdx+1)*DGBMonthlyReductionBlocks
+			blocksDone := (ns.Height - DGBPeriodVIStartHeight) % DGBMonthlyReductionBlocks
+			blocksRem := nextRedHeight - ns.Height
+			ns.HalvingEpoch = monthIdx
+			ns.NextHalvingHeight = nextRedHeight
+			ns.HalvingBlocksDone = blocksDone
+			ns.HalvingBlocksRemaining = blocksRem
+			ns.HalvingProgressPct = math.Round((float64(blocksDone)/float64(DGBMonthlyReductionBlocks))*10000) / 100
+			nextSub := float64(DigiByteBlockSubsidy(nextRedHeight)) / 1e8
+			ns.NextSubsidyBTC = math.Round(nextSub*1e4) / 1e4
+			avg := ns.AvgBlockTimeSec
+			if avg <= 0 || ns.Syncing {
+				avg = float64(DGBTargetBlockTimeSec)
+			}
+			ns.EstimatedHalvingSeconds = int64(math.Round(float64(blocksRem) * avg))
+			ns.EstimatedHalvingUnix = ns.TipTime + ns.EstimatedHalvingSeconds
+		} else {
+			ns.NextSubsidyBTC = math.Round((curSub*0.98884)*1e4) / 1e4
+		}
+		if ns.Syncing {
+			ns.Has24hChange = false
+		}
 	} else {
 		ns.Coin = "btc"
 		ns.DAA = "2016-block retarget"

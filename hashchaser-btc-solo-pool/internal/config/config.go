@@ -11,7 +11,8 @@ const Version = BTCVersion
 
 type Config struct {
 	Coin           string // "btc" (default) or "bch"
-	SiblingURL     string // optional override from HCUK_SIBLING_URL
+	SiblingURL     string
+	SiblingURLs    string // optional override from HCUK_SIBLING_URL
 	DataDir        string
 	WebPort        int
 	Network        string // mainnet, testnet, regtest
@@ -158,7 +159,7 @@ func DefaultSettingsForCoin(coin string) PoolSettings {
 	s := DefaultSettings()
 	p := ProfileForCoin(coin)
 	s.BTCPriceGBP = p.DefaultPriceGBP
-	if p.Coin == CoinBCH {
+	if p.Coin == CoinBCH || p.Coin == CoinDGB {
 		s.DonationAddress = "" // avoid showing a BTC bc1 address on BCH pool; Lightning still shown
 		s.MempoolURL = ""
 	}
@@ -226,16 +227,24 @@ func LoadFromEnv() Config {
 	rpcUser := envStr("APP_BITCOIN_RPC_USER", "umbrel")
 	rpcPass := envStr("APP_BITCOIN_RPC_PASS", "")
 	zmqPort := envInt("APP_BITCOIN_ZMQ_HASHBLOCK_PORT", 28334)
-	if coin == CoinBCH {
+	switch coin {
+	case CoinBCH:
 		rpcHost = envStr("APP_BCH_NODE_IP", envStr("APP_BITCOIN_NODE_IP", "127.0.0.1"))
 		rpcPort = envInt("APP_BCH_RPC_PORT", envInt("APP_BITCOIN_RPC_PORT", 8332))
 		rpcUser = envStr("APP_BCH_RPC_USER", envStr("APP_BITCOIN_RPC_USER", "umbrel"))
 		rpcPass = envStr("APP_BCH_RPC_PASS", envStr("APP_BITCOIN_RPC_PASS", ""))
 		zmqPort = envInt("APP_BCH_ZMQ_HASHBLOCK_PORT", envInt("APP_BITCOIN_ZMQ_HASHBLOCK_PORT", 28344))
+	case CoinDGB:
+		rpcHost = envStr("APP_DGB_NODE_IP", envStr("APP_BITCOIN_NODE_IP", "127.0.0.1"))
+		rpcPort = envInt("APP_DGB_RPC_PORT", envInt("APP_BITCOIN_RPC_PORT", 14022))
+		rpcUser = envStr("APP_DGB_RPC_USER", envStr("APP_BITCOIN_RPC_USER", "hcukdgb"))
+		rpcPass = envStr("APP_DGB_RPC_PASS", envStr("APP_BITCOIN_RPC_PASS", ""))
+		zmqPort = envInt("APP_DGB_ZMQ_HASHBLOCK_PORT", envInt("APP_BITCOIN_ZMQ_HASHBLOCK_PORT", 28354))
 	}
 	return Config{
 		Coin:           coin,
 		SiblingURL:     envStr("HCUK_SIBLING_URL", ""),
+		SiblingURLs:    envStr("HCUK_SIBLING_URLS", ""),
 		DataDir:        envStr("APP_DATA_DIR", "./data"),
 		WebPort:        envInt("HCUK_WEB_PORT", prof.DefaultWebPort),
 		Network:        envStr("HCUK_NETWORK", "mainnet"),

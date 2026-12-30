@@ -753,6 +753,50 @@ body.coin-bch .badge.b-orbit {
   border-color: rgba(10, 193, 142, .45);
 }
 
+/* ==================== DGB COIN ACCENT OVERRIDE (#0088FF) ==================== */
+body.coin-dgb {
+  --org: #0088FF;
+  --org-soft: rgba(0, 136, 255, .16);
+}
+body.coin-dgb .wm-pool { color: #0088FF !important; }
+body.coin-dgb .tab.on { background: #0088FF; color: #FFFFFF; }
+body.coin-dgb .seg button.on { box-shadow: inset 0 0 0 1px rgba(0, 136, 255, .55); }
+body.coin-dgb .badge.b-orbit {
+  background: rgba(0, 136, 255, .16);
+  color: #60B4FF;
+  border-color: rgba(0, 136, 255, .45);
+}
+.fb-swap-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.fb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid rgba(255,255,255,.16);
+  background: rgba(255,255,255,.06);
+  color: #E2E8F0;
+  transition: transform .12s ease, border-color .15s ease, background .15s ease;
+}
+.fb-chip:hover {
+  transform: translateY(-1px);
+  background: rgba(255,255,255,.12);
+}
+.fb-chip .fb-chip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
 /* ==================== COSMOS FOCUS-SWAP BANNER ==================== */
 .cosmos-focus-banner {
   display: flex;

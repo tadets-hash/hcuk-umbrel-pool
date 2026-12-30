@@ -86,6 +86,7 @@ type PoolEngine struct {
 
 	refreshMu       sync.Mutex
 	lastBroadcastAt time.Time
+	lastIBDLogAt    time.Time
 	lastTplValue    int64
 	lastTplTxCount  int
 
@@ -341,6 +342,39 @@ func (e *PoolEngine) Network() string {
 	return e.cfg.Network
 }
 
+// IsStratumReady reports whether the pool can serve Stratum work.
+// While the node is in IBD or before the first template arrives, stratum
+// connections are refused so miners fail over cleanly to their backup pool.
+// When e.rpc == nil (unit tests with injected templates), stratum is always ready.
+func (e *PoolEngine) IsStratumReady() (bool, string) {
+	if e.rpc == nil {
+		return true, ""
+	}
+	e.mu.RLock()
+	tpl := e.template
+	info := e.chainInfo
+	e.mu.RUnlock()
+	if info != nil && info.InitialBlockDownload {
+		return false, "node is in initial block download (IBD)"
+	}
+	if tpl == nil {
+		return false, "waiting for initial block template"
+	}
+	return true, ""
+}
+
+func (e *PoolEngine) logIBDReject(portName, remoteAddr, reason string) {
+	e.mu.Lock()
+	shouldLog := time.Since(e.lastIBDLogAt) >= 15*time.Second
+	if shouldLog {
+		e.lastIBDLogAt = time.Now()
+	}
+	e.mu.Unlock()
+	if shouldLog {
+		log.Printf("[stratum] %s refused %s (%s) so miner can fail over", portName, remoteAddr, reason)
+	}
+}
+
 func (e *PoolEngine) TemplateState() (*bitcoin.BlockTemplate, *bitcoin.BlockchainInfo, bool, string) {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
@@ -566,6 +600,14 @@ func (e *PoolEngine) acceptLoop(ctx context.Context, pl *portListener) {
 			_ = tc.SetNoDelay(true)
 			_ = tc.SetKeepAlive(true)
 			_ = tc.SetKeepAlivePeriod(30 * time.Second)
+		}
+
+		// Refuse/close connections during node IBD or before the first block template
+		// is ready so miners immediately fail over to their backup pool.
+		if ready, reason := e.IsStratumReady(); !ready {
+			e.logIBDReject(pl.spec.Name, conn.RemoteAddr().String(), reason)
+			_ = conn.Close()
+			continue
 		}
 
 		// Trusted Family & Friends LAN-only gating
@@ -870,7 +912,7 @@ func (e *PoolEngine) pushEmptyPreview(blockHashHex string, detectedAt time.Time)
 
 	var diff float64
 	if curInfo != nil {
-		diff = curInfo.Difficulty
+		diff = curInfo.EffectiveDifficulty(e.Coin())
 	}
 	e.emit(LiveEvent{
 		Type: "template",
@@ -1114,7 +1156,7 @@ func (e *PoolEngine) applyFetchedTemplate(tpl *bitcoin.BlockTemplate, source str
 
 		var diff float64
 		if curInfo != nil {
-			diff = curInfo.Difficulty
+			diff = curInfo.EffectiveDifficulty(e.Coin())
 		}
 		e.emit(LiveEvent{
 			Type: "template",

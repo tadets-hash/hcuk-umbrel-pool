@@ -78,7 +78,7 @@ func (s *Server) buildProof(address, worker, portName string, forceRole string) 
 	}
 	var netDiff float64
 	if info != nil {
-		netDiff = info.Difficulty
+		netDiff = info.EffectiveDifficulty(s.engine.Coin())
 	}
 
 	liveRole := "solo"

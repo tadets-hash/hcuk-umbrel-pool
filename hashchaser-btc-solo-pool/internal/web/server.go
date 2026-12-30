@@ -94,7 +94,7 @@ func NewServer(cfg config.Config, db *storage.DB, engine *stratum.PoolEngine, sc
 	mux.Handle("/", fileServer)
 
 	var handler http.Handler = mux
-	if cfg.EffectiveCoin() == config.CoinBCH && scanner != nil {
+	if (cfg.EffectiveCoin() == config.CoinBCH || cfg.EffectiveCoin() == config.CoinDGB) && scanner != nil {
 		handler = http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
 			scanner.NoteObservedHostLAN(req.Host)
 			if fwd := req.Header.Get("X-Forwarded-Host"); fwd != "" {
@@ -193,7 +193,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	// Include historical all-time best if higher than current session best
 	windows := s.db.GetBestShareWindows(portFilter, func() float64 {
 		if info != nil {
-			return info.Difficulty
+			return info.EffectiveDifficulty(s.engine.Coin())
 		}
 		return 0
 	}())
@@ -224,7 +224,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	var rewardSats int64
 	var feesSats int64
 	if info != nil {
-		netDiff = info.Difficulty
+		netDiff = info.EffectiveDifficulty(s.engine.Coin())
 		blockHeight = info.Blocks
 	}
 	if tpl != nil {
@@ -335,9 +335,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 			"fees_sats":    feesSats,
 			"total_sats":   rewardSats,
 	}
-	if s.engine.Coin() == config.CoinBCH {
-		nodeMap["sync"] = s.nodeSyncSummary(info)
-	}
+	nodeMap["sync"] = s.nodeSyncSummary(info)
 	dash := map[string]any{
 		"version":        s.cfg.AppVersion(),
 		"coin":           s.cfg.EffectiveCoin(),
@@ -386,7 +384,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		"network_stats":        s.engine.NetworkStats(),
 		"sv2_authority_pubkey": s.engine.SV2AuthorityPublicKey(),
 	}
-	if s.engine.Coin() == config.CoinBCH {
+	if s.engine.Coin() == config.CoinBCH || s.engine.Coin() == config.CoinDGB {
 		dash["mempool"] = s.mempoolSummary()
 	}
 	writeJSON(w, http.StatusOK, dash)
@@ -401,7 +399,7 @@ func (s *Server) handleBestShares(w http.ResponseWriter, r *http.Request) {
 	_, info, _, _ := s.engine.TemplateState()
 	var netDiff float64
 	if info != nil {
-		netDiff = info.Difficulty
+		netDiff = info.EffectiveDifficulty(s.engine.Coin())
 	}
 
 	now := time.Now().UTC()

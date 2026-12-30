@@ -1,0 +1,45 @@
+manifestVersion: 1
+id: hashchaser-dgb-solo-pool
+name: HashChaserUK DGB Pool
+tagline: Self-hosted DigiByte (SHA256d) solo & Trusted Pool Payout mining pool with Cosmos UI
+icon: https://raw.githubusercontent.com/tadets-hash/hcuk-umbrel-pool/main/assets/dgb-pool-icon.png
+category: bitcoin
+version: "1.0.0-beta.1"
+port: 4350
+description: >-
+  HashChaserUK DGB Pool ("Sortem Venor") is a self-hosted DigiByte (DGB, SHA256d algo)
+  solo and Trusted Pool Payout mining pool for Umbrel, bundling a pruned DigiByte Core
+  v9.26.7 node with MultiShield per-algo telemetry, SegWit/Taproot + Legacy address
+  validation, and three-way Cosmos BTC/BCH/DGB Focus-Swap.
+
+  Features:
+  - Multi-port Stratum V1 + Stratum V2 auto-detect on every port (Spark :4351, Orbit :4353, Supernova :4355, SV2 :4356, Trusted Pool :4357) — zero port clashes with hcukPOOL BTC (:4330–:4337) or BCH (:4340–:4347)
+  - SHA256d multi-algo support: requests sha256d block templates from DigiByte Core, preserves BLOCK_VERSION_SHA256D bits alongside BIP320 version rolling, reads per-algo MultiShield SHA256d difficulty, and tracks DigiByte's 1% monthly reward reduction schedule (15s block target)
+  - Full DigiByte address validation: Native SegWit (dgb1q...), Taproot (dgb1p...), Legacy (D...), and Script (S...) with 10,000-sat dust floor
+  - Bundled pruned DigiByte Core v9.26.7 node with per-install RPC password and native P2P on :12024; Stratum refuses connections during initial sync (IBD) so miners fail over cleanly until the node is ready
+  - Three-way Cosmos Focus-Swap: jump live between hcukPOOL BTC, BCH, and DGB from distant clusters or the floating focus-swap pill
+  - 15 Best Shares milestone windows, year heatmap, Privacy Lock, global Dismiss Celebration, Cosmos legend, home-orbiter links, and one-click Pool Log download
+
+  The bundled pruned DigiByte Core node needs time for its initial sync and uses roughly 6–8 GB of disk at the default pruning setting. Set APP_DGB_PRUNE_MB in the app environment and restart to change the pruning target in MiB (default 5500, minimum 550; 2000 or higher is recommended).
+
+  Warm thanks to the DigiByte Core, Bitcoin Core, Bitcoin Cash Node, and open-source Stratum/mining communities.
+  Designed, directed, and hardware-tested by @HashChaserUK · Built with Grok Bot.
+developer: HashChaserUK
+website: https://github.com/tadets-hash/hcuk-umbrel-pool
+submitter: HashChaserUK
+submission: https://github.com/tadets-hash/hcuk-umbrel-pool
+repo: https://github.com/tadets-hash/hcuk-umbrel-pool
+support: https://github.com/tadets-hash/hcuk-umbrel-pool/issues
+gallery: []
+releaseNotes: >-
+  v1.0.0-beta.1: Initial DigiByte (DGB, SHA256d) solo & Trusted Pool Payout pre-release.
+  Bundles pruned DigiByte Core v9.26.7 (APP_DGB_PRUNE_MB default 5500, min 550) with
+  per-install RPC password and P2P on :12024. Full SHA256d multi-algo GBT, SegWit &
+  Taproot (dgb1q.../dgb1p...) plus Legacy (D.../S...) address validation, MultiShield
+  SHA256d difficulty & 1% monthly reward reduction telemetry, IBD stratum gating so
+  miners fail over during initial sync, DigiByte Blue (#0088FF) hcukPOOL branding,
+  non-colliding ports (:4350–:4357), and three-way Cosmos BTC/BCH/DGB Focus-Swap.
+dependencies: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""

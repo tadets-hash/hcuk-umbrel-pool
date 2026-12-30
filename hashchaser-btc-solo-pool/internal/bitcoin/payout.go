@@ -22,7 +22,7 @@ type MinerShareRecord struct {
 }
 
 type PayoutConfig struct {
-	Coin string // "btc" (default) or "bch"
+	Coin string // "btc" (default), "bch", or "dgb"
 	Mode           string  // "solo", "prop", "pplns", "bonus"
 	FeePct         float64 // 0..100 optional pool fee in every mode
 	FeeAddress     string  // required when FeePct > 0
@@ -85,7 +85,8 @@ func ComputePayouts(coinbaseValue int64, finderAddress string, miners []MinerSha
 		}
 		feePct := math.Min(math.Max(cfg.FeePct, 0), 50) // sanity cap
 		feeSats := int64(math.Floor(float64(coinbaseValue) * (feePct / 100.0)))
-		if feeSats >= DustLimitSats && feeSats <= remaining {
+		dustLimit := DustLimitForCoin(cfg.Coin)
+		if feeSats >= dustLimit && feeSats <= remaining {
 			payoutByAddr[cfg.FeeAddress] += feeSats
 			scriptByAddr[cfg.FeeAddress] = feeDec.ScriptPubKey
 			remaining -= feeSats
@@ -130,7 +131,7 @@ func ComputePayouts(coinbaseValue int64, finderAddress string, miners []MinerSha
 			distributed := int64(0)
 			for _, addr := range addrs {
 				share := int64(math.Floor(float64(remaining) * (effByAddr[addr] / totalEff)))
-				if share >= DustLimitSats {
+				if share >= DustLimitForCoin(cfg.Coin) {
 					payoutByAddr[addr] += share
 					distributed += share
 				}
@@ -195,7 +196,7 @@ func ComputePayouts(coinbaseValue int64, finderAddress string, miners []MinerSha
 		distributed := int64(0)
 		for _, addr := range addrs {
 			share := int64(math.Floor(float64(remaining) * (effByAddr[addr] / totalEff)))
-			if share >= DustLimitSats {
+			if share >= DustLimitForCoin(cfg.Coin) {
 				payoutByAddr[addr] += share
 				distributed += share
 			}

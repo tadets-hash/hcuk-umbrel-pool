@@ -1,4 +1,4 @@
-# HashChaser Umbrel Community App Store — BTC Solo Pool (`v1.0.0-beta.17`) & BCH Solo Pool (`v1.0.0-beta.3`)
+# HashChaser Umbrel Community App Store — BTC (`v1.0.0-beta.18`), BCH (`v1.0.0-beta.4`) & DGB (`v1.0.0-beta.1`) Solo Pools
 
 > **Beta Pre-Release (`v1.0.0-beta.17`):** This is the initial beta pre-release of **HashChaserUK BTC Pool** (`Sortem Venor`), verified locally against Bitcoin Core `v28.1.0 -regtest` across all four Bitcoin address formats, Stratum V1 & V2, and all Trusted Family & Friends payout modes. Ready for review and controlled hardware testing before the `v1.0.0` stable tag.
 
@@ -6,7 +6,18 @@ An official-compliant **Umbrel Community App Store** repository shipping **HashC
 
 ---
 
-## Bitcoin Cash Pool (`v1.0.0-beta.3`)
+## DigiByte Pool (`v1.0.0-beta.1`)
+
+Install **HashChaserUK DGB Pool** from the same Umbrel community app store to run a dedicated DigiByte (SHA256d algo) solo pool. Web UI: `:4350`; mining ports: Spark `:4351`, Orbit `:4353`, Supernova `:4355`, SV2 `:4356`, Trusted Pool `:4357`. Use a DigiByte payout address (`dgb1q…`, `dgb1p…`, `D…`, or `S…`).
+
+The app bundles a pruned **DigiByte Core v9.26.7** node (`P2P :12024`, per-install RPC password). Its initial sync takes time and uses roughly 6–8 GB of disk at the default setting. `APP_DGB_PRUNE_MB` changes the pruning target in MiB after an app restart: default `5500`, minimum `550`; `2000` or higher is recommended. During initial sync (IBD), Stratum refuses connections so miners fail over cleanly to their backup pool until DigiByte Core is synced and ready.
+
+Three-way **Cosmos Focus-Swap** lets BTC, BCH, and DGB pools discover each other automatically and jump between any installed pool from distant clusters or the floating focus-swap pill.
+
+Warm thanks to the **DigiByte Core**, **Bitcoin Core**, **Bitcoin Cash Node**, and open-source Stratum/mining communities.
+*Designed, directed, and hardware-tested by @HashChaserUK · Built with Grok Bot.*
+
+## Bitcoin Cash Pool (`v1.0.0-beta.4`)
 
 Install **HashChaserUK BCH Pool** from the same Umbrel community app store to run a separate BCH solo pool. Web UI: `:4340`; mining ports: Spark `:4341`, Orbit `:4343`, Supernova `:4345`, SV2 `:4346`, Trusted Pool `:4347`. Use a BCH CashAddr payout address.
 

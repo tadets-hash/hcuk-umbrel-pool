@@ -132,3 +132,59 @@ func TestBTCBeta16ToBeta17UpgradePreservesData(t *testing.T) {
 		t.Fatalf("expected 1 preserved accepted share, got %d", health.Accepted)
 	}
 }
+
+
+func TestThreeWaySiblingDiscovery(t *testing.T) {
+	bchSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(SiblingSummary{
+			Available: true, Coin: "bch", Ticker: "BCH", Name: "Bitcoin Cash", AccentHex: "#0AC18E",
+		})
+	}))
+	defer bchSrv.Close()
+
+	dgbSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(SiblingSummary{
+			Available: true, Coin: "dgb", Ticker: "DGB", Name: "DigiByte", AccentHex: "#0088FF",
+		})
+	}))
+	defer dgbSrv.Close()
+
+	cfg := config.Config{
+		Coin:        config.CoinBTC,
+		SiblingURLs: "bch=" + bchSrv.URL + ",dgb=" + dgbSrv.URL,
+	}
+	db, err := storage.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer db.Close()
+	eng, err := stratum.NewPoolEngine(cfg, db, nil)
+	if err != nil {
+		t.Fatalf("NewPoolEngine: %v", err)
+	}
+	s := NewServer(cfg, db, eng, nil)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/sibling/telemetry", nil)
+	rec := httptest.NewRecorder()
+	s.handleSiblingTelemetry(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d", rec.Code)
+	}
+	var out struct {
+		Available bool `json:"available"`
+		Siblings  []struct {
+			Available bool   `json:"available"`
+			Coin      string `json:"coin"`
+			Ticker    string `json:"ticker"`
+		} `json:"siblings"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if !out.Available || len(out.Siblings) != 2 {
+		t.Fatalf("expected 2 siblings available, got %+v", out)
+	}
+	if out.Siblings[0].Coin != "bch" || !out.Siblings[0].Available || out.Siblings[1].Coin != "dgb" || !out.Siblings[1].Available {
+		t.Fatalf("unexpected siblings: %+v", out.Siblings)
+	}
+}

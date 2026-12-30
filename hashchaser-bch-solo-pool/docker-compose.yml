@@ -32,7 +32,7 @@ services:
       - -zmqpubhashblock=tcp://0.0.0.0:28344
 
   web:
-    image: ghcr.io/tadets-hash/hcuk-bch-solo-pool:1.0.0-beta.3
+    image: ghcr.io/tadets-hash/hcuk-bch-solo-pool:1.0.0-beta.4
     user: "0:0"
     restart: on-failure
     stop_grace_period: 30s
@@ -61,4 +61,4 @@ services:
       APP_BCH_RPC_PASS: "${APP_BCH_RPC_PASS:-hcukbchlocal}"
       APP_BCH_ZMQ_HASHBLOCK_PORT: "${APP_BCH_ZMQ_HASHBLOCK_PORT:-28344}"
       APP_DATA_DIR: "/data"
-      HCUK_SIBLING_URL: "${APP_HCUK_BCH_SIBLING_URL:-http://hashchaser-btc-solo-pool_web_1:4330}"
+      HCUK_SIBLING_URLS: "${APP_HCUK_BCH_SIBLING_URLS:-btc=http://hashchaser-btc-solo-pool_web_1:4330,dgb=http://hashchaser-dgb-solo-pool_web_1:4350}"
