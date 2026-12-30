@@ -20,8 +20,9 @@ import (
 func main() {
 	poollog.Install()
 	cfg := config.LoadFromEnv()
-	log.Printf("[hcuk-pool] HashChaserUK BTC Pool v%s starting (network=%s, web=:%d, rpc=%s:%d)",
-		config.Version, cfg.Network, cfg.WebPort, cfg.BitcoinRPCHost, cfg.BitcoinRPCPort)
+	prof := cfg.CoinProfile()
+	log.Printf("[hcuk-pool] %s v%s starting (coin=%s, network=%s, web=:%d, rpc=%s:%d)",
+		prof.AppName, cfg.AppVersion(), prof.Coin, cfg.Network, cfg.WebPort, cfg.BitcoinRPCHost, cfg.BitcoinRPCPort)
 
 	db, err := storage.Open(cfg.DataDir)
 	if err != nil {
@@ -30,6 +31,7 @@ func main() {
 	defer db.Close()
 
 	rpc := bitcoin.NewRPCClient(cfg.BitcoinRPCHost, cfg.BitcoinRPCPort, cfg.BitcoinRPCUser, cfg.BitcoinRPCPass)
+	rpc.SetCoin(cfg.EffectiveCoin())
 	engine, err := stratum.NewPoolEngine(cfg, db, rpc)
 	if err != nil {
 		log.Fatalf("init pool engine: %v", err)

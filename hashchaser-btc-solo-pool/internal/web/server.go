@@ -31,6 +31,7 @@ var upgrader = websocket.Upgrader{
 }
 
 type Server struct {
+	siblingCache siblingCache
 	cfg     config.Config
 	db      *storage.DB
 	engine  *stratum.PoolEngine
@@ -51,6 +52,8 @@ func NewServer(cfg config.Config, db *storage.DB, engine *stratum.PoolEngine, sc
 	mux.HandleFunc("/api/settings", s.handleSettings)
 	mux.HandleFunc("/api/settings/reset-share-health", s.handleResetShareHealth)
 	mux.HandleFunc("/api/lan/scan", s.handleLanScan)
+	mux.HandleFunc("/api/sibling/summary", s.handleSiblingSummary)
+	mux.HandleFunc("/api/sibling/telemetry", s.handleSiblingTelemetry)
 	mux.HandleFunc("/api/privacy", s.handlePrivacy)
 	mux.HandleFunc("/api/wattage", s.handleWattage)
 	mux.HandleFunc("/api/coinbase", s.handleCoinbase)
@@ -117,7 +120,9 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":         "ok",
-		"version":        config.Version,
+		"version":        s.cfg.AppVersion(),
+		"coin":           s.cfg.EffectiveCoin(),
+		"coin_profile":   s.cfg.CoinProfile(),
 		"network":        s.engine.Network(),
 		"bitcoin_online": online,
 		"block_height":   height,
@@ -304,7 +309,9 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	topShares := s.db.GetTopShares(portFilter, netDiff, 100)
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"version":        config.Version,
+		"version":        s.cfg.AppVersion(),
+		"coin":           s.cfg.EffectiveCoin(),
+		"coin_profile":   s.cfg.CoinProfile(),
 		"network":        s.engine.Network(),
 		"uptime_seconds": int64(time.Since(s.engine.StartedAt()).Seconds()),
 		"node": map[string]any{
@@ -506,6 +513,9 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
+		incoming.SiblingPoolURL = strings.TrimSpace(incoming.SiblingPoolURL)
+		incoming.CosmosFocusTimeout = NormalizeCosmosFocusTimeout(incoming.CosmosFocusTimeout)
+		incoming.CosmosFocusScope = NormalizeCosmosFocusScope(incoming.CosmosFocusScope)
 		if err := s.engine.ApplySettings(incoming); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
@@ -696,7 +706,9 @@ func (s *Server) handleCoinbase(w http.ResponseWriter, r *http.Request) {
 	if tpl != nil {
 		height = tpl.Height
 		rewardSats = tpl.CoinbaseValue
-		witnessCommitment = tpl.DefaultWitnessCommitment
+		if s.engine.Coin() != config.CoinBCH {
+			witnessCommitment = tpl.DefaultWitnessCommitment
+		}
 	}
 	if height <= 0 {
 		height = 981256
@@ -729,7 +741,7 @@ func (s *Server) handleCoinbase(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(outputs) == 0 {
-		if dec, err := bitcoin.DecodeAddress(previewAddr); err == nil {
+		if dec, err := bitcoin.DecodeAddressForCoin(previewAddr, s.engine.Coin()); err == nil {
 			outputs = []bitcoin.TxOutput{{
 				Address:      previewAddr,
 				ValueSats:    rewardSats,

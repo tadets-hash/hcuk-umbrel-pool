@@ -1,0 +1,62 @@
+version: "3.7"
+
+services:
+  app_proxy:
+    environment:
+      APP_HOST: hashchaser-bch-solo-pool_web_1
+      APP_PORT: 4340
+
+  # Bundled Bitcoin Cash Node (BCHN) — uses private Docker RPC (:8332) and ZMQ (:28344),
+  # and maps P2P to host :8334 so it never collides with Bitcoin Core (:8333).
+  # To point at an external/standalone BCHN node instead, set APP_BCH_NODE_IP / APP_BCH_RPC_PORT.
+  bchn:
+    image: zquestz/bitcoin-cash-node:28.0.1
+    restart: on-failure
+    stop_grace_period: 60s
+    volumes:
+      - ${APP_DATA_DIR}/bchn-data:/data
+    ports:
+      - "8334:8333"
+    command:
+      - -datadir=/data
+      - -server=1
+      - -txindex=0
+      - -prune=5500
+      - -rpcbind=0.0.0.0
+      - -rpcallowip=10.0.0.0/8
+      - -rpcallowip=172.16.0.0/12
+      - -rpcallowip=192.168.0.0/16
+      - -rpcuser=${APP_BCH_RPC_USER:-hcukbch}
+      - -rpcpassword=${APP_BCH_RPC_PASS:-hcukbchlocal}
+      - -zmqpubhashblock=tcp://0.0.0.0:28344
+
+  web:
+    image: ghcr.io/tadets-hash/hcuk-bch-solo-pool:1.0.0-beta.1
+    user: "0:0"
+    restart: on-failure
+    stop_grace_period: 30s
+    depends_on:
+      - bchn
+    volumes:
+      - ${APP_DATA_DIR}/data:/data
+    ports:
+      - "4341:4341"
+      - "4343:4343"
+      - "4345:4345"
+      - "4346:4346"
+      - "4347:4347"
+    environment:
+      HCUK_COIN: "bch"
+      HCUK_NETWORK: "mainnet"
+      HCUK_WEB_PORT: "4340"
+      HCUK_SPARK_PORT: "4341"
+      HCUK_ORBIT_PORT: "4343"
+      HCUK_SUPERNOVA_PORT: "4345"
+      HCUK_SV2_PORT: "4346"
+      HCUK_FAMILY_PORT: "4347"
+      APP_BCH_NODE_IP: "${APP_BCH_NODE_IP:-bchn}"
+      APP_BCH_RPC_PORT: "${APP_BCH_RPC_PORT:-8332}"
+      APP_BCH_RPC_USER: "${APP_BCH_RPC_USER:-hcukbch}"
+      APP_BCH_RPC_PASS: "${APP_BCH_RPC_PASS:-hcukbchlocal}"
+      APP_BCH_ZMQ_HASHBLOCK_PORT: "${APP_BCH_ZMQ_HASHBLOCK_PORT:-28344}"
+      APP_DATA_DIR: "/data"

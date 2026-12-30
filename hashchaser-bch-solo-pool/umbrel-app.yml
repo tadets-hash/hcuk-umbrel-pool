@@ -1,0 +1,37 @@
+manifestVersion: 1
+id: hashchaser-bch-solo-pool
+name: HashChaserUK BCH Pool
+tagline: Self-hosted Bitcoin Cash solo & Trusted Pool Payout mining pool with Cosmos UI
+icon: https://raw.githubusercontent.com/tadets-hash/hcuk-umbrel-pool/main/assets/bch-pool-icon.png
+category: bitcoin
+version: "1.0.0-beta.1"
+port: 4340
+description: >-
+  HashChaserUK BCH Pool ("Sortem Venor") is a self-hosted Bitcoin Cash (BCH) solo
+  and Trusted Pool Payout mining pool for Umbrel, featuring full CashAddr validation,
+  ASERT per-block DAA telemetry, 32 MB block support, and live Cosmos BTC↔BCH Focus-Swap.
+
+  Features:
+  - Multi-port Stratum V1 + Stratum V2 auto-detect on every port (Spark :4341, Orbit :4343, Supernova :4345, SV2 :4346, Trusted Pool :4347) — zero port clashes with hcukPOOL BTC (:4330–:4337)
+  - Full BCH consensus support: CashAddr (bitcoincash:q.../p...) & Legacy (1.../3...) validation, SegWit disabled, 32 MB blocks, 546-sat dust enforcement, ASERT DAA
+  - Bundled Bitcoin Cash Node (BCHN) service out-of-the-box (P2P on :8334 to avoid colliding with Bitcoin Core :8333), or override APP_BCH_NODE_IP to point at an external/standalone BCHN node
+  - Live Cosmos BTC↔BCH Focus-Swap: tap the distant hcukPOOL BTC cluster to glide it into the foreground with live telemetry
+  - 15 Best Shares milestone windows, year heatmap, Privacy Lock, global Dismiss Celebration, Cosmos legend, and one-click Pool Log download
+
+  Designed, directed, and hardware-tested by @HashChaserUK · Built with Grok Bot.
+developer: HashChaserUK
+website: https://github.com/tadets-hash/hcuk-umbrel-pool
+submitter: HashChaserUK
+submission: https://github.com/tadets-hash/hcuk-umbrel-pool
+repo: https://github.com/tadets-hash/hcuk-umbrel-pool
+support: https://github.com/tadets-hash/hcuk-umbrel-pool/issues
+gallery: []
+releaseNotes: >-
+  v1.0.0-beta.1: Initial Bitcoin Cash (BCH) solo & Trusted Pool Payout release.
+  Full CashAddr validation, no-SegWit coinbase/GBT, ASERT DAA stats, 32 MB block
+  support, BCH Green (#0AC18E) hcukPOOL branding, non-colliding ports (:4340–:4347),
+  bundled BCHN node option, and live Cosmos BTC↔BCH Focus-Swap.
+dependencies: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""

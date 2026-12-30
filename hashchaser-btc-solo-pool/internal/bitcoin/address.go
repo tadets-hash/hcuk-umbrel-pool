@@ -31,6 +31,9 @@ func ShortenAddress(addr string) string {
 	if len(addr) <= 12 {
 		return addr
 	}
+	if idx := strings.IndexByte(addr, ':'); idx > 0 && idx+7 < len(addr) {
+		return addr[:idx+6] + "…" + addr[len(addr)-4:]
+	}
 	return addr[:6] + "…" + addr[len(addr)-4:]
 }
 

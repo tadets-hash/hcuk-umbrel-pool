@@ -22,8 +22,10 @@ USER hcuk
 WORKDIR /data
 VOLUME ["/data"]
 
-EXPOSE 4330 4331 4333 4335 4336 4337
+ARG DEFAULT_COIN=btc
+ENV HCUK_COIN=${DEFAULT_COIN}
+EXPOSE 4330 4331 4333 4335 4336 4337 4340 4341 4343 4345 4346 4347
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3   CMD wget -qO- http://127.0.0.1:4330/api/health || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3   CMD wget -qO- "http://127.0.0.1:${HCUK_WEB_PORT:-4330}/api/health" || exit 1
 
 ENTRYPOINT ["/usr/local/bin/hcuk-pool"]

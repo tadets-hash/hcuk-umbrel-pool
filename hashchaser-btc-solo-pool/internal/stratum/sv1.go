@@ -360,7 +360,7 @@ func (s *sv1Session) handleAuthorize(req sv1Request) {
 		return
 	}
 	addr, worker := bitcoin.ParseWorkerUser(params[0])
-	dec, err := bitcoin.DecodeAddress(addr)
+	dec, err := bitcoin.DecodeAddressForCoin(addr, s.engine.Coin())
 	if err != nil {
 		s.sendResult(req.ID, false, []any{24, fmt.Sprintf("invalid bitcoin payout address: %v", err), nil})
 		return
@@ -446,7 +446,11 @@ func (s *sv1Session) pushPreparedJob(prep *PreparedTemplate, clean bool) {
 		customTag = s.engine.Settings().CustomTag
 	}
 	en2Sz := s.en2Size()
-	coinb1, coinb2, err := bitcoin.BuildCoinbasePartsWithExtranonce(tpl.Height, customTag, outputs, tpl.DefaultWitnessCommitment, en2Sz)
+	witnessHex := tpl.DefaultWitnessCommitment
+	if s.engine.Coin() == "bch" {
+		witnessHex = ""
+	}
+	coinb1, coinb2, err := bitcoin.BuildCoinbasePartsWithExtranonce(tpl.Height, customTag, outputs, witnessHex, en2Sz)
 	if err != nil {
 		log.Printf("[sv1] build coinbase failed: %v", err)
 		return

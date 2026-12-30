@@ -12,6 +12,7 @@ import (
 )
 
 type RPCClient struct {
+	coin           string
 	url            string
 	user           string
 	pass           string
@@ -22,6 +23,7 @@ type RPCClient struct {
 
 func NewRPCClient(host string, port int, user, pass string) *RPCClient {
 	return &RPCClient{
+		coin: "btc",
 		url:  fmt.Sprintf("http://%s:%d/", host, port),
 		user: user,
 		pass: pass,
@@ -163,19 +165,35 @@ func (c *RPCClient) GetBlockchainInfo(ctx context.Context) (*BlockchainInfo, err
 	return &info, nil
 }
 
+// SetCoin sets the active coin profile ("btc" or "bch"). BCH omits the "segwit" GBT rule.
+func (c *RPCClient) SetCoin(coin string) {
+	if coin == "bch" {
+		c.coin = "bch"
+	} else {
+		c.coin = "btc"
+	}
+}
+
+func (c *RPCClient) gbtRules() []string {
+	if c.coin == "bch" {
+		return []string{}
+	}
+	return []string{"segwit"}
+}
+
 func (c *RPCClient) GetBlockTemplate(ctx context.Context) (*BlockTemplate, error) {
 	var tpl BlockTemplate
-	params := []any{map[string]any{"rules": []string{"segwit"}}}
+	params := []any{map[string]any{"rules": c.gbtRules()}}
 	if err := c.Call(ctx, "getblocktemplate", params, &tpl); err != nil {
 		return nil, err
 	}
 	return &tpl, nil
 }
 
-// GetBlockTemplateLongPoll blocks on Bitcoin Core until a new block or significant template change occurs.
+// GetBlockTemplateLongPoll blocks on the node until a new block or significant template change occurs.
 func (c *RPCClient) GetBlockTemplateLongPoll(ctx context.Context, longPollID string) (*BlockTemplate, error) {
 	var tpl BlockTemplate
-	req := map[string]any{"rules": []string{"segwit"}}
+	req := map[string]any{"rules": c.gbtRules()}
 	if longPollID != "" {
 		req["longpollid"] = longPollID
 	}

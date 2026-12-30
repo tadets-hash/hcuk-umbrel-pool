@@ -14,8 +14,11 @@ const (
 
 // NetworkStats holds locally-computed Bitcoin Difficulty Adjustment & Halving Countdown metrics.
 type NetworkStats struct {
-	Available bool  `json:"available"`
-	Height    int64 `json:"height"`
+	Available     bool   `json:"available"`
+	Coin          string `json:"coin,omitempty"`
+	DAA           string `json:"daa,omitempty"`
+	MaxBlockBytes int64  `json:"max_block_bytes,omitempty"`
+	Height        int64  `json:"height"`
 	TipTime   int64 `json:"tip_time"`
 
 	// Difficulty Adjustment (2,016-block epoch)
@@ -130,6 +133,42 @@ func ComputeNetworkStats(tipHeight, tipTime int64, tipDiff float64, epochStartTi
 }
 
 // FetchNetworkStats queries the local Bitcoin Core node to compute Difficulty Adjustment & Halving metrics.
+// FetchNetworkStatsForCoin queries the node for network difficulty & halving stats with coin-specific DAA handling.
+func FetchNetworkStatsForCoin(ctx context.Context, rpc *RPCClient, info *BlockchainInfo, coin string) (*NetworkStats, error) {
+	ns, err := FetchNetworkStats(ctx, rpc, info)
+	if err != nil {
+		return nil, err
+	}
+	if coin == "bch" {
+		ns.Coin = "bch"
+		ns.DAA = "ASERT (per-block)"
+		ns.MaxBlockBytes = 32_000_000
+		ns.EpochBlocksDone = 1
+		ns.EpochBlocksRemaining = 1
+		ns.EpochProgressPct = 100
+		ns.EstimatedRetargetSeconds = TargetBlockTimeSeconds
+		ns.EstimatedRetargetUnix = ns.TipTime + TargetBlockTimeSeconds
+		if ns.Height > 144 {
+			if h144, herr := rpc.GetBlockHash(ctx, ns.Height-144); herr == nil {
+				if hdr144, herr2 := rpc.GetBlockHeader(ctx, h144); herr2 == nil && ns.TipTime > hdr144.Time {
+					ns.AvgBlockTimeSec = float64(ns.TipTime-hdr144.Time) / 144.0
+					ns.EstimatedChangePct = (float64(TargetBlockTimeSeconds)/ns.AvgBlockTimeSec - 1.0) * 100.0
+					if ns.EstimatedChangePct < -50 {
+						ns.EstimatedChangePct = -50
+					} else if ns.EstimatedChangePct > 100 {
+						ns.EstimatedChangePct = 100
+					}
+				}
+			}
+		}
+	} else {
+		ns.Coin = "btc"
+		ns.DAA = "2016-block retarget"
+		ns.MaxBlockBytes = 4_000_000
+	}
+	return ns, nil
+}
+
 func FetchNetworkStats(ctx context.Context, rpc *RPCClient, info *BlockchainInfo) (*NetworkStats, error) {
 	if rpc == nil {
 		return nil, nil

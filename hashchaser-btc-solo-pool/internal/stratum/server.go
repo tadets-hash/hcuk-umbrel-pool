@@ -130,7 +130,7 @@ type PoolEngine struct {
 func NewPoolEngine(cfg config.Config, db *storage.DB, rpc *bitcoin.RPCClient) (*PoolEngine, error) {
 	settings, err := db.LoadSettings()
 	if err != nil {
-		settings = config.DefaultSettings()
+		settings = config.DefaultSettingsForCoin(cfg.EffectiveCoin())
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	e := &PoolEngine{
@@ -924,7 +924,7 @@ func (e *PoolEngine) refreshChainInfo(withStats bool) {
 	e.mu.Unlock()
 
 	if needStats {
-		if st, serr := bitcoin.FetchNetworkStats(ctx, e.rpc, info); serr == nil && st != nil {
+		if st, serr := bitcoin.FetchNetworkStatsForCoin(ctx, e.rpc, info, e.Coin()); serr == nil && st != nil {
 			e.mu.Lock()
 			e.netStats = st
 			e.mu.Unlock()
@@ -1176,7 +1176,7 @@ func (e *PoolEngine) BuildPayoutOutputsForSession(portSpec PortSpec, workerAddr 
 // BuildPayoutOutputsWithSnapshot computes exact coinbase outputs using an optional pre-queried Trusted Pool snapshot.
 func (e *PoolEngine) BuildPayoutOutputsWithSnapshot(portSpec PortSpec, workerAddr string, tpl *bitcoin.BlockTemplate, famShares []bitcoin.MinerShareRecord, hasSnap bool) ([]bitcoin.TxOutput, string, error) {
 	if !e.PortIsFamily(portSpec.Name) {
-		dec, err := bitcoin.DecodeAddress(workerAddr)
+		dec, err := bitcoin.DecodeAddressForCoin(workerAddr, e.Coin())
 		if err != nil {
 			return nil, "solo", err
 		}
@@ -1204,6 +1204,7 @@ func (e *PoolEngine) BuildPayoutOutputsWithSnapshot(portSpec PortSpec, workerAdd
 	}
 
 	outs, err := bitcoin.ComputePayouts(tpl.CoinbaseValue, workerAddr, miners, bitcoin.PayoutConfig{
+		Coin:           e.Coin(),
 		Mode:           mode,
 		FeePct:         s.FamilyFeePct,
 		FeeAddress:     s.FamilyFeeAddress,
@@ -1412,3 +1413,9 @@ func (e *PoolEngine) idleVarDiffLoop() {
 		}
 	}
 }
+
+// Coin returns the active coin identifier ("btc" or "bch").
+func (e *PoolEngine) Coin() string { return e.cfg.EffectiveCoin() }
+
+// CoinProfile returns the active CoinProfile for this pool engine.
+func (e *PoolEngine) CoinProfile() config.CoinProfile { return e.cfg.CoinProfile() }

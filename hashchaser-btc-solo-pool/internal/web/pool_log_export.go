@@ -128,7 +128,9 @@ func (r *poolExportRedactor) text(in string) string {
 			})
 		}
 		if exportLegacyRE.MatchString(tok) {
-			if _, err := bitcoin.DecodeAddress(tok); err == nil || mixedExportLetters(tok) {
+			_, btcErr := bitcoin.DecodeAddress(tok)
+			_, bchErr := bitcoin.DecodeCashAddr(tok)
+			if btcErr == nil || bchErr == nil || mixedExportLetters(tok) {
 				return maskExportWallet(tok, r.locked)
 			}
 		}

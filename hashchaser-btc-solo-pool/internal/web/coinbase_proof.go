@@ -62,7 +62,9 @@ func (s *Server) buildProof(address, worker, portName string, forceRole string) 
 	if tpl != nil {
 		height = tpl.Height
 		reward = tpl.CoinbaseValue
-		witness = tpl.DefaultWitnessCommitment
+		if s.engine.Coin() != "bch" {
+			witness = tpl.DefaultWitnessCommitment
+		}
 		for _, tx := range tpl.Transactions {
 			fees += tx.Fee
 		}
@@ -93,7 +95,7 @@ func (s *Server) buildProof(address, worker, portName string, forceRole string) 
 	var buildErr string
 	if tpl != nil && address != "" {
 		if role == "solo" {
-			if dec, err := bitcoin.DecodeAddress(address); err == nil {
+			if dec, err := bitcoin.DecodeAddressForCoin(address, s.engine.Coin()); err == nil {
 				outputs = []bitcoin.TxOutput{{ValueSats: tpl.CoinbaseValue, ScriptPubKey: dec.ScriptPubKey, Address: address}}
 			} else {
 				buildErr = err.Error()
@@ -111,6 +113,7 @@ func (s *Server) buildProof(address, worker, portName string, forceRole string) 
 				miners, _ = s.db.GetFamilySharesPPLNS(settings.FamilyPPLNSWindow)
 			}
 			outs, err := bitcoin.ComputePayouts(tpl.CoinbaseValue, address, miners, bitcoin.PayoutConfig{
+				Coin:           s.engine.Coin(),
 				Mode:           famMode,
 				FeePct:         settings.FamilyFeePct,
 				FeeAddress:     settings.FamilyFeeAddress,
@@ -294,7 +297,7 @@ func (s *Server) handleCoinbaseProof(w http.ResponseWriter, r *http.Request) {
 		portName = q.Get("port")
 		address = strings.TrimSpace(q.Get("address"))
 		if address != "" {
-			if _, err := bitcoin.DecodeAddress(address); err != nil {
+			if _, err := bitcoin.DecodeAddressForCoin(address, s.engine.Coin()); err != nil {
 				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid preview address"})
 				return
 			}

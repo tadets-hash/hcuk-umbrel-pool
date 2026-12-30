@@ -7,9 +7,11 @@ import (
 	"strings"
 )
 
-const Version = "1.0.0-beta.16"
+const Version = BTCVersion
 
 type Config struct {
+	Coin           string // "btc" (default) or "bch"
+	SiblingURL     string // optional override from HCUK_SIBLING_URL
 	DataDir        string
 	WebPort        int
 	Network        string // mainnet, testnet, regtest
@@ -90,6 +92,11 @@ type PoolSettings struct {
 	// PoolLinkOverrides (beta.9): optional Cosmos Active Pool link overrides.
 	// Checked before the built-in pool URL map. No personal hosts are baked in.
 	PoolLinkOverrides []PoolLinkOverride `json:"pool_link_overrides,omitempty"`
+
+	// Cosmos BTC<->BCH Focus-Swap & Sibling Pool Discovery (beta.17 / BCH beta.1)
+	SiblingPoolURL     string `json:"sibling_pool_url"`     // "" = auto-discover same host on sibling port; "off" = disabled
+	CosmosFocusTimeout string `json:"cosmos_focus_timeout"` // "15m", "30m" (default), "1h", "manual"
+	CosmosFocusScope   string `json:"cosmos_focus_scope"`   // "native" (default) or "all"
 }
 
 // PoolLinkOverride maps a miner-reported pool host (or host:port) to a dashboard URL template.
@@ -138,7 +145,37 @@ func DefaultSettings() PoolSettings {
 		LanScanCIDR:           "",
 		CosmosDistantGroup:    "pool",
 		HcukOSTheme:           "subtle",
+		SiblingPoolURL:        "",
+		CosmosFocusTimeout:    "30m",
+		CosmosFocusScope:      "native",
 	}
+}
+
+// DefaultSettingsForCoin returns coin-tailored defaults (BCH keeps Lightning donation, uses BCH price default).
+func DefaultSettingsForCoin(coin string) PoolSettings {
+	s := DefaultSettings()
+	p := ProfileForCoin(coin)
+	s.BTCPriceGBP = p.DefaultPriceGBP
+	if p.Coin == CoinBCH {
+		s.DonationAddress = "" // avoid showing a BTC bc1 address on BCH pool; Lightning still shown
+		s.MempoolURL = ""
+	}
+	return s
+}
+
+// EffectiveCoin returns the normalized coin ("btc" or "bch") for this config.
+func (c Config) EffectiveCoin() string {
+	return NormalizeCoin(c.Coin)
+}
+
+// CoinProfile returns the CoinProfile for this config.
+func (c Config) CoinProfile() CoinProfile {
+	return ProfileForCoin(c.Coin)
+}
+
+// AppVersion returns the coin-appropriate release version.
+func (c Config) AppVersion() string {
+	return VersionForCoin(c.Coin)
 }
 
 // PortNames lists the Stratum ports in UI order.
@@ -180,21 +217,37 @@ func NormalizePortModes(in map[string]string) map[string]string {
 }
 
 func LoadFromEnv() Config {
+	coin := NormalizeCoin(envStr("HCUK_COIN", CoinBTC))
+	prof := ProfileForCoin(coin)
+	rpcHost := envStr("APP_BITCOIN_NODE_IP", "127.0.0.1")
+	rpcPort := envInt("APP_BITCOIN_RPC_PORT", 8332)
+	rpcUser := envStr("APP_BITCOIN_RPC_USER", "umbrel")
+	rpcPass := envStr("APP_BITCOIN_RPC_PASS", "")
+	zmqPort := envInt("APP_BITCOIN_ZMQ_HASHBLOCK_PORT", 28334)
+	if coin == CoinBCH {
+		rpcHost = envStr("APP_BCH_NODE_IP", envStr("APP_BITCOIN_NODE_IP", "127.0.0.1"))
+		rpcPort = envInt("APP_BCH_RPC_PORT", envInt("APP_BITCOIN_RPC_PORT", 8332))
+		rpcUser = envStr("APP_BCH_RPC_USER", envStr("APP_BITCOIN_RPC_USER", "umbrel"))
+		rpcPass = envStr("APP_BCH_RPC_PASS", envStr("APP_BITCOIN_RPC_PASS", ""))
+		zmqPort = envInt("APP_BCH_ZMQ_HASHBLOCK_PORT", envInt("APP_BITCOIN_ZMQ_HASHBLOCK_PORT", 28344))
+	}
 	return Config{
+		Coin:           coin,
+		SiblingURL:     envStr("HCUK_SIBLING_URL", ""),
 		DataDir:        envStr("APP_DATA_DIR", "./data"),
-		WebPort:        envInt("HCUK_WEB_PORT", 4330),
+		WebPort:        envInt("HCUK_WEB_PORT", prof.DefaultWebPort),
 		Network:        envStr("HCUK_NETWORK", "mainnet"),
-		BitcoinRPCHost: envStr("APP_BITCOIN_NODE_IP", "127.0.0.1"),
-		BitcoinRPCPort: envInt("APP_BITCOIN_RPC_PORT", 8332),
-		BitcoinRPCUser: envStr("APP_BITCOIN_RPC_USER", "umbrel"),
-		BitcoinRPCPass: envStr("APP_BITCOIN_RPC_PASS", ""),
-		BitcoinZMQPort: envInt("APP_BITCOIN_ZMQ_HASHBLOCK_PORT", 28334),
+		BitcoinRPCHost: rpcHost,
+		BitcoinRPCPort: rpcPort,
+		BitcoinRPCUser: rpcUser,
+		BitcoinRPCPass: rpcPass,
+		BitcoinZMQPort: zmqPort,
 		MempoolURL:     envStr("HCUK_MEMPOOL_URL", "http://umbrel.local:3006"),
-		SparkPort:      envInt("HCUK_SPARK_PORT", 4331),
-		OrbitPort:      envInt("HCUK_ORBIT_PORT", 4333),
-		SupernovaPort:  envInt("HCUK_SUPERNOVA_PORT", 4335),
-		SV2Port:        envInt("HCUK_SV2_PORT", 4336),
-		FamilyPort:     envInt("HCUK_FAMILY_PORT", 4337),
+		SparkPort:      envInt("HCUK_SPARK_PORT", prof.DefaultSparkPort),
+		OrbitPort:      envInt("HCUK_ORBIT_PORT", prof.DefaultOrbitPort),
+		SupernovaPort:  envInt("HCUK_SUPERNOVA_PORT", prof.DefaultSuperPort),
+		SV2Port:        envInt("HCUK_SV2_PORT", prof.DefaultSV2Port),
+		FamilyPort:     envInt("HCUK_FAMILY_PORT", prof.DefaultFamilyPort),
 		BindAddr:       envStr("HCUK_BIND_ADDR", "0.0.0.0"),
 	}
 }

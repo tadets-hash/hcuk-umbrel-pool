@@ -22,6 +22,7 @@ type MinerShareRecord struct {
 }
 
 type PayoutConfig struct {
+	Coin string // "btc" (default) or "bch"
 	Mode           string  // "solo", "prop", "pplns", "bonus"
 	FeePct         float64 // 0..100 optional pool fee in every mode
 	FeeAddress     string  // required when FeePct > 0
@@ -54,7 +55,7 @@ func ComputePayouts(coinbaseValue int64, finderAddress string, miners []MinerSha
 	if coinbaseValue <= 0 {
 		return nil, errors.New("coinbase value must be positive")
 	}
-	finderDec, err := DecodeAddress(finderAddress)
+	finderDec, err := DecodeAddressForCoin(finderAddress, cfg.Coin)
 	if err != nil {
 		return nil, fmt.Errorf("invalid finder address %q: %w", finderAddress, err)
 	}
@@ -78,7 +79,7 @@ func ComputePayouts(coinbaseValue int64, finderAddress string, miners []MinerSha
 
 	// 1. Optional pool fee (applies to every mode when FeePct > 0 and FeeAddress is valid)
 	if cfg.FeePct > 0 && cfg.FeeAddress != "" {
-		feeDec, ferr := DecodeAddress(cfg.FeeAddress)
+		feeDec, ferr := DecodeAddressForCoin(cfg.FeeAddress, cfg.Coin)
 		if ferr != nil {
 			return nil, fmt.Errorf("invalid fee address %q: %w", cfg.FeeAddress, ferr)
 		}
@@ -104,7 +105,7 @@ func ComputePayouts(coinbaseValue int64, finderAddress string, miners []MinerSha
 			if m.Shares <= 0 {
 				continue
 			}
-			dec, derr := DecodeAddress(m.Address)
+			dec, derr := DecodeAddressForCoin(m.Address, cfg.Coin)
 			if derr != nil {
 				continue
 			}
@@ -156,7 +157,7 @@ func ComputePayouts(coinbaseValue int64, finderAddress string, miners []MinerSha
 			if m.Shares <= 0 {
 				continue
 			}
-			dec, derr := DecodeAddress(m.Address)
+			dec, derr := DecodeAddressForCoin(m.Address, cfg.Coin)
 			if derr != nil {
 				continue
 			}

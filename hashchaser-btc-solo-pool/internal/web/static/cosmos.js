@@ -22,6 +22,167 @@
   const forgeSparksByCanvas = { dash: [], fs: [] }; // { x, y, vx, vy, life, maxLife, color, size }
   const shootingCometsByCanvas = { dash: [], fs: [] }; // { x, y, vx, vy, life, maxLife, len, width }
   const hitTargets = { dash: [], fs: [] }; // clickable distant systems / orbiting miners
+
+  // ---------- Cosmos BTC<->BCH Focus-Swap State ----------
+  const focusState = {
+    mode: 'home', // 'home' | 'sibling' | 'external'
+    extTarget: null, // { label, devs, color }
+    animStart: 0,
+    animDur: 650,
+    expiresAt: 0, // ms epoch, 0 = manual
+    lastBannerTick: 0
+  };
+
+  function parseTimeoutMs(v) {
+    switch (String(v || '30m').toLowerCase()) {
+      case '15m': return 15 * 60 * 1000;
+      case '30m': return 30 * 60 * 1000;
+      case '1h':  return 60 * 60 * 1000;
+      case 'manual': return 0;
+      default: return 30 * 60 * 1000;
+    }
+  }
+
+  function emitFocusChange() {
+    window.dispatchEvent(new CustomEvent('hcuk:focus-changed', { detail: getFocusSnapshot() }));
+  }
+
+  function getFocusSnapshot() {
+    const st = window.HCUK_CosmosState || {};
+    const homeProf = st.coin_profile || { coin: 'btc', ticker: 'BTC', accent_hex: '#F7931A', app_name: 'HashChaserUK BTC Pool' };
+    const sib = st.sibling && st.sibling.available ? st.sibling : null;
+    const remMs = focusState.expiresAt > 0 ? Math.max(0, focusState.expiresAt - Date.now()) : 0;
+    return {
+      mode: focusState.mode,
+      home: homeProf,
+      sibling: sib,
+      external: focusState.extTarget,
+      expiresAt: focusState.expiresAt,
+      remainingSec: Math.ceil(remMs / 1000)
+    };
+  }
+
+  function focusSibling() {
+    const st = window.HCUK_CosmosState || {};
+    if (!st.sibling || !st.sibling.available) return false;
+    const timeoutStr = (st.visuals && st.visuals.cosmos_focus_timeout) || '30m';
+    const ms = parseTimeoutMs(timeoutStr);
+    focusState.mode = 'sibling';
+    focusState.extTarget = null;
+    focusState.animStart = performance.now();
+    focusState.expiresAt = ms > 0 ? (Date.now() + ms) : 0;
+    closeCosmosPopover();
+    emitFocusChange();
+    return true;
+  }
+
+  function focusExternal(label, devs, color) {
+    const st = window.HCUK_CosmosState || {};
+    const timeoutStr = (st.visuals && st.visuals.cosmos_focus_timeout) || '30m';
+    const ms = parseTimeoutMs(timeoutStr);
+    focusState.mode = 'external';
+    focusState.extTarget = { label: label || 'External Pool', devs: devs || [], color: color || '#38BDF8' };
+    focusState.animStart = performance.now();
+    focusState.expiresAt = ms > 0 ? (Date.now() + ms) : 0;
+    closeCosmosPopover();
+    emitFocusChange();
+    return true;
+  }
+
+  function returnHome() {
+    if (focusState.mode === 'home') return false;
+    focusState.mode = 'home';
+    focusState.extTarget = null;
+    focusState.animStart = performance.now();
+    focusState.expiresAt = 0;
+    closeCosmosPopover();
+    emitFocusChange();
+    return true;
+  }
+
+  window.HCUK_FocusSwap = { focusSibling, focusExternal, returnHome, getState: getFocusSnapshot };
+
+  function fmtHashShort(hps) {
+    const n = Number(hps || 0);
+    if (n >= 1e15) return (n / 1e15).toFixed(2) + ' PH/s';
+    if (n >= 1e12) return (n / 1e12).toFixed(2) + ' TH/s';
+    if (n >= 1e9)  return (n / 1e9).toFixed(2) + ' GH/s';
+    if (n >= 1e6)  return (n / 1e6).toFixed(1) + ' MH/s';
+    if (n >= 1e3)  return (n / 1e3).toFixed(1) + ' kH/s';
+    return n.toFixed(0) + ' H/s';
+  }
+
+  // Draws the native sibling (or distant home when swapped) hcukPOOL cluster in upper-right space
+  function drawNativeCluster(ctx, W, H, clusterInfo, hitKind, hits, ptr, fullscreen, isPure, fsLabelsOff, driftX, driftY) {
+    if (!clusterInfo) return;
+    const x = Math.max(84, W - (fullscreen ? 128 : 88)) + driftX * 0.45;
+    const y = (fullscreen ? 132 : 76) + driftY * 0.45;
+    const accent = clusterInfo.accent || '#0AC18E';
+    const baseR = fullscreen ? 26 : 19;
+    const hovered = ptr && Math.hypot(ptr.x - x, ptr.y - y) <= baseR + 22;
+
+    ctx.save();
+    // Soft coin-tinted nebula glow
+    const g = ctx.createRadialGradient(x, y, 2, x, y, baseR * 2.5);
+    g.addColorStop(0, accent + (hovered ? '66' : '44'));
+    g.addColorStop(0.55, accent + '18');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, baseR * 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Native hcukPOOL double ring
+    ctx.strokeStyle = accent + (hovered ? 'EE' : '99');
+    ctx.lineWidth = hovered ? 2.0 : 1.3;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.arc(x, y, baseR + 7, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Mini spinning block inside the cluster
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(cubeSpinTime * 0.7);
+    const bs = baseR * 0.62;
+    ctx.fillStyle = accent + '33';
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.6;
+    ctx.fillRect(-bs / 2, -bs / 2, bs, bs);
+    ctx.strokeRect(-bs / 2, -bs / 2, bs, bs);
+    ctx.restore();
+
+    // Orbiting miner dots around the cluster
+    const count = Math.min(8, Math.max(0, clusterInfo.minerCount || 0));
+    for (let i = 0; i < count; i++) {
+      const ang = simTime * 0.9 + (i / Math.max(1, count)) * Math.PI * 2;
+      const mx = x + Math.cos(ang) * (baseR + 11);
+      const my = y + Math.sin(ang) * (baseR * 0.62 + 7);
+      ctx.fillStyle = '#2DD4BF';
+      ctx.beginPath();
+      ctx.arc(mx, my, fullscreen ? 3.2 : 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (!isPure && !fsLabelsOff) {
+      ctx.textAlign = 'center';
+      ctx.font = '700 ' + (fullscreen ? 12 : 10.5) + 'px Orb, sans-serif';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText('hcukPOOL ' + clusterInfo.ticker, x, y + baseR + 22);
+      ctx.font = '500 ' + (fullscreen ? 10.5 : 9.5) + 'px ui-monospace, monospace';
+      ctx.fillStyle = accent;
+      ctx.fillText((clusterInfo.minerCount || 0) + ' rigs · ' + fmtHashShort(clusterInfo.hashrateHPS), x, y + baseR + 35);
+      ctx.font = '500 9.5px sans-serif';
+      ctx.fillStyle = hovered ? '#FFFFFF' : 'rgba(148,163,184,0.85)';
+      ctx.fillText(hitKind === 'home-cluster' ? '⇄ Tap to return' : '⇄ Tap to focus', x, y + baseR + 47);
+    }
+    ctx.restore();
+
+    if (hits) {
+      hits.push({ kind: hitKind, x, y, r: baseR + 24, label: 'hcukPOOL ' + clusterInfo.ticker });
+    }
+  }
   let poolPBCelebration = null; // { worker, diff, startedAt, expiresAt, nextCometAt }
   let lastKnownPoolBest = 0;
   let poolBestInitialized = false;
@@ -884,6 +1045,82 @@
     const fsLabelsOff = fullscreen && fsOverlay && fsOverlay.classList.contains('no-labels');
     const ptr = fullscreen ? hoverState.fs : hoverState.dash;
 
+    // Auto-return check for focus-swap timeout + 1s banner countdown tick
+    if (focusState.mode !== 'home') {
+      if (focusState.expiresAt > 0 && Date.now() >= focusState.expiresAt) {
+        returnHome();
+      } else if (focusState.mode === 'sibling' && (!state.sibling || !state.sibling.available)) {
+        returnHome();
+      } else if (Date.now() - focusState.lastBannerTick >= 1000) {
+        focusState.lastBannerTick = Date.now();
+        emitFocusChange();
+      }
+    }
+
+    // Build effectiveState based on focus-swap mode
+    const homeProf = (state && state.coin_profile) || { coin: 'btc', ticker: 'BTC', accent_hex: '#F7931A' };
+    const sibData = (state && state.sibling && state.sibling.available) ? state.sibling : null;
+    let effectiveState = state;
+    if (focusState.mode === 'sibling' && sibData) {
+      effectiveState = Object.assign({}, state, {
+        miners: sibData.miners || [],
+        height: (sibData.node && sibData.node.height) || 0,
+        difficulty: (sibData.node && sibData.node.difficulty) || 0,
+        best_share: (sibData.kpis && sibData.kpis.pool_best_share) || 0,
+        port_filter: 'all',
+        coin_profile: { coin: sibData.coin, ticker: sibData.ticker, accent_hex: sibData.accent_hex || '#0AC18E' }
+      });
+    } else if (focusState.mode === 'external' && focusState.extTarget) {
+      const extMiners = (focusState.extTarget.devs || []).map((d, i) => ({
+        worker: d.name || d.ip || ('LAN-' + (i + 1)),
+        port_name: 'Orbit',
+        hashrate_hps: (d.hashrate_ghs || 0) * 1e9,
+        user_agent: d.model || d.device_type || 'LAN Rig',
+        short_address: d.ip || ''
+      }));
+      effectiveState = Object.assign({}, state, {
+        miners: extMiners,
+        height: 0,
+        port_filter: 'all',
+        external_focus_label: focusState.extTarget.label,
+        external_focus_color: focusState.extTarget.color
+      });
+    }
+
+    // Draw native sibling cluster (when home) OR distant home cluster (when swapped)
+    if (focusState.mode === 'home' && sibData) {
+      drawNativeCluster(ctx, W, H, {
+        ticker: sibData.ticker || 'BCH',
+        accent: sibData.accent_hex || '#0AC18E',
+        minerCount: (sibData.kpis && sibData.kpis.active_miners) || (sibData.miners || []).length,
+        hashrateHPS: (sibData.kpis && sibData.kpis.total_hashrate_hps) || 0
+      }, 'sibling-cluster', hits, ptr, fullscreen, isPure, fsLabelsOff, driftX, driftY);
+    } else if (focusState.mode !== 'home') {
+      const homeMiners = (state && state.miners) || [];
+      const homeHPS = homeMiners.reduce((acc, m) => acc + (m.hashrate_hps || 0), 0);
+      drawNativeCluster(ctx, W, H, {
+        ticker: homeProf.ticker || 'BTC',
+        accent: homeProf.accent_hex || '#F7931A',
+        minerCount: homeMiners.length,
+        hashrateHPS: homeHPS
+      }, 'home-cluster', hits, ptr, fullscreen, isPure, fsLabelsOff, driftX, driftY);
+    }
+
+    // Smooth cubic ease-out glide transform on focus-swap transition
+    const glideRaw = focusState.animStart > 0 ? Math.min(1, (performance.now() - focusState.animStart) / focusState.animDur) : 1;
+    const glideEase = 1 - Math.pow(1 - glideRaw, 3);
+    const savedState = state;
+    state = effectiveState;
+    ctx.save();
+    if (glideRaw < 1) {
+      const startOffX = (W * 0.34) * (1 - glideEase);
+      const startOffY = (-H * 0.28) * (1 - glideEase);
+      const sc = 0.62 + 0.38 * glideEase;
+      ctx.translate(W * 0.5 + startOffX, H * 0.52 + startOffY);
+      ctx.scale(sc, sc);
+      ctx.translate(-W * 0.5, -H * 0.52);
+    }
+
     // Distant live LAN network pools in Fullscreen deep space
     if (fullscreen) {
       ptr.hits = hits;
@@ -1496,6 +1733,8 @@
       ctx.fillText('#' + Number(maturity.height || 0).toLocaleString() + ' · ' + (maturity.finder_worker || 'Miner') + ' · Shield Open Until Mature', cx, cy - sz * 2.36);
       ctx.restore();
     }
+    ctx.restore();
+    state = savedState;
   }
 
   window.HCUK_CosmosState = {
@@ -1699,6 +1938,19 @@
       const hit = hitAt(key, e.clientX - r.left, e.clientY - r.top);
       if (!hit) { closeCosmosPopover(); return; }
       e.stopPropagation();
+      if (hit.kind === 'sibling-cluster') {
+        focusSibling();
+        return;
+      }
+      if (hit.kind === 'home-cluster') {
+        returnHome();
+        return;
+      }
+      const focusScope = (window.HCUK_CosmosState && window.HCUK_CosmosState.visuals && window.HCUK_CosmosState.visuals.cosmos_focus_scope) || 'native';
+      if (hit.kind === 'system' && focusScope === 'all') {
+        focusExternal(hit.label, hit.devs || [], hit.color || '#38BDF8');
+        return;
+      }
       const title = hit.kind === 'system' ? (hit.label + ' · distant miners') : (hit.kind === 'distant-miner' ? (hit.dev && (hit.dev.name || hit.dev.ip)) : (hit.miner && hit.miner.worker));
       openCosmosPopover(title || 'Miner', rowsForHit(hit), e.clientX, e.clientY);
     });

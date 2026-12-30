@@ -445,7 +445,7 @@ func (s *sv2Session) handleOpenChannel(payload []byte, extended bool) {
 	}
 
 	addr, worker := bitcoin.ParseWorkerUser(userIdent)
-	dec, err := bitcoin.DecodeAddress(addr)
+	dec, err := bitcoin.DecodeAddressForCoin(addr, s.engine.Coin())
 	if err != nil {
 		s.sendOpenChannelError(reqID, "invalid-address")
 		return
@@ -836,11 +836,17 @@ func (s *sv2Session) maybeIdleStepDown(now time.Time) bool {
 		return false
 	}
 	s.currentDiff = newDiff
+	s.prevDiff = 0
+	s.prevDiffUntil = time.Time{}
 	s.lastVarDiffAt = now
 	s.sharesSinceVD = 0
 	s.mu.Unlock()
 
 	s.sendTarget(newDiff)
+	// Push a fresh active job right after SetTarget so miners latching target on job boundaries step down promptly.
+	if tpl, _, _, _ := s.engine.TemplateState(); tpl != nil {
+		s.pushJob(tpl, false)
+	}
 	return true
 }
 
@@ -883,7 +889,11 @@ func (s *sv2Session) pushPreparedJob(prep *PreparedTemplate, clean bool) {
 		customTag = s.engine.Settings().CustomTag
 	}
 	en2Sz := s.en2Size()
-	coinb1, coinb2, err := bitcoin.BuildCoinbasePartsWithExtranonce(tpl.Height, customTag, outputs, tpl.DefaultWitnessCommitment, en2Sz)
+	witnessHex := tpl.DefaultWitnessCommitment
+	if s.engine.Coin() == "bch" {
+		witnessHex = ""
+	}
+	coinb1, coinb2, err := bitcoin.BuildCoinbasePartsWithExtranonce(tpl.Height, customTag, outputs, witnessHex, en2Sz)
 	if err != nil {
 		return
 	}

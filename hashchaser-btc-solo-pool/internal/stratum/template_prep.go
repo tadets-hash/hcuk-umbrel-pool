@@ -125,7 +125,7 @@ func (e *PoolEngine) PrepareTemplate(tpl *bitcoin.BlockTemplate) (*PreparedTempl
 		PrevHashInternal: prevInternal,
 		StratumPrevHash:  stratumPrev,
 		NBits:            uint32(nbitsVal),
-		HasWitness:       tpl.DefaultWitnessCommitment != "",
+		HasWitness:       e.Coin() != "bch" && tpl.DefaultWitnessCommitment != "",
 		CustomTag:        s.CustomTag,
 		FamilyMode:       mode,
 		FamilyShares:     famShares,

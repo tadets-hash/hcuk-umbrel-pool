@@ -1,3 +1,135 @@
+
+// ==================== COIN PROFILE, SIBLING POLLING & FOCUS-SWAP ====================
+let latestSiblingTelemetry = null;
+let latestCoinProfile = { coin: 'btc', ticker: 'BTC', name: 'Bitcoin', accent_hex: '#F7931A', daa: '2016-block retarget' };
+
+function applyCoinProfile(prof, version) {
+  if (!prof) return;
+  latestCoinProfile = prof;
+  const isBCH = prof.coin === 'bch';
+  document.body.classList.toggle('coin-bch', isBCH);
+  document.title = (prof.app_name || ('HashChaserUK ' + prof.ticker + ' Pool')) + ' · Sortem Venor';
+  const tkEl = document.getElementById('brandCoinTicker');
+  if (tkEl) tkEl.textContent = prof.ticker || 'BTC';
+  const verEl = document.getElementById('brandVersionBadge');
+  if (verEl && version) verEl.textContent = 'v' + version;
+  const subEl = document.getElementById('cosmosLiveCoinSub');
+  if (subEl) subEl.textContent = 'Live ' + (prof.ticker || 'BTC') + ' block template';
+  const ftEl = document.getElementById('footerCoinVer');
+  if (ftEl) ftEl.textContent = (prof.ticker || 'BTC') + ' v' + (version || '');
+}
+
+function updatePortFilterLabels(portSpecs) {
+  if (!Array.isArray(portSpecs)) return;
+  const wrap = document.getElementById('dashPortFilter');
+  if (!wrap) return;
+  const dots = { Spark: '#38BDF8', Orbit: latestCoinProfile.accent_hex || '#F7931A', Supernova: '#A855F7', SV2: '#22C55E', Family: '#F472B6' };
+  const names = { Spark: 'Spark', Orbit: 'Orbit', Supernova: 'Supernova', SV2: 'SV2', Family: 'Trusted Pool' };
+  portSpecs.forEach(ps => {
+    const btn = wrap.querySelector('button[data-port="' + ps.name + '"]');
+    if (btn) {
+      btn.innerHTML = '<span class="fdot" style="background:' + (dots[ps.name] || '#F7931A') + '"></span>' + (names[ps.name] || ps.name) + ' :' + ps.port;
+    }
+  });
+}
+
+async function pollSiblingTelemetry() {
+  try {
+    const r = await fetch('/api/sibling/telemetry', { cache: 'no-store' });
+    if (!r.ok) return;
+    const data = await r.json();
+    latestSiblingTelemetry = (data && data.available) ? data : null;
+    if (window.HCUK_CosmosState) {
+      window.HCUK_CosmosState.sibling = latestSiblingTelemetry;
+    }
+    renderFocusBanners();
+  } catch (_) {
+    // Graceful degradation when sibling pool is absent
+  }
+}
+
+function fmtFocusCountdown(sec) {
+  const s = Math.max(0, Number(sec || 0));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return m + ':' + String(r).padStart(2, '0');
+}
+
+function renderFocusBanners() {
+  const dashEl = document.getElementById('dashFocusBanner');
+  const fsEl = document.getElementById('fsFocusBanner');
+  if (!window.HCUK_FocusSwap) return;
+  const snap = window.HCUK_FocusSwap.getState();
+  const show = snap.mode !== 'home';
+  [dashEl, fsEl].forEach(el => {
+    if (!el) return;
+    if (!show) {
+      el.style.display = 'none';
+      return;
+    }
+    const homeTicker = (snap.home && snap.home.ticker) || 'BTC';
+    let accent = '#0AC18E';
+    let title = '';
+    let meta = '';
+    if (snap.mode === 'sibling' && snap.sibling) {
+      accent = snap.sibling.accent_hex || '#0AC18E';
+      title = 'Viewing hcukPOOL ' + snap.sibling.ticker + ' (Live)';
+      const h = (snap.sibling.node && snap.sibling.node.height) ? ('Block #' + Number(snap.sibling.node.height).toLocaleString()) : '';
+      const rigs = (snap.sibling.kpis && snap.sibling.kpis.active_miners) || 0;
+      const hps = fmtHashrate((snap.sibling.kpis && snap.sibling.kpis.total_hashrate_hps) || 0);
+      meta = rigs + ' miners · ' + hps + (h ? (' · ' + h) : '');
+    } else if (snap.mode === 'external' && snap.external) {
+      accent = snap.external.color || '#38BDF8';
+      title = 'Viewing ' + escHtml(snap.external.label) + ' (Local Fleet)';
+      const devs = snap.external.devs || [];
+      meta = devs.length + ' local LAN miner' + (devs.length === 1 ? '' : 's');
+    }
+    const timerTxt = snap.expiresAt > 0 ? ('Auto-return ' + fmtFocusCountdown(snap.remainingSec)) : 'Manual return';
+    el.style.setProperty('--focus-accent', accent);
+    el.style.display = 'flex';
+    el.innerHTML =
+      '<div class="fb-left">' +
+        '<span class="fb-dot"></span>' +
+        '<span class="fb-title">' + title + '</span>' +
+        '<span class="fb-meta">' + meta + '</span>' +
+      '</div>' +
+      '<div class="fb-right">' +
+        '<span class="fb-timer">' + timerTxt + '</span>' +
+        '<button type="button" class="btn sm" onclick="window.HCUK_FocusSwap && window.HCUK_FocusSwap.returnHome()">↩ Return to ' + homeTicker + '</button>' +
+      '</div>';
+  });
+}
+
+function renderBackupMinersNote(d) {
+  const noteEl = document.getElementById('backupMinersNote');
+  if (!noteEl) return;
+  const distant = d.distant_pools || [];
+  const activeWorkers = new Set((d.miners || []).map(m => String(m.worker || '').toLowerCase()));
+  const backupDevs = [];
+  distant.forEach(p => {
+    (p.devices || p.miners || []).forEach(dev => {
+      const name = dev.name || dev.hostname || dev.ip || 'LAN miner';
+      if (!activeWorkers.has(String(name).toLowerCase())) {
+        backupDevs.push({ name, pool: p.pool_label || p.pool || 'external pool' });
+      }
+    });
+  });
+  if (backupDevs.length === 0) {
+    noteEl.style.display = 'none';
+    return;
+  }
+  const preview = backupDevs.slice(0, 4).map(x => '<b>' + escHtml(x.name) + '</b> → ' + escHtml(x.pool)).join(' · ');
+  const more = backupDevs.length > 4 ? (' (+' + (backupDevs.length - 4) + ' more)') : '';
+  noteEl.style.display = 'flex';
+  noteEl.innerHTML =
+    '<div>ℹ <b>' + backupDevs.length + '</b> LAN miner' + (backupDevs.length === 1 ? ' is' : 's are') + ' currently hashing on another / backup pool: <span class="bmn-list">' + preview + more + '</span></div>' +
+    '<button type="button" class="btn sm" onclick="document.getElementById(\'btnEnterFs\') && document.getElementById(\'btnEnterFs\').click()">View in Cosmos</button>';
+}
+
+window.addEventListener('hcuk:focus-changed', renderFocusBanners);
+setInterval(pollSiblingTelemetry, 5000);
+setTimeout(pollSiblingTelemetry, 400);
+
 // HashChaserUK BTC Pool v1.0.0-beta.4 Frontend
 let currentPage = 'dashboard';
 let dashPort = 'all';
@@ -309,7 +441,7 @@ async function loadDashboard() {
     const ptxt = document.getElementById('nodePillText');
     if (d.node.online) {
       pill.classList.remove('warn');
-      ptxt.textContent = 'Bitcoin Core · #' + Number(d.node.height).toLocaleString();
+      ptxt.textContent = (latestCoinProfile.coin === 'bch' ? 'BCHN · #' : (latestCoinProfile.coin === 'bch' ? 'BCHN · #' : 'Bitcoin Core · #') + '') + Number(d.node.height).toLocaleString();
     } else {
       pill.classList.add('warn');
       ptxt.textContent = 'Bitcoin Core · Connecting';
@@ -384,9 +516,19 @@ async function loadDashboard() {
         cosmos_distant_group: st.cosmos_distant_group || 'pool',
         cosmos_burn_in_drift: st.cosmos_burn_in_drift !== false,
         cosmos_miner_pb_duration: st.cosmos_miner_pb_duration || '1h',
-        cosmos_pool_pb_duration: st.cosmos_pool_pb_duration || '4h'
-      }
+        cosmos_pool_pb_duration: st.cosmos_pool_pb_duration || '4h',
+        cosmos_focus_timeout: st.cosmos_focus_timeout || '30m',
+        cosmos_focus_scope: st.cosmos_focus_scope || 'native'
+      },
+      coin_profile: d.coin_profile || latestCoinProfile,
+      sibling: latestSiblingTelemetry
     };
+    if (d.coin_profile) {
+      applyCoinProfile(d.coin_profile, d.version);
+      updatePortFilterLabels(d.port_specs);
+    }
+    renderBackupMinersNote(d);
+    renderFocusBanners();
     syncCosmosDismissButton();
     renderNetworkStatsCard(d.network_stats);
     renderSwitchTelemetry(d.switch_telemetry, d.reject_reasons);
@@ -992,6 +1134,12 @@ async function loadSettings() {
   if (ppbEl) ppbEl.value = s.cosmos_pool_pb_duration || '4h';
   document.getElementById('setLanScanEnabled').checked = s.lan_scan_enabled !== false;
   document.getElementById('setCosmosDistantGroup').value = s.cosmos_distant_group || 'pool';
+  const ftEl = document.getElementById('setCosmosFocusTimeout');
+  if (ftEl) ftEl.value = s.cosmos_focus_timeout || '30m';
+  const fsEl = document.getElementById('setCosmosFocusScope');
+  if (fsEl) fsEl.value = s.cosmos_focus_scope || 'native';
+  const suEl = document.getElementById('setSiblingPoolURL');
+  if (suEl) suEl.value = s.sibling_pool_url || '';
   const thEl = document.getElementById('setHcukOSTheme');
   if (thEl) thEl.value = s.hcukos_theme || 'subtle';
   applyHcukOSTheme(s.hcukos_theme || 'subtle');
@@ -1119,6 +1267,9 @@ async function saveSettings() {
     cosmos_pool_pb_duration: (document.getElementById('setCosmosPoolPBDuration') || {}).value || '4h',
     lan_scan_enabled: document.getElementById('setLanScanEnabled').checked,
     cosmos_distant_group: document.getElementById('setCosmosDistantGroup').value,
+    cosmos_focus_timeout: (document.getElementById('setCosmosFocusTimeout') || {}).value || '30m',
+    cosmos_focus_scope: (document.getElementById('setCosmosFocusScope') || {}).value || 'native',
+    sibling_pool_url: ((document.getElementById('setSiblingPoolURL') || {}).value || '').trim(),
     hcukos_theme: (document.getElementById('setHcukOSTheme') || {}).value || 'subtle',
     lan_scan_cidr: document.getElementById('setLanScanCIDR').value.trim(),
     pool_link_overrides: collectPoolLinkOverrides(),
@@ -1584,10 +1735,12 @@ function renderNetworkStatsCard(ns) {
     const prev = Number(s.previous_change_pct || 0);
     const prevStr = s.has_previous_change ? ((prev >= 0 ? '+' : '') + prev.toFixed(2) + '%') : '—';
     const avgMin = ((s.avg_block_time_sec || 600) / 60).toFixed(2);
+    const isASERT = s.coin === 'bch' || (s.daa && s.daa.indexOf('ASERT') >= 0);
     body.innerHTML =
       '<div style="display:flex;justify-content:space-between;align-items:baseline;font-size:11.5px;margin-top:6px">' +
-        '<span class="mono"><b>' + Number(s.epoch_progress_pct || 0).toFixed(2) + '%</b> of 2,016-block epoch</span>' +
-        '<span class="muted mono">' + Number(s.epoch_blocks_remaining || 0).toLocaleString() + ' blocks left</span>' +
+        (isASERT
+          ? '<span class="mono"><b>ASERT DAA</b> · per-block difficulty adjustment (32 MB max)</span><span class="muted mono">Every block</span>'
+          : '<span class="mono"><b>' + Number(s.epoch_progress_pct || 0).toFixed(2) + '%</b> of 2,016-block epoch</span><span class="muted mono">' + Number(s.epoch_blocks_remaining || 0).toLocaleString() + ' blocks left</span>') +
       '</div>' +
       '<div class="net-prog-track"><div class="net-prog-fill" style="width:' + Math.min(100, Math.max(1, s.epoch_progress_pct || 0)) + '%"></div></div>' +
       '<div class="net-stat-grid">' +
