@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-const Version = "1.0.0-beta.15"
+const Version = "1.0.0-beta.16"
 
 type Config struct {
 	DataDir        string

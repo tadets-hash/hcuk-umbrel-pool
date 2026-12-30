@@ -4,7 +4,7 @@ name: HashChaserUK BTC Pool
 tagline: Self-hosted Bitcoin solo & Trusted Pool Payout mining pool with Cosmos UI
 icon: https://raw.githubusercontent.com/tadets-hash/hcuk-umbrel-pool/main/assets/btc-pool-icon.png
 category: bitcoin
-version: "1.0.0-beta.15"
+version: "1.0.0-beta.16"
 port: 4330
 description: >-
   HashChaserUK BTC Pool ("Sortem Venor") is a self-hosted Bitcoin solo and
@@ -26,7 +26,7 @@ repo: https://github.com/tadets-hash/hcuk-umbrel-pool
 support: https://github.com/tadets-hash/hcuk-umbrel-pool/issues
 gallery: []
 releaseNotes: >-
-  v1.0.0-beta.15: Stale-burst hardening (serialized per-session job store+send, 60s retired-job stale-tolerance window, SV1 notify write-failure auto-close, template build & reject diagnostics), SV2 SetTarget grace surviving clean jobs + fresh job push after SetTarget, 200-event connection history with disconnect reasons, per-port Extranonce2 size setting (4B default / 8B for hashrate rentals), Cosmos improvements (20% smaller block, upright block height, +35% Supernova fullscreen orbit, no placeholder orbs, dual-pool local miner popovers, Rabid Mining pool links, no dead stratum links, new-block pulse, multi-port toggle filters), 24H Best Share Dashboard KPI card, 6-band Best Shares colour ladder (crimson 1T+, cyber teal 100T+), hcukOS Theme setting (Subtle / Outlined), plain-English Coinbase preview summary with shortened wallet addresses, Show More +10, Dec 2026-current month selector, and Share Health explainer.
+  v1.0.0-beta.16: One-click privacy-safe pool log download (JSON) with optional connection-events CSV, easier-to-find Connection History with event reasons, global Dismiss Celebration in fullscreen Cosmos, and a collapsible Cosmos legend for both dashboard and fullscreen.
 dependencies:
   - bitcoin
 path: ""

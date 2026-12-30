@@ -1,12 +1,18 @@
-# HashChaser Umbrel Community App Store — BTC Solo Pool (`v1.0.0-beta.15`)
+# HashChaser Umbrel Community App Store — BTC Solo Pool (`v1.0.0-beta.16`)
 
-> **Beta Pre-Release (`v1.0.0-beta.14`):** This is the initial beta pre-release of **HashChaserUK BTC Pool** (`Sortem Venor`), verified locally against Bitcoin Core `v28.1.0 -regtest` across all four Bitcoin address formats, Stratum V1 & V2, and all Trusted Family & Friends payout modes. Ready for review and controlled hardware testing before the `v1.0.0` stable tag.
+> **Beta Pre-Release (`v1.0.0-beta.16`):** This is the initial beta pre-release of **HashChaserUK BTC Pool** (`Sortem Venor`), verified locally against Bitcoin Core `v28.1.0 -regtest` across all four Bitcoin address formats, Stratum V1 & V2, and all Trusted Family & Friends payout modes. Ready for review and controlled hardware testing before the `v1.0.0` stable tag.
 
 An official-compliant **Umbrel Community App Store** repository shipping **HashChaserUK BTC Pool** — a self-hosted, single-binary Go Bitcoin solo & Trusted Family & Friends mining pool with SQLite persistence and the **Cosmos** dark-theme Web UI.
 
 ---
 
-## Features (`v1.0.0-beta.15`)
+## Features (`v1.0.0-beta.16`)
+
+### What's new in v1.0.0-beta.16
+- **Download pool log:** One click from the Dashboard Active Miners card or Settings downloads a single diagnostic JSON file. An optional CSV exports connection events. Wallet addresses are always masked; Privacy Lock also hides wallets, network addresses and block-found details.
+- **Connection History:** A shortcut at the top of the Dashboard opens Connection History, which now displays the reason for each event.
+- **Fullscreen Cosmos:** **✕ Dismiss Celebration** clears all active celebrations and stays in sync with the Dashboard.
+- **Cosmos legend:** A collapsible legend on the Dashboard and in fullscreen explains miner rings, celebrations, shields and port colours.
 
 ### What's new in `v1.0.0-beta.15`
 - **Stale-burst hardening & diagnostics:** Per-session serialized job store+send lock (no out-of-order notifies), 60-second retired-job stale-tolerance window (accepts same-prevhash retired jobs, labels previous-block shares `stale-previous-block` without ever crediting them to the new block), auto-closing SV1 sessions on notify write failure so miners reconnect cleanly, and live `diagnostics` counters (job-not-found, stale-previous-block, notify write failures, template build time).
