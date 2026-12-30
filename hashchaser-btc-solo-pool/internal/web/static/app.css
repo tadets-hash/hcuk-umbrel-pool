@@ -449,10 +449,16 @@ input:focus, select:focus { border-color: var(--org); }
   background: linear-gradient(180deg, #FDBA4D 0%, #F7931A 100%);
   transition: opacity .15s, transform .15s;
 }
-.barchart-plot .bar-fill:hover { opacity: 0.9; transform: scaleY(1.02); transform-origin: bottom; }
+.barchart-plot .bar-fill.band-1 { background: linear-gradient(180deg, #FDBA74 0%, #C2410C 100%); }
+.barchart-plot .bar-fill.band-2 { background: linear-gradient(180deg, #FB923C 0%, #EA580C 100%); }
+.barchart-plot .bar-fill.band-3 { background: linear-gradient(180deg, #FDBA4D 0%, #F7931A 100%); }
+.barchart-plot .bar-fill.band-4 { background: linear-gradient(180deg, #FEF08A 0%, #F59E0B 100%); }
+.barchart-plot .bar-fill.band-5 { background: linear-gradient(180deg, #FB7185 0%, #EF3B4D 100%); box-shadow: 0 0 8px rgba(239,59,77,.45); }
+.barchart-plot .bar-fill.band-6 { background: linear-gradient(180deg, #5EEAD4 0%, #2DD4BF 100%); box-shadow: 0 0 10px rgba(45,212,191,.55); }
+.barchart-plot .bar-fill:hover { opacity: 0.92; transform: scaleY(1.02); transform-origin: bottom; }
 .barchart-plot .bar-fill.peak {
-  background: linear-gradient(180deg, #FEF08A 0%, #FACC15 100%);
-  box-shadow: 0 0 10px rgba(250,204,21,.35);
+  outline: 1.5px solid #FEF08A;
+  box-shadow: 0 0 12px rgba(250,204,21,.5);
 }
 .barchart-plot .bar-fill.empty {
   height: 3px !important;
@@ -511,6 +517,8 @@ input:focus, select:focus { border-color: var(--org); }
 }
 .rolepill button.on[data-role="solo"] { background: rgba(247,147,26,.18); color: #FDBA4D; box-shadow: inset 0 0 0 1px rgba(247,147,26,.6); }
 .rolepill button.on[data-role="family"] { background: rgba(244,114,182,.18); color: #F9A8D4; box-shadow: inset 0 0 0 1px rgba(244,114,182,.6); }
+.rolepill button.on[data-en2="4"] { background: rgba(247,147,26,.18); color: #FDBA4D; box-shadow: inset 0 0 0 1px rgba(247,147,26,.6); }
+.rolepill button.on[data-en2="8"] { background: rgba(45,212,191,.18); color: #5EEAD4; box-shadow: inset 0 0 0 1px rgba(45,212,191,.6); }
 .badge.b-role-solo { background: rgba(247,147,26,.14); color: #FDBA4D; border: 1px solid rgba(247,147,26,.45); }
 .badge.b-role-family { background: rgba(244,114,182,.14); color: #F9A8D4; border: 1px solid rgba(244,114,182,.45); }
 .cb-kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
