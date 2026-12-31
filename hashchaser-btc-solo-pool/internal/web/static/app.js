@@ -135,6 +135,19 @@ function renderBCHMempool(mp) {
 // ==================== COIN PROFILE, SIBLING POLLING & FOCUS-SWAP ====================
 let latestSiblingTelemetry = null;
 let latestSiblingsList = [];
+
+function coinAccentFallback(coin) {
+  const c = String(coin || '').toLowerCase();
+  if (c === 'bch') return '#0AC18E';
+  if (c === 'dgb') return '#0088FF';
+  if (c === 'btc') return '#F7931A';
+  return (latestCoinProfile && latestCoinProfile.accent_hex) || '#F7931A';
+}
+function siblingAccent(s) {
+  if (s && s.accent_hex) return s.accent_hex;
+  return coinAccentFallback(s && s.coin);
+}
+
 let latestCoinProfile = { coin: 'btc', ticker: 'BTC', name: 'Bitcoin', accent_hex: '#F7931A', daa: '2016-block retarget' };
 
 function applyCoinProfile(prof, version) {
@@ -152,6 +165,19 @@ function applyCoinProfile(prof, version) {
   const ftEl = document.getElementById('footerCoinVer');
   if (ftEl) ftEl.textContent = (prof.ticker || 'BTC') + ' v' + (version || '');
 }
+
+// beta.22: the server injects this pool's coin profile into index.html, so coin colours,
+// tickers and node names are right from the first paint and stay right if a later render fails.
+(function applyBootCoin() {
+  const boot = window.HCUK_BOOT_COIN;
+  if (!boot || !boot.coin) return;
+  applyCoinProfile(boot, window.HCUK_BOOT_VERSION || '');
+  const pillTxt = document.getElementById('nodePillText');
+  if (pillTxt && boot.node_name) pillTxt.textContent = boot.node_name + ' · Connecting';
+  const netBody = document.getElementById('netCardBody');
+  if (netBody && boot.node_name) netBody.textContent = 'Syncing ' + boot.node_name + ' epoch headers…';
+  try { applyCoinLabels(null); } catch (_) {}
+})();
 
 function updatePortFilterLabels(portSpecs) {
   if (!Array.isArray(portSpecs)) return;
@@ -225,7 +251,7 @@ function renderFocusBanners() {
       el.style.setProperty('--focus-accent', homeAccent);
       el.style.display = 'flex';
       const chips = availSibs.map(s => {
-        const acc = escHtml(s.accent_hex || '#0AC18E');
+        const acc = escHtml(siblingAccent(s));
         const rigs = (s.kpis && s.kpis.active_miners) || 0;
         return '<button type="button" class="fb-chip" style="border-color:' + acc + '66" onclick="window.HCUK_FocusSwap && window.HCUK_FocusSwap.focusSibling(\'' + escHtml(s.coin) + '\')">' +
           '<span class="fb-chip-dot" style="background:' + acc + '"></span>' +
@@ -242,12 +268,12 @@ function renderFocusBanners() {
       return;
     }
 
-    let accent = '#0AC18E';
+    let accent = (latestCoinProfile && latestCoinProfile.accent_hex) || '#F7931A';
     let title = '';
     let meta = '';
     const activeCoin = (snap.mode === 'sibling' && snap.sibling) ? snap.sibling.coin : '';
     if (snap.mode === 'sibling' && snap.sibling) {
-      accent = snap.sibling.accent_hex || '#0AC18E';
+      accent = siblingAccent(snap.sibling);
       title = 'Viewing hcukPOOL ' + escHtml(snap.sibling.ticker) + ' (Live)';
       const h = (snap.sibling.node && snap.sibling.node.height) ? ('Block #' + Number(snap.sibling.node.height).toLocaleString()) : '';
       const rigs = (snap.sibling.kpis && snap.sibling.kpis.active_miners) || 0;
@@ -260,7 +286,7 @@ function renderFocusBanners() {
       meta = devs.length + ' local LAN miner' + (devs.length === 1 ? '' : 's');
     }
     const otherChips = availSibs.filter(s => s.coin !== activeCoin).map(s => {
-      const acc = escHtml(s.accent_hex || '#0AC18E');
+      const acc = escHtml(siblingAccent(s));
       return '<button type="button" class="fb-chip" style="border-color:' + acc + '66" onclick="window.HCUK_FocusSwap && window.HCUK_FocusSwap.focusSibling(\'' + escHtml(s.coin) + '\')">' +
         '<span class="fb-chip-dot" style="background:' + acc + '"></span>⇄ ' + escHtml(s.ticker) +
       '</button>';
@@ -698,13 +724,14 @@ async function loadDashboard() {
     document.getElementById('luckLatency').textContent = (sh.avg_latency_ms || 0).toFixed(2) + ' ms';
 
     // Update Near-Miss Hall of Fame, Nixie Odometer & Effort Dial, Roaming, Slow Builds, System Health
+    // beta.22: declare settings BEFORE the tier-3 renderers use it (beta.21 hit a temporal-dead-zone ReferenceError here).
+    const st = d.settings || {};
     renderNearMissHallOfFame(d.near_misses || []);
     updateNixieAndEffort(k.session_hashes || 0, k.pool_hashrate_hps || 0, k.effort_pct || 0, st);
     renderRoamingAndSlowBuilds(d.roaming_events || [], d.slow_template_builds || []);
     renderSystemHealth(d.system_health, st);
 
     // Update Cosmos canvas state
-    const st = d.settings || {};
     if (st.hcukos_theme) applyHcukOSTheme(st.hcukos_theme);
     window.HCUK_CosmosState = {
       height: d.node.height,
@@ -755,13 +782,13 @@ async function loadDashboard() {
     updateLanScanStatusLine(d.lan_scan_status);
     const fsPorts = document.getElementById('fsPortsBanner');
     if (fsPorts) {
-      const pColors = { Spark: '#38BDF8', Orbit: '#F7931A', Supernova: '#A855F7', SV2: '#22C55E', Family: '#F472B6' };
+      const pColors = { Spark: '#38BDF8', Orbit: (latestCoinProfile && latestCoinProfile.accent_hex) || '#F7931A', Supernova: '#A855F7', SV2: '#22C55E', Family: '#F472B6' };
       const counts = {};
       (d.miners || []).forEach(m => { counts[m.port_name] = (counts[m.port_name] || 0) + 1; });
       fsPorts.innerHTML = (d.port_specs || []).map(ps => {
         const on = d.ports && d.ports[ps.name];
         const cnt = counts[ps.name] || 0;
-        const col = on ? (pColors[ps.name] || '#F7931A') : '#64748B';
+        const col = on ? (pColors[ps.name] || ((latestCoinProfile && latestCoinProfile.accent_hex) || '#F7931A')) : '#64748B';
         const role = ((d.port_roles || []).find(x => x.name === ps.name) || {}).role;
         return '<span class="fs-port-pill' + (on ? '' : ' off') + '">' +
           '<i class="fs-port-dot" style="background:' + col + '"></i>' +
@@ -1233,7 +1260,7 @@ function renderConnectGuide() {
       '<div style="display:flex;justify-content:space-between;align-items:center">' +
         '<span class="orb" style="font-size:16px">' + portLabel(c.name) + '</span>' +
         roleBadge(role) + (c.name === recName ? '<span class="badge b-orbit rec-badge">★ Recommended</span>' : '') +
-        '<span class="badge ' + (on ? 'b-sv2' : 'b-off') + '">' + (on ? '● ON' : '○ CLOSED') + '</span>' +
+        '<span class="badge ' + (on ? 'b-on' : 'b-off') + '">' + (on ? '● ON' : '○ CLOSED') + '</span>' +
       '</div>' +
       '<div class="orb" style="font-size:24px;margin:8px 0">:' + c.port + '</div>' +
       '<div class="muted" style="font-size:12px;margin-bottom:4px"><b>Best for:</b> ' + c.best + '</div>' +
@@ -1257,8 +1284,8 @@ function renderConnectGuide() {
 
 function renderFwTab(fw) {
   const host = window.location.hostname || 'umbrel.local';
-  const coin = (coinProfile && coinProfile.coin) || 'btc';
-  const addrEx = (coinProfile && coinProfile.address_example) || (coin === 'dgb' ? 'dgb1qYourDigiByteAddress' : (coin === 'bch' ? 'bitcoincash:qYourBitcoinCashAddress' : 'bc1qYourBitcoinAddress'));
+  const coin = (latestCoinProfile && latestCoinProfile.coin) || 'btc';
+  const addrEx = (latestCoinProfile && latestCoinProfile.address_example) || (coin === 'dgb' ? 'dgb1qYourDigiByteAddress' : (coin === 'bch' ? 'bitcoincash:qYourBitcoinCashAddress' : 'bc1qYourBitcoinAddress'));
   const antEx = coin === 'dgb' ? 'dgb1pYourTaprootAddress' : (coin === 'bch' ? 'bitcoincash:qYourBitcoinCashAddress' : 'bc1pYourTaprootAddress');
   const fmtHint = coin === 'dgb'
     ? '(supports D…, S…, dgb1q…, dgb1p…).'
@@ -1400,7 +1427,7 @@ async function loadSettings() {
 
   const pBadge = document.getElementById('privStatusBadge');
   pBadge.textContent = d.privacy_locked ? 'ON' : 'OFF';
-  pBadge.className = 'badge ' + (d.privacy_locked ? 'b-sv2' : 'b-off');
+  pBadge.className = 'badge ' + (d.privacy_locked ? 'b-on' : 'b-off');
 
   syncFamilyUI();
   updateTagCounter();
@@ -2027,7 +2054,7 @@ function renderSwitchTelemetry(tele, rejectReasons) {
   if (badge) {
     if (tele.zmq_connected) {
       badge.textContent = '⚡ ZMQ LIVE';
-      badge.className = 'badge b-sv2';
+      badge.className = 'badge b-on';
     } else if (tele.longpoll_active) {
       badge.textContent = '↻ LONGPOLL';
       badge.className = 'badge b-spark';

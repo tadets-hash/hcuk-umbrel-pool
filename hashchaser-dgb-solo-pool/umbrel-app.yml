@@ -4,7 +4,7 @@ name: HashChaserUK DGB Pool
 tagline: Self-hosted DigiByte (SHA256d) solo & Trusted Pool Payout mining pool with Cosmos UI
 icon: https://raw.githubusercontent.com/tadets-hash/hcuk-umbrel-pool/main/assets/dgb-pool-icon.png
 category: bitcoin
-version: "1.0.0-beta.4"
+version: "1.0.0-beta.5"
 port: 4350
 description: >-
   HashChaserUK DGB Pool ("Sortem Venor") is a self-hosted DigiByte (DGB, SHA256d algo)
@@ -32,6 +32,7 @@ repo: https://github.com/tadets-hash/hcuk-umbrel-pool
 support: https://github.com/tadets-hash/hcuk-umbrel-pool/issues
 gallery: []
 releaseNotes: >-
+  v1.0.0-beta.5: Fixes the dashboard regression from beta.4. A settings value was read before it was declared, so the dashboard stopped mid-render and the main Cosmos view fell back to the Bitcoin cube and an hcukPOOL BTC switcher pill. Active Miners, Difficulty Adjustment, Template Switch Speed and System Health did not fill in. The Connect guide also failed because it referenced an undefined coin profile. Empty Cosmos state now starts as DigiByte. Settings toggles, the node status pill, ON badges and menu accents follow DigiByte blue #0088FF.
   v1.0.0-beta.4: New Year release across all three pools. Fixes "0 miners notified" on new-block pulses, DGB setup steps showing dgb1q/D.../S... instead of bc1q, 6-decimal cube fees and Total Won (no "sats"), coin-prefixed UTC export filenames, and per-device fleet power (grouped by IP so split rigs like Tabit count once, with live hcukOS/AxeOS/Nano 3S and Thor OS power readings plus manual override). DigiByte Blue (#0088FF) new-block pulses and accents, Pure Space fully hides the pool-switcher pill, and sibling-view cubes show the viewed coin's own reward, fees, ticker, and colour. Adds Near-Miss meteors and Hall of Fame (>1% diff), ambient Cosmos meteors (including Pure Space), Nixie hashes-tried odometer and effort dial, silent-by-default Sound System (Supernova A/B, whoosh, sonar ping OFF by default on DGB, PB swell, custom upload, quiet hours), standalone host System Health card with sparklines, per-miner job-switch lag, coin-aware DGB stale baseline, miner roaming/failover events, slow-template-build log, and Session/Lifetime share labels.
   v1.0.0-beta.3: Fixes BCH and DGB pools not discovering the BTC pool. Sibling summaries are now refreshed in the background, and discovery allows more time for a response.
   v1.0.0-beta.2: Hotfix restores Cosmos rendering and lets the DGB pool discover both BTC and BCH. The switcher lists every other installed pool. Shared controls such as the Cosmos (All) filter and the syncing node chip now use DigiByte blue instead of Bitcoin orange.

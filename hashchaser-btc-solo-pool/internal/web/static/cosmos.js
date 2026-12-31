@@ -17,6 +17,13 @@
   const nearMissMeteors = [];
   let ambientMeteorTimer = 1.8;
 
+
+  function coinAccent(coin) {
+    const c = String(coin || '').toLowerCase();
+    if (c === 'dgb') return '#0088FF';
+    if (c === 'bch') return '#0AC18E';
+    return '#F7931A';
+  }
   function activeAccentHex(st) {
     const coin = (st && st.coin_profile && st.coin_profile.coin) || 'btc';
     if (st && st.coin_profile && st.coin_profile.accent_hex) return st.coin_profile.accent_hex;
@@ -175,7 +182,7 @@
     const slot = slotIdx || 0;
     const x = (slot === 0 ? Math.max(84, W - (fullscreen ? 128 : 88)) : Math.min(W - 84, fullscreen ? 128 : 88)) + driftX * 0.45;
     const y = (fullscreen ? 132 : 76) + driftY * 0.45;
-    const accent = clusterInfo.accent || '#0AC18E';
+    const accent = clusterInfo.accent || coinAccent(clusterInfo.coin);
     const baseR = fullscreen ? 26 : 19;
     const hovered = ptr && Math.hypot(ptr.x - x, ptr.y - y) <= baseR + 22;
 
@@ -1138,7 +1145,7 @@
         difficulty: (sibData.node && sibData.node.difficulty) || 0,
         best_share: (sibData.kpis && sibData.kpis.pool_best_share) || 0,
         port_filter: 'all',
-        coin_profile: { coin: sibData.coin, ticker: sibData.ticker, accent_hex: sibData.accent_hex || '#0AC18E' }
+        coin_profile: { coin: sibData.coin, ticker: sibData.ticker, accent_hex: sibData.accent_hex || coinAccent(sibData.coin) }
       });
     } else if (focusState.mode === 'external' && focusState.extTarget) {
       const extMiners = (focusState.extTarget.devs || []).map((d, i) => ({
@@ -1163,7 +1170,7 @@
         drawNativeCluster(ctx, W, H, {
           coin: s.coin,
           ticker: s.ticker || 'BCH',
-          accent: s.accent_hex || '#0AC18E',
+          accent: s.accent_hex || coinAccent(s.coin),
           minerCount: (s.kpis && s.kpis.active_miners) || (s.miners || []).length,
           hashrateHPS: (s.kpis && s.kpis.total_hashrate_hps) || 0
         }, 'sibling-cluster', hits, ptr, fullscreen, isPure, fsLabelsOff, driftX, driftY, idx);
@@ -1183,7 +1190,7 @@
         drawNativeCluster(ctx, W, H, {
           coin: otherSib.coin,
           ticker: otherSib.ticker,
-          accent: otherSib.accent_hex || '#0088FF',
+          accent: otherSib.accent_hex || coinAccent(otherSib.coin),
           minerCount: (otherSib.kpis && otherSib.kpis.active_miners) || (otherSib.miners || []).length,
           hashrateHPS: (otherSib.kpis && otherSib.kpis.total_hashrate_hps) || 0
         }, 'sibling-cluster', hits, ptr, fullscreen, isPure, fsLabelsOff, driftX, driftY, 1);
@@ -1946,6 +1953,7 @@
 
   window.HCUK_CosmosState = {
     height: 0,
+    coin_profile: (window.HCUK_BOOT_COIN && window.HCUK_BOOT_COIN.coin) ? window.HCUK_BOOT_COIN : undefined,
     subsidy_sats: 0,
     fees_sats: 0,
     difficulty: 0,

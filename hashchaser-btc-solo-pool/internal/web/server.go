@@ -96,7 +96,13 @@ func NewServer(cfg config.Config, db *storage.DB, engine *stratum.PoolEngine, sc
 		w.WriteHeader(http.StatusNoContent)
 	})
 	fileServer := http.FileServer(http.FS(sub))
+	indexHTML, indexErr := fs.ReadFile(sub, "index.html")
+	if indexErr != nil {
+		log.Fatalf("embed index.html: %v", indexErr)
+	}
 	mux.Handle("/", fileServer)
+	mux.HandleFunc("/{$}", s.serveIndex(indexHTML))
+	mux.HandleFunc("/index.html", s.serveIndex(indexHTML))
 
 	var handler http.Handler = mux
 	if (cfg.EffectiveCoin() == config.CoinBCH || cfg.EffectiveCoin() == config.CoinDGB) && scanner != nil {
