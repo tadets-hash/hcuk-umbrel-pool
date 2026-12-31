@@ -82,7 +82,10 @@ type sv1Session struct {
 	rejected        int64
 	stale           int64
 	latencySumMs    float64
-	latencyCount    int64
+	latencyCount       int64
+	lastSwitchedHeight int64
+	lastSwitchLagMs    float64
+	avgSwitchLagMs     float64
 	recentShares    []shareWindowItem
 	lastVarDiffAt   time.Time
 	sharesSinceVD   int
@@ -690,6 +693,18 @@ func (s *sv1Session) handleSubmit(req sv1Request) {
 	s.latencyCount++
 	s.recentShares = append(s.recentShares, shareWindowItem{ts: recvAt, diff: creditedDiff})
 	s.sharesSinceVD++
+	if blkH, blkAt := s.engine.lastNewBlockInfo(); blkH > 0 && job.template != nil && job.template.Height == blkH && s.lastSwitchedHeight != blkH && !blkAt.IsZero() {
+		lagMs := float64(recvAt.Sub(blkAt).Microseconds()) / 1000.0
+		if lagMs >= 0 && lagMs < 120000 {
+			s.lastSwitchedHeight = blkH
+			s.lastSwitchLagMs = math.Round(lagMs*10) / 10
+			if s.avgSwitchLagMs == 0 {
+				s.avgSwitchLagMs = s.lastSwitchLagMs
+			} else {
+				s.avgSwitchLagMs = math.Round((s.avgSwitchLagMs*0.8+s.lastSwitchLagMs*0.2)*10) / 10
+			}
+		}
+	}
 	s.mu.Unlock()
 
 	_ = s.engine.db.RecordShare(storage.ShareInput{
@@ -707,12 +722,15 @@ func (s *sv1Session) handleSubmit(req sv1Request) {
 
 	s.sendResult(req.ID, true, nil)
 
+	pctOfDiff, isNearMiss := s.engine.onAcceptedShare(worker, s.portSpec.Name, shareDiff, recvAt)
 	s.engine.emit(LiveEvent{
 		Type: "share",
 		Payload: map[string]any{
-			"worker":     worker,
-			"port":       s.portSpec.Name,
-			"share_diff": shareDiff,
+			"worker":       worker,
+			"port":         s.portSpec.Name,
+			"share_diff":   shareDiff,
+			"pct_of_diff":  pctOfDiff,
+			"is_near_miss": isNearMiss,
 		},
 	})
 
@@ -970,7 +988,9 @@ func (s *sv1Session) snapshot(now time.Time) MinerSnapshot {
 		Accepted:     s.accepted,
 		Rejected:     s.rejected,
 		Stale:        s.stale,
-		AvgLatencyMs: avgLat,
+		AvgLatencyMs:    avgLat,
+		LastSwitchLagMs: s.lastSwitchLagMs,
+		AvgSwitchLagMs:  s.avgSwitchLagMs,
 		ConnectedAt:  s.connectedAt.Unix(),
 		LastShareAt:  s.lastShareAt.Unix(),
 		Online:       s.authorized,

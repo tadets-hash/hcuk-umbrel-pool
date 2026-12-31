@@ -670,15 +670,38 @@ async function loadDashboard() {
       document.getElementById('kpiOdds').textContent = '—';
     }
     document.getElementById('kpiPower').innerHTML = Math.round(k.fleet_watts) + ' <small>W</small> · £' + (k.daily_cost_gbp || 0).toFixed(2) + '<small>/d</small>';
-    document.getElementById('kpiTariff').textContent = 'At £' + (k.electricity_rate || 0.225).toFixed(3) + ' / kWh';
+    const fp = k.fleet_power;
+    let fpTag = 'At £' + (k.electricity_rate || 0.225).toFixed(3) + ' / kWh';
+    if (fp && fp.device_count > 0) {
+      const parts = [];
+      if (fp.measured_count > 0) parts.push(fp.measured_count + ' live');
+      if (fp.manual_count > 0) parts.push(fp.manual_count + ' manual');
+      if (fp.estimated_count > 0) parts.push(fp.estimated_count + ' est');
+      fpTag = fp.device_count + ' device' + (fp.device_count === 1 ? '' : 's') + ' (' + parts.join(', ') + ') · £' + (k.electricity_rate || 0.225).toFixed(3) + '/kWh';
+    }
+    document.getElementById('kpiTariff').textContent = fpTag;
 
     const sh = k.share_health;
-    document.getElementById('kpiShareHealth').innerHTML = (sh.accepted_pct || 100).toFixed(1) + '% <small>accepted</small>';
+    const staleNormalMax = (d.coin_profile && d.coin_profile.stale_normal_max_pct) || (coinTicker() === 'DGB' ? 3.0 : 0.1);
+    const staleWarn = (d.coin_profile && d.coin_profile.stale_warn_pct) || (coinTicker() === 'DGB' ? 4.5 : 0.5);
+    const stPct = sh.stale_pct || 0;
+    const staleStatus = stPct <= staleNormalMax ? 'Normal' : (stPct <= staleWarn ? 'Watch' : 'High');
+    document.getElementById('kpiShareHealth').innerHTML = (sh.accepted_pct || 100).toFixed(1) + '% <small>accepted (Session)</small>';
     document.getElementById('kpiShareMeta').textContent =
-      (sh.stale_pct || 0).toFixed(1) + '% stale · ' + (sh.shares_per_min || 0).toFixed(1) + ' sh/m · ' + (sh.avg_latency_ms || 0).toFixed(1) + ' ms';
+      stPct.toFixed(1) + '% stale (' + staleStatus + (coinTicker() === 'DGB' ? ' · 15s DGB' : '') + ') · ' + (sh.shares_per_min || 0).toFixed(1) + ' sh/m · ' + (sh.avg_latency_ms || 0).toFixed(1) + ' ms';
 
-    document.getElementById('luckCounts').textContent = sh.accepted + ' / ' + sh.rejected + ' / ' + sh.stale;
+    const sessSh = k.session_shares || { accepted: sh.accepted, rejected: sh.rejected, stale: sh.stale };
+    const lifeSh = k.lifetime_shares || sessSh;
+    document.getElementById('luckCounts').textContent = sessSh.accepted + ' / ' + sessSh.rejected + ' / ' + sessSh.stale;
+    const lifeEl = document.getElementById('luckLifetimeCounts');
+    if (lifeEl) lifeEl.textContent = 'Lifetime: ' + (lifeSh.accepted || 0).toLocaleString() + ' / ' + (lifeSh.rejected || 0).toLocaleString() + ' / ' + (lifeSh.stale || 0).toLocaleString();
     document.getElementById('luckLatency').textContent = (sh.avg_latency_ms || 0).toFixed(2) + ' ms';
+
+    // Update Near-Miss Hall of Fame, Nixie Odometer & Effort Dial, Roaming, Slow Builds, System Health
+    renderNearMissHallOfFame(d.near_misses || []);
+    updateNixieAndEffort(k.session_hashes || 0, k.pool_hashrate_hps || 0, k.effort_pct || 0, st);
+    renderRoamingAndSlowBuilds(d.roaming_events || [], d.slow_template_builds || []);
+    renderSystemHealth(d.system_health, st);
 
     // Update Cosmos canvas state
     const st = d.settings || {};
@@ -697,6 +720,7 @@ async function loadDashboard() {
       lan_peers: d.lan_peers || [],
       pool_link_overrides: st.pool_link_overrides || [],
       privacy_locked: !!d.privacy_locked,
+      near_misses_24h: d.near_misses_24h || [],
       visuals: {
         cosmos_object_style: st.cosmos_object_style || 'auto',
         cosmos_worker_labels: st.cosmos_worker_labels || 'always',
@@ -707,6 +731,8 @@ async function loadDashboard() {
         cosmos_cube_motion: st.cosmos_cube_motion || 'rotating',
         cosmos_distant_group: st.cosmos_distant_group || 'pool',
         cosmos_burn_in_drift: st.cosmos_burn_in_drift !== false,
+        cosmos_ambient_meteors: st.cosmos_ambient_meteors !== false,
+        cosmos_meteor_freq: st.cosmos_meteor_freq || 'normal',
         cosmos_miner_pb_duration: st.cosmos_miner_pb_duration || '1h',
         cosmos_pool_pb_duration: st.cosmos_pool_pb_duration || '4h',
         cosmos_focus_timeout: st.cosmos_focus_timeout || '30m',
@@ -750,7 +776,7 @@ async function loadDashboard() {
     // Active Miners table
     const mb = document.getElementById('activeMinersBody');
     if (!d.miners || d.miners.length === 0) {
-      mb.innerHTML = '<tr><td colspan="5" class="muted" style="text-align:center;padding:22px">No miners connected on this filter yet</td></tr>';
+      mb.innerHTML = '<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">No miners connected on this filter yet</td></tr>';
     } else {
       const nowSec = Math.floor(Date.now() / 1000);
       mb.innerHTML = d.miners.map(m => {
@@ -759,7 +785,8 @@ async function loadDashboard() {
           '<td><b>' + m.worker + '</b> <span class="mono dim" style="font-size:11px">' + m.short_address + '</span><br><span class="dim" style="font-size:10.5px">' + (m.user_agent || m.address_type) + '</span></td>' +
           '<td>' + portBadge(m.port_name) + '</td>' +
           '<td class="mono">' + fmtHashrate(m.hashrate_hps) + ((m.hashrate_hps <= 0 && ((m.stale || 0) + (m.rejected || 0) > 0)) ? ' <span class="badge b-off" style="font-size:9.5px" title="Submitting shares, none accepted in last 10m">no accepted</span>' : '') + '</td>' +
-          '<td class="mono" style="font-size:11.5px"><span class="grn">' + m.accepted + '</span>/<span style="color:var(--red)">' + m.rejected + '</span>/<span class="org">' + m.stale + '</span> · ' + (m.avg_latency_ms || 0).toFixed(1) + 'ms</td>' +
+          '<td class="mono" style="font-size:11.5px"><span class="ticker-accent">' + m.accepted + '</span>/<span style="color:var(--red)">' + m.rejected + '</span>/<span class="org">' + m.stale + '</span> · ' + (m.avg_latency_ms || 0).toFixed(1) + 'ms</td>' +
+          '<td class="mono muted" style="font-size:11.5px" title="Time from new-block broadcast to first share on new job">' + (m.avg_switch_lag_ms > 0 ? Math.round(m.avg_switch_lag_ms) + 'ms' : '—') + '</td>' +
           '<td class="mono muted">' + up + '</td>' +
           '</tr>';
       }).join('');
@@ -1078,7 +1105,7 @@ async function loadBlocks() {
   const lockBtn = document.getElementById('btnLockBlocksNow');
   if (lockBtn) lockBtn.style.display = d.privacy_enabled ? 'inline-flex' : 'none';
   document.getElementById('blkCount').innerHTML = (d.count || 0) + ' <small>blocks</small>';
-  document.getElementById('blkTotalBTC').innerHTML = (d.total_btc || 0).toFixed(4) + ' <small>' + coinTicker() + '</small>';
+  document.getElementById('blkTotalBTC').innerHTML = (d.total_btc || 0).toFixed(6) + ' <small>' + coinTicker() + '</small>';
   document.getElementById('blkTotalGBP').innerHTML = '£' + Number(d.total_gbp || 0).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' <small>GBP</small>';
 
   const tb = document.getElementById('blocksTableBody');
@@ -1095,7 +1122,7 @@ async function loadBlocks() {
   tb.innerHTML = rows.map(b => {
     const dt = new Date(b.found_at * 1000).toISOString().replace('T', ' ').slice(0, 16) + ' GMT';
     const sub = (b.subsidy_sats / 1e8).toFixed(8);
-    const fee = (b.fees_sats / 1e8).toFixed(4);
+    const fee = (b.fees_sats / 1e8).toFixed(6);
     const matCls = b.mature ? 'pbar mature' : 'pbar';
     const matTxt = b.mature ? '<span class="grn">100/100 Mature</span>' : '<span class="org">' + b.confirmations + '/100 Confirming</span>';
     return '<tr>' +
@@ -1230,17 +1257,23 @@ function renderConnectGuide() {
 
 function renderFwTab(fw) {
   const host = window.location.hostname || 'umbrel.local';
+  const coin = (coinProfile && coinProfile.coin) || 'btc';
+  const addrEx = (coinProfile && coinProfile.address_example) || (coin === 'dgb' ? 'dgb1qYourDigiByteAddress' : (coin === 'bch' ? 'bitcoincash:qYourBitcoinCashAddress' : 'bc1qYourBitcoinAddress'));
+  const antEx = coin === 'dgb' ? 'dgb1pYourTaprootAddress' : (coin === 'bch' ? 'bitcoincash:qYourBitcoinCashAddress' : 'bc1pYourTaprootAddress');
+  const fmtHint = coin === 'dgb'
+    ? '(supports D…, S…, dgb1q…, dgb1p…).'
+    : (coin === 'bch' ? '(CashAddr bitcoincash:q… / p… or Legacy 1… / 3…).' : '(supports 1…, 3…, bc1q…, bc1p…).');
   const map = {
     hcukos: '<p><b>1.</b> Open your miner web UI → <b>Pool Settings</b>.</p>' +
       '<p><b>2.</b> Stratum URL: <code class="mono org">' + host + '</code> · Port: <code class="mono org">' + (coinPort('Orbit') || 4333) + '</code> (Orbit) or <code class="mono org">' + (coinPort('Spark') || 4331) + '</code> (Spark).</p>' +
-      '<p><b>3.</b> Stratum User: <code class="mono org">' + (isBCH() ? 'bitcoincash:qYourBitcoinCashAddress.Tabit</code> (CashAddr bitcoincash:q… / p… or Legacy 1… / 3…).' : 'bc1qYourBitcoinAddress.Tabit</code> (supports 1…, 3…, bc1q…, bc1p…).') + '</p>' +
+      '<p><b>3.</b> Stratum User: <code class="mono org">' + escHtml(addrEx) + '.Tabit</code> ' + fmtHint + '</p>' +
       '<p><b>4.</b> Password: <code class="mono">x</code> → Save &amp; Restart.</p>',
     avalon: '<p><b>1.</b> Open Avalon / Nano 3S dashboard → <b>Pool Configuration</b>.</p>' +
       '<p><b>2.</b> Pool 1 URL: <code class="mono org">stratum+tcp://' + host + ':' + (coinPort('Orbit') || 4333) + '</code>.</p>' +
-      '<p><b>3.</b> Worker: <code class="mono org">' + (isBCH() ? 'bitcoincash:qYourBitcoinCashAddress.ThetaOrionis' : 'bc1qYourBitcoinAddress.ThetaOrionis') + '</code> · Password: <code class="mono">x</code>.</p>',
+      '<p><b>3.</b> Worker: <code class="mono org">' + escHtml(addrEx) + '.ThetaOrionis</code> · Password: <code class="mono">x</code>.</p>',
     antminer: '<p><b>1.</b> Open Antminer / Whatsminer → <b>Miner Configuration</b>.</p>' +
       '<p><b>2.</b> Pool URL: <code class="mono org">stratum+tcp://' + host + ':' + (coinPort('Orbit') || 4333) + '</code> (or <code class="mono">:' + (coinPort('Supernova') || 4335) + '</code> for PH/s rigs).</p>' +
-      '<p><b>3.</b> Worker: <code class="mono org">' + (isBCH() ? 'bitcoincash:qYourBitcoinCashAddress.Antares' : 'bc1pYourTaprootAddress.Antares') + '</code> · Password: <code class="mono">x</code>.</p>'
+      '<p><b>3.</b> Worker: <code class="mono org">' + escHtml(antEx) + '.Antares</code> · Password: <code class="mono">x</code>.</p>'
   };
   document.getElementById('fwGuideContent').innerHTML = map[fw] || map.hcukos;
 }
@@ -1334,6 +1367,15 @@ async function loadSettings() {
   if (fsEl) fsEl.value = s.cosmos_focus_scope || 'native';
   const fbsEl = document.getElementById('setCosmosFocusBannerStyle');
   if (fbsEl) fbsEl.value = s.cosmos_focus_banner_style === 'bar' ? 'bar' : 'pill';
+  const ambEl = document.getElementById('setCosmosAmbientMeteors');
+  if (ambEl) ambEl.value = s.cosmos_ambient_meteors === false ? 'off' : 'on';
+  const mfEl = document.getElementById('setCosmosMeteorFreq');
+  if (mfEl) mfEl.value = s.cosmos_meteor_freq || 'normal';
+  const nxEl = document.getElementById('setShowNixieOdometer');
+  if (nxEl) nxEl.value = s.show_nixie_odometer === false ? 'off' : 'on';
+  const shEl = document.getElementById('setShowSystemHealth');
+  if (shEl) shEl.value = s.show_system_health === false ? 'off' : 'on';
+  renderSoundSettingsUI();
   const suEl = document.getElementById('setSiblingPoolURL');
   if (suEl) suEl.value = s.sibling_pool_url || '';
   const thEl = document.getElementById('setHcukOSTheme');
@@ -1466,6 +1508,10 @@ async function saveSettings() {
     cosmos_focus_timeout: (document.getElementById('setCosmosFocusTimeout') || {}).value || '30m',
     cosmos_focus_scope: (document.getElementById('setCosmosFocusScope') || {}).value || 'native',
     cosmos_focus_banner_style: (document.getElementById('setCosmosFocusBannerStyle') || {}).value || 'pill',
+    cosmos_ambient_meteors: ((document.getElementById('setCosmosAmbientMeteors') || {}).value || 'on') !== 'off',
+    cosmos_meteor_freq: ((document.getElementById('setCosmosMeteorFreq') || {}).value || 'normal'),
+    show_nixie_odometer: ((document.getElementById('setShowNixieOdometer') || {}).value || 'on') !== 'off',
+    show_system_health: ((document.getElementById('setShowSystemHealth') || {}).value || 'on') !== 'off',
     sibling_pool_url: ((document.getElementById('setSiblingPoolURL') || {}).value || '').trim(),
     hcukos_theme: (document.getElementById('setHcukOSTheme') || {}).value || 'subtle',
     lan_scan_cidr: document.getElementById('setLanScanCIDR').value.trim(),
@@ -1530,18 +1576,27 @@ function connectWS() {
     ws.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data);
-        if (msg.type === 'share' && window.HCUK_TriggerShareSpark) {
+        if (msg.type === 'share') {
           const p = msg.payload || {};
-          window.HCUK_TriggerShareSpark(p.port, p.worker, p.share_diff);
+          if (window.HCUK_TriggerShareSpark) window.HCUK_TriggerShareSpark(p.port, p.worker, p.share_diff);
+          if (p.is_near_miss && window.HCUK_TriggerNearMiss) window.HCUK_TriggerNearMiss(p);
+          if (lastDash && lastDash.kpis && p.share_diff > (lastDash.kpis.pool_best_share || 0) && window.HCUK_Sound) {
+            window.HCUK_Sound.play('personal_best');
+          }
         }
         if (msg.type === 'template') {
           const p = msg.payload || {};
+          if (p.clients_notified == null) {
+            p.clients_notified = (lastDash && lastDash.switch_telemetry && lastDash.switch_telemetry.clients_notified) || (lastDash && lastDash.kpis && lastDash.kpis.online_miners) || 0;
+          }
           if (window.HCUK_TriggerNewBlockPulse) window.HCUK_TriggerNewBlockPulse(p);
+          if (window.HCUK_Sound) window.HCUK_Sound.play('new_block');
           if (currentPage === 'dashboard') loadDashboard();
         }
         if (msg.type === 'block' || msg.type === 'block_found') {
           const p = msg.payload || {};
           if (window.HCUK_TriggerBlockFound) window.HCUK_TriggerBlockFound(p);
+          if (window.HCUK_Sound) window.HCUK_Sound.play('block_found');
           toast((p.is_test ? '⚡ [TEST] BLOCK FOUND! ' : '🎉 BLOCK FOUND! ') + 'Height #' + Number(p.height || 0).toLocaleString());
           loadDashboard();
           if (currentPage === 'blocks') loadBlocks();
@@ -2152,3 +2207,264 @@ function renderBCHNetworkCard(s, body) {
       '</div>';
   }
 }
+
+
+// ==================== TIER 3 HELPERS: NEAR-MISS, NIXIE, SYSTEM HEALTH, ROAMING, SOUND ====================
+function renderNearMissHallOfFame(list) {
+  const strip = document.getElementById('nearMissStrip');
+  const chips = document.getElementById('nearMissChips');
+  if (!strip || !chips) return;
+  if (!Array.isArray(list) || list.length === 0) {
+    strip.style.display = 'none';
+    return;
+  }
+  strip.style.display = '';
+  const sub = document.getElementById('nearMissSub');
+  if (sub) sub.textContent = list.length + ' near-miss' + (list.length === 1 ? '' : 'es') + ' recorded';
+  chips.innerHTML = list.slice(0, 8).map(nm => {
+    const dt = nm.ts ? new Date(nm.ts * 1000).toISOString().slice(5, 16).replace('T', ' ') + ' UTC' : '';
+    return '<span class="nearmiss-chip" title="Share ' + fmtDiff(nm.share_diff) + ' at #' + (nm.height || 0) + ' (' + dt + ')">' +
+      '<span class="nm-pct">' + Number(nm.pct_of_diff || 0).toFixed(1) + '%</span>' +
+      '<span>' + escHtml(nm.worker || 'Miner') + '</span>' +
+      '<span class="dim mono" style="font-size:10.5px">' + fmtDiff(nm.share_diff) + '</span>' +
+      '</span>';
+  }).join('');
+}
+
+let nixieBaseHashes = 0;
+let nixieBaseTime = Date.now();
+let nixieRateHPS = 0;
+
+function formatNixieHashes(h) {
+  if (!h || h <= 0) return '000000000';
+  if (h >= 1e18) return (h / 1e18).toFixed(3) + 'E';
+  if (h >= 1e15) return (h / 1e15).toFixed(3) + 'P';
+  if (h >= 1e12) return (h / 1e12).toFixed(3) + 'T';
+  if (h >= 1e9)  return (h / 1e9).toFixed(3) + 'G';
+  return Math.floor(h).toLocaleString();
+}
+
+function drawNixieTubes() {
+  const wrap = document.getElementById('nixieTubes');
+  if (!wrap) return;
+  const dtSec = Math.max(0, (Date.now() - nixieBaseTime) / 1000);
+  const est = nixieBaseHashes + nixieRateHPS * dtSec;
+  const str = formatNixieHashes(est);
+  wrap.innerHTML = str.split('').map(ch => {
+    if (ch === '.' || ch === ',') return '<span class="nixie-sep">' + ch + '</span>';
+    return '<span class="nixie-tube">' + escHtml(ch) + '</span>';
+  }).join('');
+}
+
+function updateNixieAndEffort(sessionHashes, hps, effortPct, settings) {
+  const card = document.getElementById('nixieCard');
+  if (!card) return;
+  const show = !(settings && settings.show_nixie_odometer === false);
+  card.style.display = show ? '' : 'none';
+  if (!show) return;
+  nixieBaseHashes = Math.max(nixieBaseHashes, Number(sessionHashes || 0));
+  nixieBaseTime = Date.now();
+  nixieRateHPS = Number(hps || 0);
+  drawNixieTubes();
+  const sub = document.getElementById('nixieSub');
+  if (sub) sub.textContent = hps > 0 ? ('Rolling live at ' + fmtHashrate(hps).replace(/<[^>]+>/g, '')) : 'Waiting for hashrate…';
+  const arc = document.getElementById('effortDialArc');
+  const val = document.getElementById('effortDialVal');
+  const pct = Math.max(0, Number(effortPct || 0));
+  if (val) val.textContent = pct.toFixed(1) + '%';
+  if (arc) {
+    const clamped = Math.min(100, pct) / 100;
+    const totalLen = 144.5;
+    arc.setAttribute('stroke-dashoffset', (totalLen * (1 - clamped)).toFixed(1));
+  }
+}
+setInterval(() => {
+  if (currentPage === 'dashboard' && nixieRateHPS > 0) drawNixieTubes();
+}, 1000);
+
+function renderRoamingAndSlowBuilds(roaming, slowBuilds) {
+  const rBox = document.getElementById('dashRoamingBox');
+  const rList = document.getElementById('dashRoamingList');
+  if (rBox && rList) {
+    if (Array.isArray(roaming) && roaming.length > 0) {
+      rBox.style.display = '';
+      rList.innerHTML = roaming.slice(0, 6).map(ev =>
+        '<div class="roam-item"><span>⇄ ' + escHtml(ev.summary) + '</span>' +
+        (ev.failover ? '<span class="badge-failover">FAILOVER</span>' : '') + '</div>'
+      ).join('');
+    } else {
+      rBox.style.display = 'none';
+    }
+  }
+  const sBox = document.getElementById('dashSlowBuildsBox');
+  const sList = document.getElementById('dashSlowBuildsList');
+  if (sBox && sList) {
+    if (Array.isArray(slowBuilds) && slowBuilds.length > 0) {
+      sBox.style.display = '';
+      sList.innerHTML = slowBuilds.slice(0, 6).map(sb => {
+        const tm = sb.ts ? new Date(sb.ts * 1000).toISOString().slice(11, 19) + ' UTC' : '';
+        return '<div class="slow-build-row"><span class="mono dim">' + tm + ' · ' + escHtml(sb.rpc_call || 'gbt') + '</span><span class="mono org">' + Math.round(sb.duration_ms || 0) + ' ms</span></div>';
+      }).join('');
+    } else {
+      sBox.style.display = 'none';
+    }
+  }
+}
+
+function fmtBytesGB(b) {
+  if (!b || b <= 0) return '0 GB';
+  const gb = b / (1024 * 1024 * 1024);
+  return gb >= 100 ? gb.toFixed(0) + ' GB' : gb.toFixed(1) + ' GB';
+}
+
+function renderSparklineSVG(svgId, values, color) {
+  const svg = document.getElementById(svgId);
+  if (!svg || !Array.isArray(values) || values.length < 2) return;
+  const maxV = Math.max(100, ...values);
+  const pts = values.map((v, i) => {
+    const x = (i / (values.length - 1)) * 120;
+    const y = 20 - (Math.max(0, Math.min(maxV, v)) / maxV) * 18;
+    return x.toFixed(1) + ',' + y.toFixed(1);
+  }).join(' ');
+  svg.innerHTML = '<polyline fill="none" stroke="' + color + '" stroke-width="1.6" points="' + pts + '" />';
+}
+
+function renderSystemHealth(sh, settings) {
+  const card = document.getElementById('sysHealthCard');
+  if (!card) return;
+  const show = !(settings && settings.show_system_health === false);
+  card.style.display = (show && sh && sh.available) ? '' : 'none';
+  if (!show || !sh || !sh.available) return;
+  const upEl = document.getElementById('sysHealthUptime');
+  if (upEl) upEl.textContent = 'Host up ' + fmtUptime(sh.host_uptime_sec || 0);
+  const cpuEl = document.getElementById('shCpu');
+  if (cpuEl) cpuEl.textContent = (sh.cpu_pct || 0).toFixed(1) + '%';
+  const loadEl = document.getElementById('shLoad');
+  if (loadEl) loadEl.textContent = 'Load ' + (sh.load_1 || 0).toFixed(2) + ' / ' + (sh.load_5 || 0).toFixed(2) + ' / ' + (sh.load_15 || 0).toFixed(2);
+  const memEl = document.getElementById('shMem');
+  if (memEl) memEl.textContent = (sh.mem_used_pct || 0).toFixed(0) + '%';
+  const memSub = document.getElementById('shMemSub');
+  if (memSub) memSub.textContent = fmtBytesGB(sh.mem_used_bytes) + ' used · ' + fmtBytesGB(sh.mem_free_bytes) + ' free';
+  const dEl = document.getElementById('shDisk');
+  if (dEl) dEl.textContent = (sh.disk_used_pct || 0).toFixed(0) + '%';
+  const dSub = document.getElementById('shDiskSub');
+  if (dSub) dSub.textContent = fmtBytesGB(sh.disk_used_bytes) + ' / ' + fmtBytesGB(sh.disk_total_bytes);
+
+  const tBox = document.getElementById('shTempBox');
+  if (tBox) {
+    if (sh.cpu_temp_c != null) {
+      tBox.style.display = '';
+      document.getElementById('shTemp').textContent = Number(sh.cpu_temp_c).toFixed(1) + ' °C';
+    } else {
+      tBox.style.display = 'none';
+    }
+  }
+  const gBox = document.getElementById('shGpuBox');
+  if (gBox) {
+    if (sh.gpu_name) {
+      gBox.style.display = '';
+      document.getElementById('shGpuName').textContent = sh.gpu_name;
+      document.getElementById('shGpuVal').textContent = sh.gpu_busy_pct != null ? (Number(sh.gpu_busy_pct).toFixed(0) + '%') : 'Present';
+    } else {
+      gBox.style.display = 'none';
+    }
+  }
+  const hist = Array.isArray(sh.history) ? sh.history : [];
+  renderSparklineSVG('shCpuSpark', hist.map(x => x.cpu_pct || 0), 'var(--org)');
+  renderSparklineSVG('shMemSpark', hist.map(x => x.mem_pct || 0), '#2DD4BF');
+}
+
+function renderSoundSettingsUI() {
+  if (!window.HCUK_Sound) return;
+  const cfg = window.HCUK_Sound.loadConfig();
+  const master = document.getElementById('sndMasterEnabled');
+  const qEn = document.getElementById('sndQuietEnabled');
+  const qSt = document.getElementById('sndQuietStart');
+  const qEd = document.getElementById('sndQuietEnd');
+  const rows = document.getElementById('soundEventsRows');
+  if (!rows) return;
+  if (master) master.checked = !!cfg.masterEnabled;
+  if (qEn) qEn.checked = !!cfg.quietEnabled;
+  if (qSt) qSt.value = cfg.quietStart || '22:00';
+  if (qEd) qEd.value = cfg.quietEnd || '07:00';
+
+  const meta = [
+    { key: 'meteor', label: '☄ Near-Miss Meteor', desc: 'Whoosh' },
+    { key: 'new_block', label: '⚡ New Block Sent', desc: 'Sonar ping (off by default on DGB)' },
+    { key: 'personal_best', label: '★ New Personal Best', desc: 'Space-ambient swell' },
+    { key: 'block_found', label: '🎉 Block Found', desc: 'Supernova A or B', hasPreset: true }
+  ];
+  rows.innerHTML = meta.map(m => {
+    const ev = (cfg.events && cfg.events[m.key]) || { enabled: true, volume: 0.7 };
+    const presetHtml = m.hasPreset
+      ? '<select id="sndPreset_' + m.key + '" onchange="saveSoundSettingsUI()" style="font-size:11px;padding:3px 6px">' +
+          '<option value="A"' + (ev.preset !== 'B' ? ' selected' : '') + '>Supernova A (Deep Boom)</option>' +
+          '<option value="B"' + (ev.preset === 'B' ? ' selected' : '') + '>Supernova B (Implosion → Blast)</option>' +
+        '</select>'
+      : '';
+    return '<div class="sound-row">' +
+      '<div><div style="font-size:12px;font-weight:600">' + m.label + '</div><div class="dim" style="font-size:10.5px">' + (ev.customName ? 'Custom: ' + escHtml(ev.customName) : m.desc) + '</div></div>' +
+      '<label style="font-size:11.5px;cursor:pointer"><input type="checkbox" id="sndEn_' + m.key + '"' + (ev.enabled ? ' checked' : '') + ' onchange="saveSoundSettingsUI()"> On</label>' +
+      '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+        '<input type="range" id="sndVol_' + m.key + '" min="0" max="100" value="' + Math.round((ev.volume != null ? ev.volume : 0.7) * 100) + '" onchange="saveSoundSettingsUI()" style="width:90px" />' +
+        presetHtml +
+      '</div>' +
+      '<div style="display:flex;gap:4px;flex-wrap:wrap">' +
+        '<button type="button" class="btn sm" onclick="window.HCUK_Sound.play(\'' + m.key + '\', true)">▶ Test</button>' +
+        '<label class="btn sm" style="cursor:pointer;margin:0">Upload<input type="file" accept="audio/*" style="display:none" onchange="uploadCustomSound(\'' + m.key + '\', this)" /></label>' +
+        (ev.customDataUrl ? '<button type="button" class="btn sm" onclick="resetCustomSound(\'' + m.key + '\')">Reset</button>' : '') +
+      '</div>' +
+    '</div>';
+  }).join('');
+}
+
+window.saveSoundSettingsUI = function () {
+  if (!window.HCUK_Sound) return;
+  const cfg = window.HCUK_Sound.loadConfig();
+  cfg.masterEnabled = !!((document.getElementById('sndMasterEnabled') || {}).checked);
+  cfg.quietEnabled = !!((document.getElementById('sndQuietEnabled') || {}).checked);
+  cfg.quietStart = (document.getElementById('sndQuietStart') || {}).value || '22:00';
+  cfg.quietEnd = (document.getElementById('sndQuietEnd') || {}).value || '07:00';
+  for (const k of ['meteor', 'new_block', 'personal_best', 'block_found']) {
+    if (!cfg.events[k]) cfg.events[k] = { enabled: true, volume: 0.7 };
+    const enEl = document.getElementById('sndEn_' + k);
+    const volEl = document.getElementById('sndVol_' + k);
+    const preEl = document.getElementById('sndPreset_' + k);
+    if (enEl) cfg.events[k].enabled = !!enEl.checked;
+    if (volEl) cfg.events[k].volume = Math.max(0, Math.min(1, Number(volEl.value || 70) / 100));
+    if (preEl) cfg.events[k].preset = preEl.value || 'A';
+  }
+  window.HCUK_Sound.saveConfig(cfg);
+};
+
+window.uploadCustomSound = function (eventKey, input) {
+  const file = input && input.files && input.files[0];
+  if (!file || !window.HCUK_Sound) return;
+  if (file.size > 2 * 1024 * 1024) {
+    toast('Audio file too large (max 2 MB)');
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const cfg = window.HCUK_Sound.loadConfig();
+    if (!cfg.events[eventKey]) cfg.events[eventKey] = { enabled: true, volume: 0.7 };
+    cfg.events[eventKey].customDataUrl = String(reader.result || '');
+    cfg.events[eventKey].customName = file.name;
+    window.HCUK_Sound.saveConfig(cfg);
+    renderSoundSettingsUI();
+    toast('Custom sound saved for ' + eventKey);
+  };
+  reader.readAsDataURL(file);
+};
+
+window.resetCustomSound = function (eventKey) {
+  if (!window.HCUK_Sound) return;
+  const cfg = window.HCUK_Sound.loadConfig();
+  if (cfg.events[eventKey]) {
+    cfg.events[eventKey].customDataUrl = '';
+    cfg.events[eventKey].customName = '';
+  }
+  window.HCUK_Sound.saveConfig(cfg);
+  renderSoundSettingsUI();
+  toast('Reset to built-in sound');
+};

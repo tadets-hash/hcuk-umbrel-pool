@@ -89,8 +89,40 @@
         </div>
         <div class="card kpi">
           <div class="ct">Share Health</div>
-          <div class="v grn" id="kpiShareHealth">100.0% <small>accepted</small></div>
+          <div class="v ticker-accent" id="kpiShareHealth">100.0% <small>accepted</small></div>
           <div class="sub" id="kpiShareMeta">0.0% stale · 0.0 shares/min · 0 ms</div>
+        </div>
+      </div>
+
+      <!-- Near-Miss Hall of Fame Strip (>1% of network diff) -->
+      <div class="nearmiss-strip" id="nearMissStrip" style="display:none">
+        <div class="nearmiss-head">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span class="hcuk-wordmark" style="font-size:12px"><span class="wm-hc">hc</span><span class="wm-uk">uk</span></span>
+            <span class="ct" style="margin:0;color:#2DD4BF">☄ Near-Miss Hall of Fame (&gt;1% of Network Diff)</span>
+          </div>
+          <span class="dim" style="font-size:11px" id="nearMissSub">All-time top near-misses</span>
+        </div>
+        <div class="nearmiss-chips" id="nearMissChips"></div>
+      </div>
+
+      <!-- Nixie-Tube Hashes-Tried Odometer + Block-Odds / Effort Dial -->
+      <div class="card nixie-card" id="nixieCard" style="margin-top:12px">
+        <div>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <div class="ct" style="margin:0">Session Hashes Tried</div>
+            <span class="nixie-glass-wm"><span style="color:#FFFFFF">hc</span><span style="color:#EF3B4D">uk</span></span>
+            <span class="dim" style="font-size:11px" id="nixieSub">Rolling live at fleet hashrate</span>
+          </div>
+          <div class="nixie-tubes" id="nixieTubes"></div>
+        </div>
+        <div class="effort-dial-wrap">
+          <svg class="effort-dial-svg" viewBox="0 0 120 70" aria-label="Block Effort Dial">
+            <path d="M 14 60 A 46 46 0 0 1 106 60" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="8" stroke-linecap="round"/>
+            <path id="effortDialArc" d="M 14 60 A 46 46 0 0 1 106 60" fill="none" stroke="var(--org)" stroke-width="8" stroke-linecap="round" stroke-dasharray="144.5" stroke-dashoffset="144.5"/>
+          </svg>
+          <div class="effort-dial-val" id="effortDialVal">0.0%</div>
+          <div class="dim" style="font-size:10.5px;margin-top:2px" id="effortDialSub">Block Effort</div>
         </div>
       </div>
 
@@ -155,10 +187,10 @@
               <div class="table-scroll table-wrap">
               <table>
                 <thead>
-                  <tr><th>Miner / Wallet</th><th>Port</th><th>Hashrate</th><th>Share Quality</th><th>Uptime</th></tr>
+                  <tr><th>Miner / Wallet</th><th>Port</th><th>Hashrate</th><th>Share Quality (Session)</th><th>Switch Lag</th><th>Uptime</th></tr>
                 </thead>
                 <tbody id="activeMinersBody">
-                  <tr><td colspan="5" class="muted" style="text-align:center;padding:22px">Waiting for miners to connect…</td></tr>
+                  <tr><td colspan="6" class="muted" style="text-align:center;padding:22px">Waiting for miners to connect…</td></tr>
                 </tbody>
               </table>
               <div id="backupMinersNote" class="backup-miners-note" style="display:none"></div>
@@ -182,8 +214,9 @@
             <div id="mtab-luck" style="display:none">
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:6px 0">
                 <div style="background:#0B0F18;border:1px solid var(--border);border-radius:10px;padding:12px">
-                  <div class="ct">Accepted / Rejected / Stale</div>
-                  <div class="mono" style="font-size:16px;margin-top:6px" id="luckCounts">0 / 0 / 0</div>
+                  <div class="ct">Session Shares (Acc / Rej / Stale)</div>
+                  <div class="mono" style="font-size:15px;margin-top:6px" id="luckCounts">0 / 0 / 0</div>
+                  <div class="dim" style="font-size:10.5px;margin-top:4px" id="luckLifetimeCounts">Lifetime: 0 / 0 / 0</div>
                 </div>
                 <div style="background:#0B0F18;border:1px solid var(--border);border-radius:10px;padding:12px">
                   <div class="ct">Avg Submit Latency</div>
@@ -213,12 +246,20 @@
             </div>
             <div class="tele-grid" id="dashTeleGrid">
               <div class="tele-box"><div class="lbl">Detect → Template</div><div class="val cyan" id="teleDetectMs">—</div></div>
-              <div class="tele-box"><div class="lbl">Broadcast</div><div class="val grn" id="teleBcastMs">—</div></div>
+              <div class="tele-box"><div class="lbl">Broadcast</div><div class="val ticker-accent" id="teleBcastMs">—</div></div>
               <div class="tele-box"><div class="lbl">Total Switch</div><div class="val org" id="teleTotalMs">—</div></div>
               <div class="tele-box"><div class="lbl">10-Block Avg</div><div class="val" id="teleAvgMs">—</div></div>
             </div>
             <div class="dim" id="dashTeleMeta" style="font-size:11px;margin-top:7px">Waiting for first block-template switch…</div>
             <div class="reject-pills" id="dashRejectPills"></div>
+            <div id="dashRoamingBox" style="display:none;margin-top:8px">
+              <div class="ct" style="font-size:10.5px;margin-bottom:4px">Miner Roaming &amp; Failover</div>
+              <div id="dashRoamingList"></div>
+            </div>
+            <div id="dashSlowBuildsBox" style="display:none;margin-top:8px">
+              <div class="ct" style="font-size:10.5px;margin-bottom:4px">Slow Template Builds (&ge;1s · last 20)</div>
+              <div id="dashSlowBuildsList"></div>
+            </div>
             <div style="margin-top:8px">
               <button class="btn sm" type="button" id="btnToggleRejectExplain" onclick="toggleRejectExplainer()" style="font-size:10.5px;padding:3px 8px">Share Health explained ▾</button>
               <div id="dashRejectExplainer" style="display:none;margin-top:8px;padding:9px 11px;border-radius:8px;background:rgba(15,23,42,.7);border:1px solid rgba(45,212,191,.22);font-size:11.5px;line-height:1.45"></div>
@@ -231,6 +272,21 @@
               <button class="btn sm" onclick="switchPage('connect')">Setup Guide →</button>
             </div>
             <div class="ep-grid" id="dashEndpoints"></div>
+          </div>
+
+          <!-- Standalone System Health Card (Host /proc & statfs — separate from Node stats) -->
+          <div class="card" id="sysHealthCard">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+              <div class="ct">System Health (Host)</div>
+              <span class="dim mono" style="font-size:10.5px" id="sysHealthUptime">Up —</span>
+            </div>
+            <div class="syshealth-grid" id="sysHealthGrid">
+              <div class="syshealth-box"><div class="lbl">CPU</div><div class="val" id="shCpu">—</div><div class="sub" id="shLoad">Load —</div><svg class="spark-svg" id="shCpuSpark" viewBox="0 0 120 22"></svg></div>
+              <div class="syshealth-box"><div class="lbl">Memory</div><div class="val" id="shMem">—</div><div class="sub" id="shMemSub">—</div><svg class="spark-svg" id="shMemSpark" viewBox="0 0 120 22"></svg></div>
+              <div class="syshealth-box"><div class="lbl">Storage</div><div class="val" id="shDisk">—</div><div class="sub" id="shDiskSub">—</div></div>
+              <div class="syshealth-box" id="shTempBox" style="display:none"><div class="lbl">CPU Temp</div><div class="val" id="shTemp">—</div><div class="sub">Thermal sensor</div></div>
+              <div class="syshealth-box" id="shGpuBox" style="display:none"><div class="lbl" id="shGpuName">GPU</div><div class="val" id="shGpuVal">—</div><div class="sub">Detected GPU</div></div>
+            </div>
           </div>
         </div>
       </div>
@@ -387,7 +443,7 @@
           </div>
           <div class="card kpi">
             <div class="ct">Total BTC Won</div>
-            <div class="v org" id="blkTotalBTC">0.0000 <small>BTC</small></div>
+            <div class="v org" id="blkTotalBTC">0.000000 <small>BTC</small></div>
             <div class="sub">Subsidy + transaction fees</div>
           </div>
           <div class="card kpi">
@@ -890,6 +946,35 @@
                   <option value="bar">Docked Bar</option>
                 </select>
               </div>
+              <div>
+                <div class="dim" style="font-size:11px;margin-bottom:4px">Ambient Cosmos Meteors (all modes incl. Pure Space)</div>
+                <select id="setCosmosAmbientMeteors" style="width:100%">
+                  <option value="on">On (Default)</option>
+                  <option value="off">Off</option>
+                </select>
+              </div>
+              <div>
+                <div class="dim" style="font-size:11px;margin-bottom:4px">Ambient Meteor Frequency</div>
+                <select id="setCosmosMeteorFreq" style="width:100%">
+                  <option value="low">Low</option>
+                  <option value="normal">Normal (Default)</option>
+                  <option value="high">High</option>
+                </select>
+              </div>
+              <div>
+                <div class="dim" style="font-size:11px;margin-bottom:4px">Nixie Hashes Odometer &amp; Effort Dial</div>
+                <select id="setShowNixieOdometer" style="width:100%">
+                  <option value="on">Show (Default)</option>
+                  <option value="off">Hide</option>
+                </select>
+              </div>
+              <div>
+                <div class="dim" style="font-size:11px;margin-bottom:4px">Host System Health Card</div>
+                <select id="setShowSystemHealth" style="width:100%">
+                  <option value="on">Show (Default)</option>
+                  <option value="off">Hide</option>
+                </select>
+              </div>
               <div style="grid-column:1 / -1">
                 <div class="dim" style="font-size:11px;margin-bottom:4px">Sibling hcukPOOL URL (blank = auto-discover same host; <code>off</code> = disable)</div>
                 <input id="setSiblingPoolURL" type="text" placeholder="Auto (same host :4340 for BCH / :4330 for BTC)" style="width:100%" />
@@ -903,6 +988,30 @@
               <span id="lanScanStatusLine" class="dim" style="font-size:11px">LAN scan: auto-detecting subnet…</span>
               <button class="btn sm" onclick="triggerLanScan()">Scan Now</button>
             </div>
+          </div>
+
+          <!-- Sound System (Silent by default; per-event volume, custom upload, quiet hours) -->
+          <div class="card" id="soundSettingsCard">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+              <div>
+                <div class="ct" style="margin:0">Sound System</div>
+                <div class="dim" style="font-size:11px;margin-top:2px">Silent by default · stored per browser · custom MP3/WAV uploads supported</div>
+              </div>
+              <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer">
+                <input type="checkbox" id="sndMasterEnabled" onchange="saveSoundSettingsUI()" />
+                <span>Enable Pool Sounds</span>
+              </label>
+            </div>
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:6px 0 10px;border-bottom:1px solid rgba(148,163,184,.12)">
+              <label style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;cursor:pointer">
+                <input type="checkbox" id="sndQuietEnabled" onchange="saveSoundSettingsUI()" />
+                <span>Quiet Hours</span>
+              </label>
+              <input type="time" id="sndQuietStart" value="22:00" onchange="saveSoundSettingsUI()" style="padding:3px 6px;font-size:11.5px" />
+              <span class="dim" style="font-size:11px">to</span>
+              <input type="time" id="sndQuietEnd" value="07:00" onchange="saveSoundSettingsUI()" style="padding:3px 6px;font-size:11.5px" />
+            </div>
+            <div id="soundEventsRows"></div>
           </div>
 
           <!-- Custom Pool Link Overrides (beta.9) -->
@@ -1049,6 +1158,7 @@
 
   <script src="/qr.js"></script>
   <script src="/pool-links.js"></script>
+  <script src="/sound.js"></script>
   <script src="/cosmos.js"></script>
   <script src="/app.js"></script>
 </body>

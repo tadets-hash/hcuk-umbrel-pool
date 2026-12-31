@@ -51,7 +51,9 @@ type MinerSnapshot struct {
 	Accepted     int64   `json:"accepted"`
 	Rejected     int64   `json:"rejected"`
 	Stale        int64   `json:"stale"`
-	AvgLatencyMs float64 `json:"avg_latency_ms"`
+	AvgLatencyMs    float64 `json:"avg_latency_ms"`
+	LastSwitchLagMs float64 `json:"last_switch_lag_ms,omitempty"`
+	AvgSwitchLagMs  float64 `json:"avg_switch_lag_ms,omitempty"`
 	ConnectedAt  int64   `json:"connected_at"`
 	LastShareAt  int64   `json:"last_share_at"`
 	Online       bool    `json:"online"`
@@ -119,6 +121,14 @@ type PoolEngine struct {
 	diagMu               sync.RWMutex
 	diagLastTplBuildMs   float64
 	diagMaxTplBuildMs    float64
+	slowBuilds           []SlowTemplateBuild
+	roamMu               sync.Mutex
+	recentDisconnects    []DisconnectRecord
+	switchBlockMu        sync.RWMutex
+	lastNewBlockAt       time.Time
+	lastNewBlockHeight   int64
+	sessionHashesMu      sync.Mutex
+	sessionHashes        float64
 
 	recent   recentPoolEvents
 	eventMu  sync.RWMutex
@@ -892,6 +902,7 @@ func (e *PoolEngine) pushEmptyPreview(blockHashHex string, detectedAt time.Time)
 	broadcastStart := time.Now()
 	notified := e.broadcastPrepared(prep, true, sv1List, sv2List)
 	broadcastDone := time.Now()
+	e.recordNewBlockBroadcast(tpl.Height, broadcastDone)
 
 	previewMs := roundMs(broadcastDone.Sub(detectedAt))
 	if previewMs < 0 {
@@ -924,6 +935,7 @@ func (e *PoolEngine) pushEmptyPreview(blockHashHex string, detectedAt time.Time)
 			"total_switch_ms":  previewMs,
 			"empty_preview":    true,
 			"empty_preview_ms": previewMs,
+			"clients_notified": notified,
 		},
 	})
 }
@@ -1049,7 +1061,15 @@ func (e *PoolEngine) RefreshTemplateWithSource(source string, detectedAt time.Ti
 	// Hot path: call ONLY getblocktemplate (getblockchaininfo runs on chainInfoLoop)
 	gbtStart := time.Now()
 	tpl, err := e.rpc.GetBlockTemplate(ctx)
-	e.recordTemplateBuildMs(roundMs(time.Since(gbtStart)))
+	gbtMs := roundMs(time.Since(gbtStart))
+	e.recordTemplateBuildMs(gbtMs)
+	if gbtMs >= 1000 {
+		h := int64(0)
+		if tpl != nil {
+			h = tpl.Height
+		}
+		e.recordSlowTemplateBuild("getblocktemplate", gbtMs, h, source, err)
+	}
 	if err != nil {
 		e.mu.Lock()
 		if e.template == nil {
@@ -1114,6 +1134,9 @@ func (e *PoolEngine) applyFetchedTemplate(tpl *bitcoin.BlockTemplate, source str
 	cleanJobs := prevHashChanged && !previewFollowUp
 	notified := e.broadcastPrepared(prep, cleanJobs, sv1List, sv2List)
 	broadcastDone := time.Now()
+	if cleanJobs {
+		e.recordNewBlockBroadcast(tpl.Height, broadcastDone)
+	}
 	if e.previewActive {
 		// Any newly applied full template supersedes the preview.
 		e.previewActive = false
@@ -1164,8 +1187,9 @@ func (e *PoolEngine) applyFetchedTemplate(tpl *bitcoin.BlockTemplate, source str
 				"height":          tpl.Height,
 				"coinbase_value":  tpl.CoinbaseValue,
 				"difficulty":      diff,
-				"wake_source":     source,
-				"total_switch_ms": totalMs,
+				"wake_source":      source,
+				"total_switch_ms":  totalMs,
+				"clients_notified": notified,
 			},
 		})
 		// Refresh chain info & difficulty/halving stats asynchronously off the hot path
@@ -1464,3 +1488,139 @@ func (e *PoolEngine) CoinProfile() config.CoinProfile { return e.cfg.CoinProfile
 
 // RPC returns the node RPC client (may be nil).
 func (e *PoolEngine) RPC() *bitcoin.RPCClient { return e.rpc }
+
+// SlowTemplateBuild records any getblocktemplate RPC call taking >= 1000 ms (ring buffer of last 20).
+type SlowTemplateBuild struct {
+	Timestamp  int64   `json:"ts"`
+	RPCCall    string  `json:"rpc_call"`
+	DurationMs float64 `json:"duration_ms"`
+	Height     int64   `json:"height"`
+	WakeSource string  `json:"wake_source"`
+	Error      string  `json:"error,omitempty"`
+}
+
+// DisconnectRecord tracks recent miner disconnects for cross-sibling roaming detection.
+type DisconnectRecord struct {
+	Timestamp int64  `json:"ts"`
+	RemoteIP  string `json:"remote_ip"`
+	Worker    string `json:"worker"`
+	PortName  string `json:"port_name"`
+	Reason    string `json:"reason,omitempty"`
+}
+
+func (e *PoolEngine) recordSlowTemplateBuild(rpcCall string, durationMs float64, height int64, source string, err error) {
+	rec := SlowTemplateBuild{
+		Timestamp:  time.Now().UTC().Unix(),
+		RPCCall:    rpcCall,
+		DurationMs: durationMs,
+		Height:     height,
+		WakeSource: source,
+	}
+	if err != nil {
+		rec.Error = err.Error()
+	}
+	e.diagMu.Lock()
+	e.slowBuilds = append(e.slowBuilds, rec)
+	if len(e.slowBuilds) > 20 {
+		e.slowBuilds = e.slowBuilds[len(e.slowBuilds)-20:]
+	}
+	e.diagMu.Unlock()
+}
+
+// SlowTemplateBuilds returns up to the last 20 template builds taking >= 1000 ms (newest first).
+func (e *PoolEngine) SlowTemplateBuilds() []SlowTemplateBuild {
+	e.diagMu.RLock()
+	defer e.diagMu.RUnlock()
+	n := len(e.slowBuilds)
+	out := make([]SlowTemplateBuild, n)
+	for i := 0; i < n; i++ {
+		out[i] = e.slowBuilds[n-1-i]
+	}
+	return out
+}
+
+func (e *PoolEngine) recordNewBlockBroadcast(height int64, at time.Time) {
+	e.switchBlockMu.Lock()
+	e.lastNewBlockHeight = height
+	e.lastNewBlockAt = at
+	e.switchBlockMu.Unlock()
+}
+
+func (e *PoolEngine) lastNewBlockInfo() (int64, time.Time) {
+	e.switchBlockMu.RLock()
+	defer e.switchBlockMu.RUnlock()
+	return e.lastNewBlockHeight, e.lastNewBlockAt
+}
+
+// onAcceptedShare updates session hashes tried and records near-misses (>1% of network diff).
+func (e *PoolEngine) onAcceptedShare(worker, portName string, shareDiff float64, recvAt time.Time) (pctOfDiff float64, isNearMiss bool) {
+	if shareDiff > 0 {
+		e.sessionHashesMu.Lock()
+		e.sessionHashes += shareDiff * 4294967296.0
+		e.sessionHashesMu.Unlock()
+	}
+	e.mu.RLock()
+	info := e.chainInfo
+	tpl := e.template
+	e.mu.RUnlock()
+	var netDiff float64
+	if info != nil {
+		netDiff = info.EffectiveDifficulty(e.Coin())
+	}
+	var height int64
+	if tpl != nil {
+		height = tpl.Height
+	} else if info != nil {
+		height = info.Blocks + 1
+	}
+	if netDiff > 0 && shareDiff > 0 {
+		pctOfDiff = (shareDiff / netDiff) * 100.0
+		if pctOfDiff >= 1.0 {
+			isNearMiss = true
+			if e.db != nil {
+				_ = e.db.RecordNearMiss(recvAt.UTC().Unix(), worker, portName, shareDiff, netDiff, pctOfDiff, height)
+			}
+		}
+	}
+	return pctOfDiff, isNearMiss
+}
+
+// SessionHashes returns total hashes tried in this pool session (derived from accepted share difficulty * 2^32).
+func (e *PoolEngine) SessionHashes() float64 {
+	e.sessionHashesMu.Lock()
+	defer e.sessionHashesMu.Unlock()
+	return e.sessionHashes
+}
+
+// RecordDisconnect notes a miner disconnect for cross-sibling roaming detection.
+func (e *PoolEngine) RecordDisconnect(ip, worker, portName, reason string) {
+	if ip == "" && worker == "" {
+		return
+	}
+	rec := DisconnectRecord{
+		Timestamp: time.Now().UTC().Unix(),
+		RemoteIP:  ip,
+		Worker:    worker,
+		PortName:  portName,
+		Reason:    reason,
+	}
+	e.roamMu.Lock()
+	e.recentDisconnects = append(e.recentDisconnects, rec)
+	if len(e.recentDisconnects) > 64 {
+		e.recentDisconnects = e.recentDisconnects[len(e.recentDisconnects)-64:]
+	}
+	e.roamMu.Unlock()
+}
+
+// RecentDisconnects returns disconnect records newer than sinceTS.
+func (e *PoolEngine) RecentDisconnects(sinceTS int64) []DisconnectRecord {
+	e.roamMu.Lock()
+	defer e.roamMu.Unlock()
+	out := make([]DisconnectRecord, 0, len(e.recentDisconnects))
+	for _, r := range e.recentDisconnects {
+		if r.Timestamp >= sinceTS {
+			out = append(out, r)
+		}
+	}
+	return out
+}

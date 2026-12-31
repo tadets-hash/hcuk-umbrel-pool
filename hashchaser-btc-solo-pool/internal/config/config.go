@@ -99,6 +99,10 @@ type PoolSettings struct {
 	CosmosFocusTimeout string `json:"cosmos_focus_timeout"` // "15m", "30m" (default), "1h", "manual"
 	CosmosFocusBannerStyle string `json:"cosmos_focus_banner_style"` // "pill" (default) or "bar"
 	CosmosFocusScope   string `json:"cosmos_focus_scope"`   // "native" (default) or "all"
+	CosmosAmbientMeteors *bool  `json:"cosmos_ambient_meteors,omitempty"` // default true (shown even in Pure Space)
+	CosmosMeteorFreq     string `json:"cosmos_meteor_freq,omitempty"`     // "low", "normal" (default), "high"
+	ShowNixieOdometer    *bool  `json:"show_nixie_odometer,omitempty"`    // default true
+	ShowSystemHealth     *bool  `json:"show_system_health,omitempty"`     // default true
 }
 
 // PoolLinkOverride maps a miner-reported pool host (or host:port) to a dashboard URL template.
@@ -151,6 +155,10 @@ func DefaultSettings() PoolSettings {
 		CosmosFocusTimeout:    "30m",
 		CosmosFocusBannerStyle: "pill",
 		CosmosFocusScope:      "native",
+		CosmosAmbientMeteors:  boolPtr(true),
+		CosmosMeteorFreq:      "normal",
+		ShowNixieOdometer:     boolPtr(true),
+		ShowSystemHealth:      boolPtr(true),
 	}
 }
 
@@ -314,3 +322,5 @@ func NormalizePoolLinkOverrides(in []PoolLinkOverride) ([]PoolLinkOverride, erro
 	}
 	return out, nil
 }
+
+func boolPtr(b bool) *bool { return &b }

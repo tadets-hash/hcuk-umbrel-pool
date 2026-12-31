@@ -40,6 +40,8 @@ type SiblingNodeSummary struct {
 	Height        int64   `json:"height"`
 	Difficulty    float64 `json:"difficulty"`
 	RewardSats    int64   `json:"reward_sats"`
+	SubsidySats   int64   `json:"subsidy_sats"`
+	FeesSats      int64   `json:"fees_sats"`
 	DAA           string  `json:"daa"`
 	MaxBlockBytes int64   `json:"max_block_bytes"`
 }
@@ -50,6 +52,12 @@ type SiblingKPISummary struct {
 	AcceptedShares   int64   `json:"accepted_shares"`
 	RejectedShares   int64   `json:"rejected_shares"`
 	StaleShares      int64   `json:"stale_shares"`
+	SessionAccepted  int64   `json:"session_accepted"`
+	SessionRejected  int64   `json:"session_rejected"`
+	SessionStale     int64   `json:"session_stale"`
+	LifetimeAccepted int64   `json:"lifetime_accepted"`
+	LifetimeRejected int64   `json:"lifetime_rejected"`
+	LifetimeStale    int64   `json:"lifetime_stale"`
 	PoolBestShare    float64 `json:"pool_best_share"`
 	PoolBestWorker   string  `json:"pool_best_worker"`
 	BlocksFound      int     `json:"blocks_found"`
@@ -61,6 +69,7 @@ type SiblingMinerSummary struct {
 	AddressType  string  `json:"address_type"`
 	PortName     string  `json:"port_name"`
 	UserAgent    string  `json:"user_agent"`
+	RemoteIP     string  `json:"remote_ip,omitempty"`
 	HashrateHPS  float64 `json:"hashrate_hps"`
 	CurrentDiff  float64 `json:"current_diff"`
 	BestShare    float64 `json:"best_share"`
@@ -110,6 +119,7 @@ func (s *Server) buildSiblingSummary() SiblingSummary {
 			AddressType:  m.AddressType,
 			PortName:     m.PortName,
 			UserAgent:    m.UserAgent,
+			RemoteIP:     m.RemoteIP,
 			HashrateHPS:  m.HashrateHPS,
 			CurrentDiff:  m.CurrentDiff,
 			BestShare:    m.BestShare,
@@ -122,7 +132,7 @@ func (s *Server) buildSiblingSummary() SiblingSummary {
 	}
 
 	var netDiff float64
-	var height, rewardSats int64
+	var height, rewardSats, subsidySats, feesSats int64
 	if info != nil {
 		netDiff = info.EffectiveDifficulty(s.engine.Coin())
 		height = info.Blocks
@@ -130,7 +140,20 @@ func (s *Server) buildSiblingSummary() SiblingSummary {
 	if tpl != nil {
 		height = tpl.Height
 		rewardSats = tpl.CoinbaseValue
+		for _, tx := range tpl.Transactions {
+			feesSats += tx.Fee
+		}
+		if tpl.CoinbaseValue > feesSats {
+			subsidySats = tpl.CoinbaseValue - feesSats
+		}
 	}
+	var sessAcc, sessRej, sessStale int64
+	for _, m := range miners {
+		sessAcc += m.Accepted
+		sessRej += m.Rejected
+		sessStale += m.Stale
+	}
+	lifeAcc, lifeRej, lifeStale := s.db.GetLifetimeShareCounts()
 	windows := s.db.GetBestShareWindows("all", netDiff)
 	if len(windows) > 0 {
 		allTime := windows[len(windows)-1]
@@ -157,6 +180,8 @@ func (s *Server) buildSiblingSummary() SiblingSummary {
 			Height:        height,
 			Difficulty:    netDiff,
 			RewardSats:    rewardSats,
+			SubsidySats:   subsidySats,
+			FeesSats:      feesSats,
 			DAA:           prof.DAA,
 			MaxBlockBytes: prof.MaxBlockBytes,
 		},
@@ -166,6 +191,12 @@ func (s *Server) buildSiblingSummary() SiblingSummary {
 			AcceptedShares:   health.Accepted,
 			RejectedShares:   health.Rejected,
 			StaleShares:      health.Stale,
+			SessionAccepted:  sessAcc,
+			SessionRejected:  sessRej,
+			SessionStale:     sessStale,
+			LifetimeAccepted: lifeAcc,
+			LifetimeRejected: lifeRej,
+			LifetimeStale:    lifeStale,
 			PoolBestShare:    bestShare,
 			PoolBestWorker:   bestWorker,
 			BlocksFound:      len(blocks),
@@ -525,3 +556,87 @@ func NormalizeCosmosFocusScope(v string) string {
 }
 
 var _ = config.CoinBTC
+
+// RoamingEvent records a miner moving between sibling hcukPOOL instances (e.g. BTC -> DGB).
+type RoamingEvent struct {
+	Timestamp int64  `json:"ts"`
+	Worker    string `json:"worker"`
+	RemoteIP  string `json:"remote_ip,omitempty"`
+	FromCoin  string `json:"from_coin"`
+	ToCoin    string `json:"to_coin"`
+	Failover  bool   `json:"failover"`
+	Summary   string `json:"summary"`
+}
+
+type roamingTracker struct {
+	mu     sync.Mutex
+	seen   map[string]int64
+	events []RoamingEvent
+}
+
+func (s *Server) detectRoamingFromSiblings(siblings []SiblingSummary) {
+	now := time.Now().UTC().Unix()
+	homeTicker := s.cfg.CoinProfile().Ticker
+	discs := s.engine.RecentDisconnects(now - 90)
+	if len(discs) == 0 || len(siblings) == 0 {
+		return
+	}
+	s.roaming.mu.Lock()
+	defer s.roaming.mu.Unlock()
+	if s.roaming.seen == nil {
+		s.roaming.seen = make(map[string]int64)
+	}
+	for _, d := range discs {
+		dIP := normalizeDeviceIP(d.RemoteIP)
+		for _, sib := range siblings {
+			if !sib.Available || strings.EqualFold(sib.Ticker, homeTicker) {
+				continue
+			}
+			for _, sm := range sib.Miners {
+				sIP := normalizeDeviceIP(sm.RemoteIP)
+				matchIP := dIP != "" && sIP != "" && dIP == sIP
+				matchWorker := d.Worker != "" && strings.EqualFold(d.Worker, sm.Worker)
+				if !matchIP && !matchWorker {
+					continue
+				}
+				// Connected on sibling around or shortly after our disconnect
+				if sm.ConnectedAt >= d.Timestamp-15 && sm.ConnectedAt <= d.Timestamp+90 {
+					dedupKey := fmt.Sprintf("%s|%s|%s|%d", d.Worker, homeTicker, sib.Ticker, d.Timestamp/60)
+					if _, exists := s.roaming.seen[dedupKey]; exists {
+						continue
+					}
+					s.roaming.seen[dedupKey] = now
+					wName := d.Worker
+					if wName == "" {
+						wName = sm.Worker
+					}
+					tmStr := time.Unix(d.Timestamp, 0).UTC().Format("15:04 UTC")
+					ev := RoamingEvent{
+						Timestamp: d.Timestamp,
+						Worker:    wName,
+						RemoteIP:  dIP,
+						FromCoin:  homeTicker,
+						ToCoin:    sib.Ticker,
+						Failover:  true,
+						Summary:   fmt.Sprintf("%s moved %s → %s %s", wName, homeTicker, sib.Ticker, tmStr),
+					}
+					s.roaming.events = append(s.roaming.events, ev)
+					if len(s.roaming.events) > 30 {
+						s.roaming.events = s.roaming.events[len(s.roaming.events)-30:]
+					}
+				}
+			}
+		}
+	}
+}
+
+func (s *Server) RoamingEvents() []RoamingEvent {
+	s.roaming.mu.Lock()
+	defer s.roaming.mu.Unlock()
+	n := len(s.roaming.events)
+	out := make([]RoamingEvent, n)
+	for i := 0; i < n; i++ {
+		out[i] = s.roaming.events[n-1-i]
+	}
+	return out
+}

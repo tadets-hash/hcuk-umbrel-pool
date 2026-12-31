@@ -7,9 +7,9 @@ const (
 	CoinBCH = "bch"
 	CoinDGB = "dgb"
 
-	BTCVersion = "1.0.0-beta.20"
-	BCHVersion = "1.0.0-beta.6"
-	DGBVersion = "1.0.0-beta.3"
+	BTCVersion = "1.0.0-beta.21"
+	BCHVersion = "1.0.0-beta.7"
+	DGBVersion = "1.0.0-beta.4"
 )
 
 // SiblingTarget identifies a native hcukPOOL sibling (BTC, BCH, or DGB) for
@@ -60,6 +60,8 @@ type CoinProfile struct {
 	ExplorerURL       string   `json:"explorer_url,omitempty"`
 	BlockStyleLabel   string   `json:"block_style_label,omitempty"`
 	HalvingInterval   int64    `json:"halving_interval,omitempty"`
+	StaleNormalMaxPct float64  `json:"stale_normal_max_pct,omitempty"`
+	StaleWarnPct      float64  `json:"stale_warn_pct,omitempty"`
 }
 
 // NormalizeCoin normalizes a coin identifier to "btc", "bch", or "dgb" (defaults to "btc").
@@ -151,6 +153,8 @@ func ProfileForCoin(coin string) CoinProfile {
 			ExplorerURL:        "https://blockchair.com/bitcoin-cash",
 			BlockStyleLabel:    "Bitcoin Cash Green (Default)",
 			HalvingInterval:    210000,
+			StaleNormalMaxPct:  0.1,
+			StaleWarnPct:       0.5,
 		}
 	case CoinDGB:
 		return CoinProfile{
@@ -187,6 +191,8 @@ func ProfileForCoin(coin string) CoinProfile {
 			ExplorerURL:        "https://digiexplorer.info",
 			BlockStyleLabel:    "DigiByte Blue (Default)",
 			HalvingInterval:    172800,
+			StaleNormalMaxPct:  3.0,
+			StaleWarnPct:       4.5,
 		}
 	default:
 		return CoinProfile{
@@ -223,6 +229,8 @@ func ProfileForCoin(coin string) CoinProfile {
 			ExplorerURL:        "https://mempool.space",
 			BlockStyleLabel:    "Bitcoin Gold (Default)",
 			HalvingInterval:    210000,
+			StaleNormalMaxPct:  0.1,
+			StaleWarnPct:       0.5,
 		}
 	}
 }

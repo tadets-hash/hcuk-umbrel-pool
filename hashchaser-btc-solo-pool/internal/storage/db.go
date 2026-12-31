@@ -21,6 +21,10 @@ import (
 )
 
 type DB struct {
+	lifeLoaded  bool
+	lifeAcc     int64
+	lifeRej     int64
+	lifeStale   int64
 	sql       *sql.DB
 	mu        sync.Mutex
 	startedAt time.Time
@@ -122,6 +126,19 @@ CREATE TABLE IF NOT EXISTS connection_events (
 	reason TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_conn_ts ON connection_events(ts);
+
+CREATE TABLE IF NOT EXISTS near_misses (
+	id           INTEGER PRIMARY KEY AUTOINCREMENT,
+	ts           INTEGER NOT NULL,
+	worker       TEXT NOT NULL,
+	port_name    TEXT NOT NULL,
+	share_diff   REAL NOT NULL,
+	net_diff     REAL NOT NULL,
+	pct_of_diff  REAL NOT NULL,
+	height       INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_near_misses_ts ON near_misses(ts DESC);
+CREATE INDEX IF NOT EXISTS idx_near_misses_pct ON near_misses(pct_of_diff DESC);
 
 CREATE TABLE IF NOT EXISTS miner_wattage (
 	worker TEXT PRIMARY KEY,
@@ -327,6 +344,15 @@ type ShareInput struct {
 func (d *DB) RecordShare(in ShareInput) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.lifeLoaded {
+		if in.Accepted {
+			d.lifeAcc++
+		} else if in.Stale {
+			d.lifeStale++
+		} else {
+			d.lifeRej++
+		}
+	}
 	ts := in.Time
 	if ts.IsZero() {
 		ts = time.Now().UTC()
@@ -1068,4 +1094,98 @@ func SteppedMilestoneHighlight(days int, historyDays float64, hasShare bool) boo
 		}
 	}
 	return historyDays > float64(prev)
+}
+
+// NearMiss represents an accepted share exceeding 1% of network difficulty.
+type NearMiss struct {
+	ID        int64   `json:"id"`
+	Timestamp int64   `json:"ts"`
+	Worker    string  `json:"worker"`
+	PortName  string  `json:"port_name"`
+	ShareDiff float64 `json:"share_diff"`
+	NetDiff   float64 `json:"net_diff"`
+	PctOfDiff float64 `json:"pct_of_diff"`
+	Height    int64   `json:"height"`
+}
+
+// RecordNearMiss persists a share above 1% of network difficulty for the Near-Miss Hall of Fame.
+func (d *DB) RecordNearMiss(ts int64, worker, portName string, shareDiff, netDiff, pctOfDiff float64, height int64) error {
+	if pctOfDiff < 1.0 || shareDiff <= 0 || netDiff <= 0 {
+		return nil
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, err := d.sql.Exec(
+		`INSERT INTO near_misses (ts, worker, port_name, share_diff, net_diff, pct_of_diff, height) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		ts, worker, portName, shareDiff, netDiff, pctOfDiff, height,
+	)
+	return err
+}
+
+// GetNearMisses returns top near-misses (by % of network diff) for the Hall of Fame.
+func (d *DB) GetNearMisses(limit int) []NearMiss {
+	if limit <= 0 {
+		limit = 20
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	rows, err := d.sql.Query(
+		`SELECT id, ts, worker, port_name, share_diff, net_diff, pct_of_diff, height FROM near_misses ORDER BY pct_of_diff DESC, ts DESC LIMIT ?`,
+		limit,
+	)
+	if err != nil {
+		return []NearMiss{}
+	}
+	defer rows.Close()
+	out := make([]NearMiss, 0, limit)
+	for rows.Next() {
+		var nm NearMiss
+		if err := rows.Scan(&nm.ID, &nm.Timestamp, &nm.Worker, &nm.PortName, &nm.ShareDiff, &nm.NetDiff, &nm.PctOfDiff, &nm.Height); err == nil {
+			out = append(out, nm)
+		}
+	}
+	return out
+}
+
+// GetRecentNearMisses24h returns near-misses from the last 24h for fading Cosmos scorch rings.
+func (d *DB) GetRecentNearMisses24h() []NearMiss {
+	cutoff := time.Now().UTC().Add(-24 * time.Hour).Unix()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	rows, err := d.sql.Query(
+		`SELECT id, ts, worker, port_name, share_diff, net_diff, pct_of_diff, height FROM near_misses WHERE ts >= ? ORDER BY ts DESC LIMIT 24`,
+		cutoff,
+	)
+	if err != nil {
+		return []NearMiss{}
+	}
+	defer rows.Close()
+	out := make([]NearMiss, 0, 12)
+	for rows.Next() {
+		var nm NearMiss
+		if err := rows.Scan(&nm.ID, &nm.Timestamp, &nm.Worker, &nm.PortName, &nm.ShareDiff, &nm.NetDiff, &nm.PctOfDiff, &nm.Height); err == nil {
+			out = append(out, nm)
+		}
+	}
+	return out
+}
+
+// GetLifetimeShareCounts returns total accepted, rejected, and stale shares stored in SQLite (lifetime), cached in memory.
+func (d *DB) GetLifetimeShareCounts() (accepted, rejected, stale int64) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.lifeLoaded {
+		_ = d.sql.QueryRow(`SELECT COALESCE(SUM(CASE WHEN accepted=1 THEN 1 ELSE 0 END),0), COALESCE(SUM(CASE WHEN accepted=0 AND stale=0 THEN 1 ELSE 0 END),0), COALESCE(SUM(CASE WHEN stale=1 THEN 1 ELSE 0 END),0) FROM shares`).Scan(&d.lifeAcc, &d.lifeRej, &d.lifeStale)
+		d.lifeLoaded = true
+	}
+	return d.lifeAcc, d.lifeRej, d.lifeStale
+}
+
+// GetLastBlockTimestamp returns the unix timestamp of the most recent non-test block found, or 0.
+func (d *DB) GetLastBlockTimestamp() int64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var ts int64
+	_ = d.sql.QueryRow(`SELECT COALESCE(MAX(ts), 0) FROM blocks_found WHERE is_test = 0`).Scan(&ts)
+	return ts
 }

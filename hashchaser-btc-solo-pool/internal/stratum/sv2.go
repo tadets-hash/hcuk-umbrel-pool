@@ -76,6 +76,9 @@ type sv2Session struct {
 	accepted       int64
 	rejected       int64
 	stale          int64
+	lastSwitchedHeight int64
+	lastSwitchLagMs    float64
+	avgSwitchLagMs     float64
 	lastReject       string
 	lastRejectAt     time.Time
 	recentShares     []shareWindowItem
@@ -646,6 +649,18 @@ func (s *sv2Session) handleSubmitShare(payload []byte, extended bool) {
 		}
 	}
 	s.recentShares = append(s.recentShares, shareWindowItem{ts: now, diff: creditedDiff})
+	if blkH, blkAt := s.engine.lastNewBlockInfo(); blkH > 0 && job.template != nil && job.template.Height == blkH && s.lastSwitchedHeight != blkH && !blkAt.IsZero() {
+		lagMs := float64(now.Sub(blkAt).Microseconds()) / 1000.0
+		if lagMs >= 0 && lagMs < 120000 {
+			s.lastSwitchedHeight = blkH
+			s.lastSwitchLagMs = math.Round(lagMs*10) / 10
+			if s.avgSwitchLagMs == 0 {
+				s.avgSwitchLagMs = s.lastSwitchLagMs
+			} else {
+				s.avgSwitchLagMs = math.Round((s.avgSwitchLagMs*0.8+s.lastSwitchLagMs*0.2)*10) / 10
+			}
+		}
+	}
 	uptimeSec := int64(now.Sub(s.connectedAt).Seconds())
 	if uptimeSec < 0 {
 		uptimeSec = 0
@@ -673,12 +688,15 @@ func (s *sv2Session) handleSubmitShare(payload []byte, extended bool) {
 	binary.LittleEndian.PutUint64(resp[12:20], uint64(math.Max(1, creditedDiff)))
 	_ = s.writeFrame(SV2MsgSubmitSharesSuccess, resp[:])
 
+	pctOfDiff, isNearMiss := s.engine.onAcceptedShare(worker, s.portSpec.Name, shareDiff, now)
 	s.engine.emit(LiveEvent{
 		Type: "share",
 		Payload: map[string]any{
-			"worker":     worker,
-			"port":       s.portSpec.Name,
-			"share_diff": shareDiff,
+			"worker":       worker,
+			"port":         s.portSpec.Name,
+			"share_diff":   shareDiff,
+			"pct_of_diff":  pctOfDiff,
+			"is_near_miss": isNearMiss,
 		},
 	})
 
@@ -1059,7 +1077,9 @@ func (s *sv2Session) snapshot(now time.Time) MinerSnapshot {
 		Accepted:     s.accepted,
 		Rejected:     s.rejected,
 		Stale:        s.stale,
-		AvgLatencyMs: 0.4,
+		AvgLatencyMs:    0.4,
+		LastSwitchLagMs: s.lastSwitchLagMs,
+		AvgSwitchLagMs:  s.avgSwitchLagMs,
 		ConnectedAt:  s.connectedAt.Unix(),
 		LastShareAt:  s.lastShareAt.Unix(),
 		Online:       s.authorized,

@@ -13,6 +13,41 @@
   const shieldRipples = [];
   const blockCelebrations = [];
   const newBlockPulses = [];
+  const ambientMeteors = [];
+  const nearMissMeteors = [];
+  let ambientMeteorTimer = 1.8;
+
+  function activeAccentHex(st) {
+    const coin = (st && st.coin_profile && st.coin_profile.coin) || 'btc';
+    if (st && st.coin_profile && st.coin_profile.accent_hex) return st.coin_profile.accent_hex;
+    if (coin === 'dgb') return '#0088FF';
+    if (coin === 'bch') return '#0AC18E';
+    return '#F7931A';
+  }
+  function hexToRgbTuple(hex) {
+    const m = String(hex || '#F7931A').replace('#', '');
+    if (m.length !== 6) return [247, 147, 26];
+    return [parseInt(m.slice(0, 2), 16), parseInt(m.slice(2, 4), 16), parseInt(m.slice(4, 6), 16)];
+  }
+
+  // Trigger a Near-Miss Meteor (>1% of network diff) in the coin colour
+  window.HCUK_TriggerNearMiss = function (payload) {
+    const p = payload || {};
+    const ang = -0.35 + (Math.random() - 0.5) * 0.45;
+    nearMissMeteors.push({
+      t: 0,
+      duration: 2.4,
+      worker: p.worker || 'Miner',
+      pct: Number(p.pct_of_diff || 0),
+      diff: Number(p.share_diff || 0),
+      sx: 0.08 + Math.random() * 0.16,
+      sy: 0.12 + Math.random() * 0.25,
+      ang: ang,
+      color: activeAccentHex(window.HCUK_CosmosState)
+    });
+    if (nearMissMeteors.length > 6) nearMissMeteors.shift();
+    if (window.HCUK_Sound) window.HCUK_Sound.play('meteor');
+  };
   const shieldShards = [];
   const workerPositions = new Map(); // workerName -> { x, y, nx, ny, ringIdx, ang, port }
   const workerOrbitState = new Map(); // workerName -> { phase, speed, tilt, normR, lastBest }
@@ -690,8 +725,9 @@
 
     const heightStr = state.height ? Number(state.height).toLocaleString() : 'SYNCING';
     const cubeTicker = (state.coin_profile && state.coin_profile.ticker) || 'BTC';
-    const subsidyStr = ((state.subsidy_sats || 312500000) / 1e8).toFixed(3) + ' ' + cubeTicker;
-    const feesStr = ((state.fees_sats || 0) / 1e8).toFixed(4) + ' ' + cubeTicker;
+    const rawSub = Number(state.subsidy_sats || 0);
+    const subsidyStr = rawSub > 0 ? (rawSub / 1e8).toFixed(3) + ' ' + cubeTicker : '—';
+    const feesStr = (Number(state.fees_sats || 0) / 1e8).toFixed(6) + ' ' + cubeTicker;
     const diffStr = fmtDiff(state.difficulty || 0);
     const bestStr = fmtDiff(state.best_share || 0);
 
@@ -1092,9 +1128,13 @@
     const sibData = getActiveSibling(state);
     let effectiveState = state;
     if (focusState.mode === 'sibling' && sibData) {
+      const sibSub = (sibData.node && sibData.node.subsidy_sats) ? sibData.node.subsidy_sats : ((sibData.node && sibData.node.reward_sats) || 0);
+      const sibFees = (sibData.node && sibData.node.fees_sats) || 0;
       effectiveState = Object.assign({}, state, {
         miners: sibData.miners || [],
         height: (sibData.node && sibData.node.height) || 0,
+        subsidy_sats: sibSub,
+        fees_sats: sibFees,
         difficulty: (sibData.node && sibData.node.difficulty) || 0,
         best_share: (sibData.kpis && sibData.kpis.pool_best_share) || 0,
         port_filter: 'all',
@@ -1660,6 +1700,122 @@
       }
     }
 
+    // Ambient random meteors (rendered in EVERY mode including Pure Space; Settings toggle + frequency)
+    const ambOn = !(state.visuals && state.visuals.cosmos_ambient_meteors === false);
+    if (ambOn) {
+      const freq = (state.visuals && state.visuals.cosmos_meteor_freq) || 'normal';
+      const interval = freq === 'high' ? 3.0 : (freq === 'low' ? 14.0 : 6.5);
+      ambientMeteorTimer -= dt;
+      if (ambientMeteorTimer <= 0) {
+        ambientMeteorTimer = interval * (0.55 + Math.random() * 0.9);
+        const fromLeft = Math.random() < 0.72;
+        ambientMeteors.push({
+          t: 0,
+          dur: 0.85 + Math.random() * 0.65,
+          x0: fromLeft ? (Math.random() * 0.45 * W) : (W * (0.55 + Math.random() * 0.4)),
+          y0: Math.random() * 0.42 * H,
+          vx: (fromLeft ? 1 : -1) * (W * (0.35 + Math.random() * 0.35)),
+          vy: H * (0.18 + Math.random() * 0.22),
+          len: 55 + Math.random() * 65,
+          tint: Math.random() < 0.35 ? activeAccentHex(state) : '#E2E8F0'
+        });
+        if (ambientMeteors.length > 8) ambientMeteors.shift();
+      }
+      for (let i = ambientMeteors.length - 1; i >= 0; i--) {
+        const am = ambientMeteors[i];
+        am.t += dt;
+        if (am.t >= am.dur) { ambientMeteors.splice(i, 1); continue; }
+        const p = am.t / am.dur;
+        const alpha = Math.sin(Math.PI * p) * 0.85;
+        const mx = am.x0 + am.vx * p, my = am.y0 + am.vy * p;
+        const mag = Math.hypot(am.vx, am.vy) || 1;
+        const tx = mx - (am.vx / mag) * am.len, ty = my - (am.vy / mag) * am.len;
+        const [ar, ag, ab] = hexToRgbTuple(am.tint);
+        ctx.save();
+        const grad = ctx.createLinearGradient(mx, my, tx, ty);
+        grad.addColorStop(0, 'rgba(' + ar + ',' + ag + ',' + ab + ',' + alpha.toFixed(3) + ')');
+        grad.addColorStop(1, 'rgba(' + ar + ',' + ag + ',' + ab + ',0)');
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(mx, my);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,' + Math.min(1, alpha * 1.2).toFixed(3) + ')';
+        ctx.beginPath();
+        ctx.arc(mx, my, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // Near-Miss 24h Fading Scorch Rings (shares >1% of network diff)
+    const nm24 = Array.isArray(state.near_misses_24h) ? state.near_misses_24h : [];
+    if (nm24.length > 0 && focusState.mode === 'home') {
+      const nowSec = Date.now() / 1000;
+      const [nr, ng, nb] = hexToRgbTuple(activeAccentHex(state));
+      for (let i = 0; i < Math.min(nm24.length, 6); i++) {
+        const nm = nm24[i];
+        const ageSec = Math.max(0, nowSec - (nm.ts || nowSec));
+        const fade24 = Math.max(0.08, 1 - ageSec / 86400);
+        const ang = ((nm.id || i + 1) * 1.91) % (Math.PI * 2);
+        const rx = cx + Math.cos(ang) * (shieldR * 1.28 + (i % 3) * 14);
+        const ry = cy + Math.sin(ang) * (shieldR * 0.78 + (i % 3) * 9);
+        ctx.save();
+        ctx.strokeStyle = 'rgba(' + nr + ',' + ng + ',' + nb + ',' + (0.65 * fade24).toFixed(3) + ')';
+        ctx.lineWidth = 1.6;
+        ctx.shadowColor = 'rgba(' + nr + ',' + ng + ',' + nb + ',' + (0.6 * fade24).toFixed(3) + ')';
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.arc(rx, ry, 7 + Math.min(6, (nm.pct_of_diff || 1) * 0.15), 0, Math.PI * 2);
+        ctx.stroke();
+        if (!isPure && !fsLabelsOff) {
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = 'rgba(226,232,240,' + (0.85 * fade24).toFixed(3) + ')';
+          ctx.font = '600 10px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(Number(nm.pct_of_diff || 0).toFixed(1) + '% — ' + (nm.worker || 'Miner'), rx, ry - 12);
+        }
+        ctx.restore();
+      }
+    }
+
+    // Active Near-Miss Meteors streaking across Cosmos
+    for (let i = nearMissMeteors.length - 1; i >= 0; i--) {
+      const nm = nearMissMeteors[i];
+      nm.t += dt;
+      if (nm.t >= nm.duration) { nearMissMeteors.splice(i, 1); continue; }
+      const p = nm.t / nm.duration;
+      const [mr, mg, mb] = hexToRgbTuple(nm.color || activeAccentHex(state));
+      const mx = W * nm.sx + (W * 0.78) * p;
+      const my = H * nm.sy + (H * 0.36) * p;
+      const tx = mx - 120, ty = my - 55;
+      ctx.save();
+      const grad = ctx.createLinearGradient(mx, my, tx, ty);
+      grad.addColorStop(0, 'rgba(' + mr + ',' + mg + ',' + mb + ',' + (1 - p * 0.4).toFixed(3) + ')');
+      grad.addColorStop(1, 'rgba(' + mr + ',' + mg + ',' + mb + ',0)');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 4.5;
+      ctx.shadowColor = 'rgba(' + mr + ',' + mg + ',' + mb + ',0.95)';
+      ctx.shadowBlur = 16;
+      ctx.beginPath();
+      ctx.moveTo(mx, my);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(mx, my, 4, 0, Math.PI * 2);
+      ctx.fill();
+      if (!isPure) {
+        ctx.shadowBlur = 0;
+        ctx.font = '700 11.5px Inter, sans-serif';
+        ctx.fillStyle = nm.color || activeAccentHex(state);
+        ctx.textAlign = 'left';
+        ctx.fillText('☄ NEAR MISS ' + nm.pct.toFixed(1) + '% — ' + nm.worker, mx + 10, my - 6);
+      }
+      ctx.restore();
+    }
+
     // POOL-07 Option A: Expanding new-block delivery pulse + "N miners notified" banner
     for (let i = newBlockPulses.length - 1; i >= 0; i--) {
       const np = newBlockPulses[i];
@@ -1672,30 +1828,35 @@
       const fade = np.t < 1.6 ? 1 : Math.max(0, 1 - (np.t - 1.6) / (np.duration - 1.6));
       const pulseR = shieldR + prog * (Math.max(maxRx, maxRy) * 1.05 - shieldR);
       ctx.save();
-      const strongPulse = !!(state && state.coin_profile && (state.coin_profile.coin === 'bch' || state.coin_profile.coin === 'dgb'));
-      ctx.strokeStyle = 'rgba(45, 212, 191, ' + ((strongPulse ? 1 : 0.72) * (1 - prog * 0.75) * fade).toFixed(3) + ')';
-      ctx.lineWidth = (strongPulse ? 6.5 : 2.6) * (1 - prog * 0.5);
-      if (strongPulse) { ctx.shadowColor = 'rgba(45, 212, 191, 0.9)'; ctx.shadowBlur = 18 * (1 - prog); }
+      const pulseHex = activeAccentHex(state);
+      const [pr, pg, pb] = hexToRgbTuple(pulseHex);
+      ctx.strokeStyle = 'rgba(' + pr + ',' + pg + ',' + pb + ',' + (0.95 * (1 - prog * 0.72) * fade).toFixed(3) + ')';
+      ctx.lineWidth = 5.5 * (1 - prog * 0.45);
+      ctx.shadowColor = 'rgba(' + pr + ',' + pg + ',' + pb + ',0.85)';
+      ctx.shadowBlur = 16 * (1 - prog);
       ctx.beginPath();
       ctx.ellipse(cx, cy, pulseR, pulseR * 0.56, 0, 0, Math.PI * 2);
       ctx.stroke();
-      const txt = '⚡ NEW BLOCK' + (np.height ? ' #' + np.height.toLocaleString() : '') + ' · ' + np.notified + ' miner' + (np.notified === 1 ? '' : 's') + ' notified';
-      ctx.font = '700 11.5px Inter, sans-serif';
-      const tw = ctx.measureText(txt).width + 22;
-      const bx = cx - tw / 2, by = Math.max(12, cy - maxRy - 26);
-      ctx.globalAlpha = fade;
-      ctx.fillStyle = 'rgba(11, 15, 24, 0.86)';
-      ctx.strokeStyle = 'rgba(45, 212, 191, 0.65)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.roundRect(bx, by, tw, 24, 12);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#2DD4BF';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(txt, cx, by + 12);
+      if (!isPure) {
+        const txt = '⚡ NEW BLOCK' + (np.height ? ' #' + np.height.toLocaleString() : '') + ' · ' + np.notified + ' miner' + (np.notified === 1 ? '' : 's') + ' notified';
+        ctx.font = '700 11.5px Inter, sans-serif';
+        const tw = ctx.measureText(txt).width + 22;
+        const bx = cx - tw / 2, by = Math.max(12, cy - maxRy - 26);
+        ctx.globalAlpha = fade;
+        ctx.fillStyle = 'rgba(11, 15, 24, 0.88)';
+        ctx.strokeStyle = 'rgba(' + pr + ',' + pg + ',' + pb + ',0.72)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, tw, 24, 12);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = pulseHex;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(txt, cx, by + 12);
+      }
       ctx.restore();
+
     }
 
     // Block Found Celebrations: winning beam shatters shield & penetrates straight into the centre block cube!
@@ -1785,7 +1946,7 @@
 
   window.HCUK_CosmosState = {
     height: 0,
-    subsidy_sats: 312500000,
+    subsidy_sats: 0,
     fees_sats: 0,
     difficulty: 0,
     best_share: 0,
@@ -1801,7 +1962,9 @@
       cosmos_block_style: 'gold',
       cosmos_cube_motion: 'rotating',
       cosmos_distant_group: 'pool',
-      cosmos_burn_in_drift: true
+      cosmos_burn_in_drift: true,
+      cosmos_ambient_meteors: true,
+      cosmos_meteor_freq: 'normal'
     }
   };
 

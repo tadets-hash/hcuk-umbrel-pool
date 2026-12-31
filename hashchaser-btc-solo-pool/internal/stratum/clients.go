@@ -29,7 +29,9 @@ type StratumClient struct {
 	UserAgent      string  `json:"user_agent"`
 	ConnectedAt    int64   `json:"connected_at"`
 	Authorized     bool    `json:"authorized"`
-	LowHashProfile bool    `json:"low_hash_profile"`
+	LowHashProfile  bool    `json:"low_hash_profile"`
+	LastSwitchLagMs float64 `json:"last_switch_lag_ms,omitempty"`
+	AvgSwitchLagMs  float64 `json:"avg_switch_lag_ms,omitempty"`
 }
 
 func rejectPct(acc, rej, stale int64) float64 {
@@ -66,6 +68,7 @@ func (e *PoolEngine) StratumClients() []StratumClient {
 			Accepted: s.accepted, Rejected: s.rejected, Stale: s.stale,
 			LastReject: s.lastReject, UserAgent: s.userAgent, ConnectedAt: snap.ConnectedAt,
 			Authorized: s.authorized,
+			LastSwitchLagMs: snap.LastSwitchLagMs, AvgSwitchLagMs: snap.AvgSwitchLagMs,
 		}
 		if s.lastShareAt.IsZero() {
 			c.LastShareAgeS = -1

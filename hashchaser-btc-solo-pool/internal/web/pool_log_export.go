@@ -354,7 +354,8 @@ func (s *Server) handleExportPoolLog(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not encode pool diagnostics", http.StatusInternalServerError)
 		return
 	}
-	sendPoolExport(w, r, "application/json; charset=utf-8", "hcuk-pool-log-"+now.Format("20060102-150405")+"UTC.json", buf.Bytes())
+	ticker := s.cfg.CoinProfile().Ticker
+	sendPoolExport(w, r, "application/json; charset=utf-8", fmt.Sprintf("hcukPOOL-%s-pool-log-%sUTC.json", ticker, now.Format("20060102-150405")), buf.Bytes())
 }
 
 func safeExportCSV(v string) string {
@@ -416,6 +417,7 @@ func (s *Server) handleExportConnectionEventsCSV(w http.ResponseWriter, r *http.
 		http.Error(w, "could not encode connection events", http.StatusInternalServerError)
 		return
 	}
-	name := "hcuk-connection-events-" + time.Now().UTC().Format("20060102-150405") + "UTC.csv"
+	ticker := s.cfg.CoinProfile().Ticker
+	name := fmt.Sprintf("hcukPOOL-%s-connection-events-%sUTC.csv", ticker, time.Now().UTC().Format("20060102-150405"))
 	sendPoolExport(w, r, "text/csv; charset=utf-8", name, buf.Bytes())
 }

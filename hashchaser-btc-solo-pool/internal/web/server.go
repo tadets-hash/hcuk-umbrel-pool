@@ -41,6 +41,9 @@ type Server struct {
 
 	siblingCache siblingCache
 	siblingSummaryCache siblingSummaryCache
+	powerTracker        *powerTracker
+	sysHealth           *systemHealthCollector
+	roaming             roamingTracker
 	cfg     config.Config
 	db      *storage.DB
 	engine  *stratum.PoolEngine
@@ -49,11 +52,12 @@ type Server struct {
 }
 
 func NewServer(cfg config.Config, db *storage.DB, engine *stratum.PoolEngine, scanner *lan.Scanner) *Server {
-	s := &Server{cfg: cfg, db: db, engine: engine, scanner: scanner}
+	s := &Server{cfg: cfg, db: db, engine: engine, scanner: scanner, powerTracker: newPowerTracker(), sysHealth: newSystemHealthCollector(cfg.DataDir)}
 	mux := http.NewServeMux()
 
 	// REST API
 	mux.HandleFunc("/api/health", s.handleHealth)
+	mux.HandleFunc("/api/system-health", s.handleSystemHealth)
 	mux.HandleFunc("/api/dashboard", s.handleDashboard)
 	mux.HandleFunc("/api/best-shares", s.handleBestShares)
 	mux.HandleFunc("/api/heatmap", s.handleHeatmap)
@@ -114,6 +118,7 @@ func NewServer(cfg config.Config, db *storage.DB, engine *stratum.PoolEngine, sc
 
 func (s *Server) Start() error {
 	s.startSiblingSummaryRefresher()
+	s.sysHealth.Start()
 	log.Printf("[web] Cosmos Web UI listening on http://0.0.0.0:%d", s.cfg.WebPort)
 	err := s.srv.ListenAndServe()
 	if err == http.ErrServerClosed {
@@ -125,6 +130,7 @@ func (s *Server) Start() error {
 func (s *Server) Stop(ctx context.Context) error {
 	err := s.srv.Shutdown(ctx)
 	s.stopSiblingSummaryRefresher(ctx)
+	s.sysHealth.Stop()
 	return err
 }
 
@@ -187,12 +193,15 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 			}
 			walletSet[m.Address] = struct{}{}
 		}
-		if wv, ok := wattages[m.Worker]; ok {
-			totalWatts += wv
-		} else {
-			totalWatts += 120 // sensible default home ASIC estimate if unset
+		}
+	filteredMiners := make([]stratum.MinerSnapshot, 0, len(miners))
+	for _, m := range miners {
+		if stratum.PortFilterMatches(portFilter, m.PortName) {
+			filteredMiners = append(filteredMiners, m)
 		}
 	}
+	fleetPower := s.powerTracker.ComputeFleetPower(filteredMiners, wattages)
+	totalWatts = fleetPower.TotalWatts
 
 	// Include historical all-time best if higher than current session best
 	windows := s.db.GetBestShareWindows(portFilter, func() float64 {
@@ -330,6 +339,22 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	topShares := s.db.GetTopShares(portFilter, netDiff, 100)
 
+	lifeAcc, lifeRej, lifeStale := s.db.GetLifetimeShareCounts()
+	effortBaseTS := s.db.GetLastBlockTimestamp()
+	if effortBaseTS == 0 {
+		effortBaseTS = s.engine.StartedAt().Unix()
+	}
+	elapsedDays := time.Since(time.Unix(effortBaseTS, 0)).Seconds() / 86400.0
+	if elapsedDays < 0 {
+		elapsedDays = 0
+	}
+	effortPct := 0.0
+	if oddsPerDay > 0 {
+		expectedDays := 1.0 / oddsPerDay
+		if expectedDays > 0 {
+			effortPct = (elapsedDays / expectedDays) * 100.0
+		}
+	}
 	nodeMap := map[string]any{
 			"online":       online,
 			"last_error":   lastErr,
@@ -366,10 +391,15 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 			"odds_per_day":      oddsPerDay,
 			"odds_per_year":     oddsPerYear,
 			"fleet_watts":       totalWatts,
+			"fleet_power":       fleetPower,
 			"daily_cost_gbp":    dailyCostGBP,
 			"electricity_rate":  settings.ElectricityRate,
 			"share_health":      health,
 			"luck_pct":          luckPct,
+			"effort_pct":        effortPct,
+			"session_hashes":    s.engine.SessionHashes(),
+			"session_shares":    map[string]int64{"accepted": liveAcc, "rejected": liveRej, "stale": liveStale},
+			"lifetime_shares":   map[string]int64{"accepted": lifeAcc, "rejected": lifeRej, "stale": lifeStale},
 		},
 		"ports":             s.engine.PortStatus(),
 		"port_specs":        s.engine.PortSpecs(),
@@ -387,6 +417,11 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		"reject_reasons":    s.db.GetRejectBreakdown(portFilter),
 		"network_stats":        s.engine.NetworkStats(),
 		"sv2_authority_pubkey": s.engine.SV2AuthorityPublicKey(),
+		"near_misses":          s.db.GetNearMisses(25),
+		"near_misses_24h":      s.db.GetRecentNearMisses24h(),
+		"slow_template_builds": s.engine.SlowTemplateBuilds(),
+		"roaming_events":       s.RoamingEvents(),
+		"system_health":        s.sysHealth.Snapshot(),
 	}
 	if s.engine.Coin() == config.CoinBCH || s.engine.Coin() == config.CoinDGB {
 		dash["mempool"] = s.mempoolSummary()
@@ -673,7 +708,7 @@ func (s *Server) handleExportBestSharesCSV(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="hcuk-best-shares-%s.csv"`, label))
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="hcukPOOL-%s-best-shares-%s.csv"`, s.cfg.CoinProfile().Ticker, label))
 	_, _ = w.Write([]byte(csvData))
 }
 
@@ -685,7 +720,7 @@ func (s *Server) handleExportBlocksCSV(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="hcuk-blocks-earnings-%s.csv"`, label))
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="hcukPOOL-%s-blocks-earnings-%s.csv"`, s.cfg.CoinProfile().Ticker, label))
 	_, _ = w.Write([]byte(csvData))
 }
 
@@ -734,7 +769,7 @@ func (s *Server) handleCoinbase(w http.ResponseWriter, r *http.Request) {
 	if info != nil {
 		height = info.Blocks + 1
 	}
-	rewardSats := int64(312500000)
+	rewardSats := coinFallbackSubsidy(s.engine.Coin())
 	witnessCommitment := ""
 	if tpl != nil {
 		height = tpl.Height
@@ -881,7 +916,7 @@ func (s *Server) handleTestSimulateBlock(w http.ResponseWriter, r *http.Request)
 	miners := s.engine.ActiveMiners("all")
 
 	height := int64(981256)
-	subsidySats := int64(312500000)
+	subsidySats := coinFallbackSubsidy(s.engine.Coin())
 	feesSats := int64(1490000)
 	if info != nil && info.Blocks > 0 {
 		height = info.Blocks + 1
@@ -1016,4 +1051,16 @@ func (s *Server) handleLanScan(w http.ResponseWriter, r *http.Request) {
 		"ok":     true,
 		"status": st,
 	})
+}
+
+func (s *Server) handleSystemHealth(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.sysHealth.Snapshot())
+}
+
+func coinFallbackSubsidy(coin string) int64 {
+	// Never leak BTC's 3.125 BTC fallback onto BCH or DGB while syncing/IBD.
+	if config.NormalizeCoin(coin) == config.CoinBTC {
+		return 312500000
+	}
+	return 0
 }
