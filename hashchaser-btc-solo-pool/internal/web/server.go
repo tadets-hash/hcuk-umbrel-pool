@@ -125,6 +125,7 @@ func NewServer(cfg config.Config, db *storage.DB, engine *stratum.PoolEngine, sc
 
 func (s *Server) Start() error {
 	s.startSiblingSummaryRefresher()
+	s.startDigiDollarRefresher() // DGB only; no-op on BTC/BCH
 	s.sysHealth.Start()
 	log.Printf("[web] Cosmos Web UI listening on http://0.0.0.0:%d", s.cfg.WebPort)
 	err := s.srv.ListenAndServe()

@@ -42,6 +42,13 @@ func TestSiblingSummaryLargeHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Shares are spaced exactly 2 s apart, so one share lands exactly on the 24 h
+	// Share Health boundary. As the clock advances during the test that share can
+	// age out between the uncached and cached summaries (43199 vs 43200). Leave a
+	// gap around the boundary so the 24 h count stays stable for the whole test.
+	if _, err = raw.Exec(`DELETE FROM shares WHERE ts BETWEEN ? AND ?`, now-86400-600, now-86400+600); err != nil {
+		t.Fatal(err)
+	}
 	cfg := config.Config{Coin: "btc", DataDir: dir, WebPort: 4330, Network: "mainnet", BindAddr: "127.0.0.1"}
 	eng, err := stratum.NewPoolEngine(cfg, db, nil)
 	if err != nil {

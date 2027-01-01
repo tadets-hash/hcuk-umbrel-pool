@@ -2364,6 +2364,15 @@ function drawNixieTubes() {
   }).join('');
 }
 
+// Block Effort decimals are coin-based: BTC moves slowly so it shows 3 decimals,
+// BCH shows 2, and DGB (fast blocks) keeps 1. Display only; the dial arc is unchanged.
+function effortDecimals() {
+  const coin = (latestCoinProfile && latestCoinProfile.coin) || 'btc';
+  if (coin === 'dgb') return 1;
+  if (coin === 'bch') return 2;
+  return 3;
+}
+
 function updateNixieAndEffort(sessionHashes, hps, effortPct, settings) {
   const card = document.getElementById('nixieCard');
   if (!card) return;
@@ -2379,7 +2388,7 @@ function updateNixieAndEffort(sessionHashes, hps, effortPct, settings) {
   const arc = document.getElementById('effortDialArc');
   const val = document.getElementById('effortDialVal');
   const pct = Math.max(0, Number(effortPct || 0));
-  if (val) val.textContent = pct.toFixed(1) + '%';
+  if (val) val.textContent = pct.toFixed(effortDecimals()) + '%';
   if (arc) {
     const clamped = Math.min(100, pct) / 100;
     const totalLen = 144.5;
@@ -2609,7 +2618,13 @@ async function refreshDigiDollarCard(settings) {
     const set = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
     if (!d.available) {
       ['ddSupply', 'ddCollateral', 'ddRatio', 'ddPrice'].forEach(id => set(id, '—'));
-      set('ddHealth', 'DigiDollar stats unavailable from the node');
+      if (d.pending) {
+        // Background refresh still running: retry on the next dashboard poll (4 s).
+        ddLastFetch = 0;
+        set('ddHealth', 'Loading DigiDollar stats from the node…');
+      } else {
+        set('ddHealth', 'DigiDollar stats unavailable from the node');
+      }
       set('ddUpdated', '');
       return;
     }
@@ -2621,7 +2636,7 @@ async function refreshDigiDollarCard(settings) {
     if (ratioEl) ratioEl.style.color = ratio == null ? '' : (ratio >= 150 ? '#2DD4BF' : (ratio >= 110 ? '#FBBF24' : '#EF3B4D'));
     set('ddHealth', d.health_status ? String(d.health_status) : '');
     set('ddPrice', d.oracle_price_usd != null ? ('1 DGB = $' + Number(d.oracle_price_usd).toFixed(6)) : (d.oracle_available === false ? 'oracle unavailable' : '—'));
-    set('ddUpdated', d.updated_at ? ('updated ' + new Date(d.updated_at * 1000).toISOString().slice(11, 19) + ' UTC') : '');
+    set('ddUpdated', d.updated_at ? ('updated ' + new Date(d.updated_at * 1000).toISOString().slice(11, 19) + ' UTC' + (d.stale ? ' · last good reading' : '')) : '');
   } catch (e) {
     ddLastFetch = 0;
   }

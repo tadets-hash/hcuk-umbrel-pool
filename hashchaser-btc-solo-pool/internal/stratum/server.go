@@ -89,6 +89,12 @@ type PoolEngine struct {
 	refreshMu       sync.Mutex
 	lastBroadcastAt time.Time
 	lastIBDLogAt    time.Time
+
+	// connections accepted before the first block template (guarded by heldMu)
+	heldMu                      sync.Mutex
+	heldConns                   map[net.Conn]heldConn
+	heldWatchRunning            bool
+	firstTemplateWaitOverride   time.Duration
 	lastTplValue    int64
 	lastTplTxCount  int
 
@@ -354,8 +360,9 @@ func (e *PoolEngine) Network() string {
 }
 
 // IsStratumReady reports whether the pool can serve Stratum work.
-// While the node is in IBD or before the first template arrives, stratum
-// connections are refused so miners fail over cleanly to their backup pool.
+// While the node is in IBD, stratum connections are refused so miners fail over
+// cleanly to their backup pool. Before the first template arrives on a synced node
+// (pool restart/update), connections are accepted and held instead (see acceptLoop).
 // When e.rpc == nil (unit tests with injected templates), stratum is always ready.
 func (e *PoolEngine) IsStratumReady() (bool, string) {
 	if e.rpc == nil {
@@ -374,6 +381,16 @@ func (e *PoolEngine) IsStratumReady() (bool, string) {
 	return true, ""
 }
 
+// nodeInIBD reports whether the node has told us it is in initial block download.
+func (e *PoolEngine) nodeInIBD() bool {
+	if e.rpc == nil {
+		return false
+	}
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.chainInfo != nil && e.chainInfo.InitialBlockDownload
+}
+
 func (e *PoolEngine) logIBDReject(portName, remoteAddr, reason string) {
 	e.mu.Lock()
 	shouldLog := time.Since(e.lastIBDLogAt) >= 15*time.Second
@@ -383,6 +400,94 @@ func (e *PoolEngine) logIBDReject(portName, remoteAddr, reason string) {
 	e.mu.Unlock()
 	if shouldLog {
 		log.Printf("[stratum] %s refused %s (%s) so miner can fail over", portName, remoteAddr, reason)
+	}
+}
+
+
+// firstTemplateWait bounds how long a stratum connection accepted before the first
+// block template is held without work. After this, it is closed so the miner fails
+// over to its backup pool instead of sitting idle forever.
+const firstTemplateWait = 10 * time.Minute
+
+type heldConn struct {
+	conn net.Conn
+	port string
+	at   time.Time
+}
+
+// holdUntilTemplate records a connection accepted before the first template and starts
+// the bounded-wait watcher once.
+func (e *PoolEngine) holdUntilTemplate(conn net.Conn, portName, reason string) {
+	e.heldMu.Lock()
+	if e.heldConns == nil {
+		e.heldConns = make(map[net.Conn]heldConn)
+	}
+	e.heldConns[conn] = heldConn{conn: conn, port: portName, at: time.Now()}
+	start := !e.heldWatchRunning
+	if start {
+		e.heldWatchRunning = true
+	}
+	e.heldMu.Unlock()
+	log.Printf("[stratum] %s accepted %s before the first block template (%s); holding it (up to %s) until work is ready", portName, conn.RemoteAddr().String(), reason, e.templateWait())
+	if start {
+		go e.heldConnWatcher()
+	}
+}
+
+func (e *PoolEngine) templateWait() time.Duration {
+	if e.firstTemplateWaitOverride > 0 {
+		return e.firstTemplateWaitOverride
+	}
+	return firstTemplateWait
+}
+
+func (e *PoolEngine) heldConnWatcher() {
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-e.ctx.Done():
+			return
+		case <-tick.C:
+		}
+		e.mu.RLock()
+		hasTpl := e.template != nil
+		ibd := e.rpc != nil && e.chainInfo != nil && e.chainInfo.InitialBlockDownload
+		e.mu.RUnlock()
+
+		e.heldMu.Lock()
+		if len(e.heldConns) == 0 {
+			e.heldWatchRunning = false
+			e.heldMu.Unlock()
+			return
+		}
+		if hasTpl && !ibd {
+			// The first template broadcast reaches every authorized session, including
+			// those that authorized while waiting. Nothing to close.
+			held := len(e.heldConns)
+			e.heldConns = make(map[net.Conn]heldConn)
+			e.heldWatchRunning = false
+			e.heldMu.Unlock()
+			log.Printf("[stratum] first block template ready; %d held connection(s) released to receive work", held)
+			return
+		}
+		wait := e.templateWait()
+		var expired []heldConn
+		for c, h := range e.heldConns {
+			if ibd || time.Since(h.at) >= wait {
+				expired = append(expired, h)
+				delete(e.heldConns, c)
+			}
+		}
+		e.heldMu.Unlock()
+		for _, h := range expired {
+			why := "no block template within " + wait.String()
+			if ibd {
+				why = "node is in initial block download (IBD)"
+			}
+			log.Printf("[stratum] %s closing held connection %s (%s) so miner can fail over", h.port, h.conn.RemoteAddr().String(), why)
+			_ = h.conn.Close()
+		}
 	}
 }
 
@@ -621,12 +726,21 @@ func (e *PoolEngine) acceptLoop(ctx context.Context, pl *portListener) {
 			_ = tc.SetKeepAlivePeriod(30 * time.Second)
 		}
 
-		// Refuse/close connections during node IBD or before the first block template
-		// is ready so miners immediately fail over to their backup pool.
-		if ready, reason := e.IsStratumReady(); !ready {
-			e.logIBDReject(pl.spec.Name, conn.RemoteAddr().String(), reason)
+		// During node IBD, refuse/close connections so miners immediately fail over
+		// to their backup pool.
+		if e.nodeInIBD() {
+			e.logIBDReject(pl.spec.Name, conn.RemoteAddr().String(), "node is in initial block download (IBD)")
 			_ = conn.Close()
 			continue
+		}
+
+		// Before the first block template arrives (pool restart/update while the node
+		// is synced), accept and hold the connection: subscribe/authorize succeed and
+		// the first job is pushed as soon as the first template arrives. If no template
+		// arrives within the bounded wait, the connection is closed so the miner can
+		// fail over to its backup pool.
+		if ready, reason := e.IsStratumReady(); !ready {
+			e.holdUntilTemplate(conn, pl.spec.Name, reason)
 		}
 
 		// Trusted Family & Friends LAN-only gating

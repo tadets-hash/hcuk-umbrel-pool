@@ -116,6 +116,13 @@ func (c *RPCClient) Call(ctx context.Context, method string, params []any, out a
 	return c.callWithClient(ctx, c.client, method, params, out)
 }
 
+// CallSlow is for background, off-request-path RPCs that may legitimately take longer
+// than the 15 s client timeout (for example getdigidollarstats on a pruned DigiByte
+// node, which falls back to a full UTXO-set scan). The deadline comes only from ctx.
+func (c *RPCClient) CallSlow(ctx context.Context, method string, params []any, out any) error {
+	return c.callWithClient(ctx, c.longPollClient, method, params, out)
+}
+
 type BlockchainInfo struct {
 	Chain                string             `json:"chain"`
 	Blocks               int64              `json:"blocks"`
