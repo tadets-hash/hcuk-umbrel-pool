@@ -46,9 +46,11 @@ services:
       - "4345:4345"
       - "4346:4346"
       - "4347:4347"
+      - "4348:4348"
     environment:
       HCUK_COIN: "bch"
       HCUK_NETWORK: "mainnet"
+      HCUK_CYD_PORT: "4348"
       HCUK_WEB_PORT: "4340"
       HCUK_SPARK_PORT: "4341"
       HCUK_ORBIT_PORT: "4343"

@@ -43,6 +43,7 @@ type CoinProfile struct {
 	DefaultSuperPort   int             `json:"default_supernova_port"`
 	DefaultSV2Port     int             `json:"default_sv2_port"`
 	DefaultFamilyPort  int             `json:"default_family_port"`
+	DefaultCydPort     int             `json:"default_cyd_port"`
 	SiblingCoin        string          `json:"sibling_coin"`
 	SiblingTicker      string          `json:"sibling_ticker"`
 	SiblingName        string          `json:"sibling_name"`
@@ -138,6 +139,7 @@ func ProfileForCoin(coin string) CoinProfile {
 			DefaultSuperPort:   4345,
 			DefaultSV2Port:     4346,
 			DefaultFamilyPort:  4347,
+			DefaultCydPort:     4348,
 			SiblingCoin:        CoinBTC,
 			SiblingTicker:      "BTC",
 			SiblingName:        "Bitcoin",
@@ -176,6 +178,7 @@ func ProfileForCoin(coin string) CoinProfile {
 			DefaultSuperPort:   4355,
 			DefaultSV2Port:     4356,
 			DefaultFamilyPort:  4357,
+			DefaultCydPort:     4358,
 			SiblingCoin:        CoinBTC,
 			SiblingTicker:      "BTC",
 			SiblingName:        "Bitcoin",
@@ -214,6 +217,7 @@ func ProfileForCoin(coin string) CoinProfile {
 			DefaultSuperPort:   4335,
 			DefaultSV2Port:     4336,
 			DefaultFamilyPort:  4337,
+			DefaultCydPort:     4338,
 			SiblingCoin:        CoinBCH,
 			SiblingTicker:      "BCH",
 			SiblingName:        "Bitcoin Cash",

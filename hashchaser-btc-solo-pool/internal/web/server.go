@@ -49,14 +49,17 @@ type Server struct {
 	engine  *stratum.PoolEngine
 	scanner *lan.Scanner
 	srv     *http.Server
+	cydSrv  *http.Server
+	cydHist *cydHistoryTracker
 }
 
 func NewServer(cfg config.Config, db *storage.DB, engine *stratum.PoolEngine, scanner *lan.Scanner) *Server {
-	s := &Server{cfg: cfg, db: db, engine: engine, scanner: scanner, powerTracker: newPowerTracker(), sysHealth: newSystemHealthCollector(cfg.DataDir)}
+	s := &Server{cfg: cfg, db: db, engine: engine, scanner: scanner, powerTracker: newPowerTracker(), sysHealth: newSystemHealthCollector(cfg.DataDir), cydHist: newCydHistoryTracker()}
 	mux := http.NewServeMux()
 
 	// REST API
 	mux.HandleFunc("/api/health", s.handleHealth)
+	mux.HandleFunc("/api/cyd-summary", s.handleCydSummary)
 	mux.HandleFunc("/api/system-health", s.handleSystemHealth)
 	mux.HandleFunc("/api/digidollar", s.handleDigiDollar)
 	mux.HandleFunc("/api/dashboard", s.handleDashboard)
@@ -122,6 +125,13 @@ func NewServer(cfg config.Config, db *storage.DB, engine *stratum.PoolEngine, sc
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+	if cfg.CydPort > 0 {
+		s.cydSrv = &http.Server{
+			Addr:              fmt.Sprintf(":%d", cfg.CydPort),
+			Handler:           s.newCydMux(),
+			ReadHeaderTimeout: 5 * time.Second,
+		}
+	}
 	return s
 }
 
@@ -129,6 +139,15 @@ func (s *Server) Start() error {
 	s.startSiblingSummaryRefresher()
 	s.startDigiDollarRefresher() // DGB only; no-op on BTC/BCH
 	s.sysHealth.Start()
+	s.startCydHistorySampler()
+	if s.cydSrv != nil {
+		go func() {
+			log.Printf("[web] CYD read-only telemetry listening on http://0.0.0.0:%d/api/cyd-summary", s.cfg.CydPort)
+			if err := s.cydSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				log.Printf("[web] CYD listener error: %v", err)
+			}
+		}()
+	}
 	log.Printf("[web] Cosmos Web UI listening on http://0.0.0.0:%d", s.cfg.WebPort)
 	err := s.srv.ListenAndServe()
 	if err == http.ErrServerClosed {
@@ -139,6 +158,10 @@ func (s *Server) Start() error {
 
 func (s *Server) Stop(ctx context.Context) error {
 	err := s.srv.Shutdown(ctx)
+	if s.cydSrv != nil {
+		_ = s.cydSrv.Shutdown(ctx)
+	}
+	s.stopCydHistorySampler()
 	s.stopSiblingSummaryRefresher(ctx)
 	s.sysHealth.Stop()
 	return err

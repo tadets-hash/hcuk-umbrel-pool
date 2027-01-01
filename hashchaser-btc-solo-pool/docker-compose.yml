@@ -21,6 +21,7 @@ services:
       - "4335:4335"
       - "4336:4336"
       - "4337:4337"
+      - "4338:4338"
     environment:
       APP_BITCOIN_NODE_IP: "${APP_BITCOIN_NODE_IP:-bitcoin_bitcoind_1}"
       APP_BITCOIN_RPC_PORT: "${APP_BITCOIN_RPC_PORT:-8332}"
@@ -30,5 +31,6 @@ services:
       APP_DATA_DIR: "/data"
       HCUK_COIN: "btc"
       HCUK_SIBLING_URLS: "${APP_HCUK_BTC_SIBLING_URLS:-bch=http://hashchaser-bch-solo-pool_web_1:4340,dgb=http://hashchaser-dgb-solo-pool_web_1:4350}"
+      HCUK_CYD_PORT: "4338"
       HCUK_WEB_PORT: "4330"
       HCUK_NETWORK: "mainnet"

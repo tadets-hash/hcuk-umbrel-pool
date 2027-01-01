@@ -27,6 +27,7 @@ type Config struct {
 	SupernovaPort  int
 	SV2Port        int
 	FamilyPort     int
+	CydPort        int
 	BindAddr       string // default "0.0.0.0"
 }
 
@@ -274,6 +275,7 @@ func LoadFromEnv() Config {
 		SupernovaPort:  envInt("HCUK_SUPERNOVA_PORT", prof.DefaultSuperPort),
 		SV2Port:        envInt("HCUK_SV2_PORT", prof.DefaultSV2Port),
 		FamilyPort:     envInt("HCUK_FAMILY_PORT", prof.DefaultFamilyPort),
+		CydPort:        envInt("HCUK_CYD_PORT", prof.DefaultCydPort),
 		BindAddr:       envStr("HCUK_BIND_ADDR", "0.0.0.0"),
 	}
 }

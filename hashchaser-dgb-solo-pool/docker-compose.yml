@@ -46,9 +46,11 @@ services:
       - "4355:4355"
       - "4356:4356"
       - "4357:4357"
+      - "4358:4358"
     environment:
       HCUK_COIN: "dgb"
       HCUK_NETWORK: "mainnet"
+      HCUK_CYD_PORT: "4358"
       HCUK_WEB_PORT: "4350"
       HCUK_SPARK_PORT: "4351"
       HCUK_ORBIT_PORT: "4353"
