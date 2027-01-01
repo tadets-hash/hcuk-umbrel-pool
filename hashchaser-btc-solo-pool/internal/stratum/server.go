@@ -95,6 +95,13 @@ type PoolEngine struct {
 	heldConns                   map[net.Conn]heldConn
 	heldWatchRunning            bool
 	firstTemplateWaitOverride   time.Duration
+
+	// last-good template cache (see template_cache.go)
+	tplCacheMu           sync.Mutex
+	tplCacheHeight       int64
+	tplCachePrev         string
+	tplCacheSavedAt      time.Time
+	cachedTemplateActive bool // guarded by mu
 	lastTplValue    int64
 	lastTplTxCount  int
 
@@ -265,6 +272,10 @@ func (e *PoolEngine) Start() error {
 	// Initial RPC poll (best effort — pool still starts even if bitcoind is warming up)
 	e.refreshChainInfo(true)
 	e.RefreshTemplateWithSource("poll", time.Now())
+	// If the node is still warming up (for example reloading its block index after an
+	// update), serve the last saved template so miners get work instead of waiting
+	// without a job and failing over to their backup pool.
+	e.restoreCachedTemplate()
 
 	// Start port listeners and ZMQ subscriber according to settings
 	if err := e.ApplySettings(e.Settings()); err != nil {
@@ -1229,10 +1240,27 @@ func (e *PoolEngine) applyFetchedTemplate(tpl *bitcoin.BlockTemplate, source str
 
 	if !prevHashChanged && !midBlockRefresh {
 		e.mu.Lock()
+		wasCached := e.cachedTemplateActive
+		e.cachedTemplateActive = false
 		e.template = tpl
 		e.nodeOnline = true
 		e.lastErr = ""
+		sv1List, sv2List := e.snapshotSessionsLocked()
 		e.mu.Unlock()
+		if wasCached {
+			// The fresh template is on the same tip as the cached one served at startup,
+			// but it carries the node's current transactions: give every session the
+			// fresh job (clean=false, the cached job stays valid for the same prevhash).
+			if prep, err := e.PrepareTemplate(tpl); err == nil && prep != nil {
+				e.mu.Lock()
+				e.prepared = prep
+				e.lastTplValue = tpl.CoinbaseValue
+				e.lastTplTxCount = len(tpl.Transactions)
+				e.mu.Unlock()
+				e.broadcastPrepared(prep, false, sv1List, sv2List)
+			}
+		}
+		e.saveLastTemplate(tpl)
 		return
 	}
 
@@ -1250,8 +1278,10 @@ func (e *PoolEngine) applyFetchedTemplate(tpl *bitcoin.BlockTemplate, source str
 	e.lastBroadcastAt = tplReadyAt
 	e.lastTplValue = tpl.CoinbaseValue
 	e.lastTplTxCount = len(tpl.Transactions)
+	e.cachedTemplateActive = false
 	sv1List, sv2List := e.snapshotSessionsLocked()
 	e.mu.Unlock()
+	e.saveLastTemplate(tpl)
 
 	broadcastStart := time.Now()
 	cleanJobs := prevHashChanged && !previewFollowUp

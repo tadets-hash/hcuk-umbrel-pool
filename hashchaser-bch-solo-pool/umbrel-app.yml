@@ -4,7 +4,7 @@ name: HashChaserUK BCH Pool
 tagline: Self-hosted Bitcoin Cash solo & Trusted Pool Payout mining pool with Cosmos UI
 icon: https://raw.githubusercontent.com/tadets-hash/hcuk-umbrel-pool/main/assets/bch-pool-icon.png
 category: bitcoin
-version: "1.0.0-beta.10"
+version: "1.0.0-beta.11"
 port: 4340
 description: >-
   HashChaserUK BCH Pool ("Sortem Venor") is a self-hosted Bitcoin Cash (BCH) solo
@@ -29,6 +29,7 @@ repo: https://github.com/tadets-hash/hcuk-umbrel-pool
 support: https://github.com/tadets-hash/hcuk-umbrel-pool/issues
 gallery: []
 releaseNotes: >-
+  v1.0.0-beta.11: If the node is still starting up after a pool restart or update (for example DigiByte Core reloading its block index), the pool now serves the last block template it saved before the restart, so miners get work straight away instead of waiting without a job. Miners that wait about 90 seconds without work can fail over to their backup pool and stay there until their next recheck, which left the pool showing no miners even though they had connected. The saved template is only used if it is less than 2 hours old, and never while the node is in initial block download. When the node provides a fresh template, miners are switched to it as usual. Pool data is kept.
   v1.0.0-beta.10: After a pool restart or update, Stratum ports now accept miners straight away instead of refusing them until the first block template arrives. Subscribe and authorize succeed, and work is sent as soon as the first template is ready, so miners no longer fail over to their backup pool and reset their share counters. If no template arrives within 10 minutes, or the node is in initial block download, the connection is closed so the miner can fail over as before. Block Effort on the dial shows 3 decimal places on BTC and 2 on BCH so small changes are visible; DGB stays at 1 decimal.
   v1.0.0-beta.9: Fixes Block Effort (was inflated by inverting expected days) and Session Hashes Tried (now counts credited share difficulty). Odds above one block a year show ~N per year instead of 1 in 0.0. Best-share %-of-difficulty is frozen at find time and used by the Top Shares table, milestone windows, KPIs, leaderboard, heatmap and Cosmos near-miss marks; historic shares are backfilled from stored near-miss records and the node's block headers, with no data removed. Near-miss marks now sit on the forcefield surface: Tear (default), Crater or Dust. Year heatmap defaults to Option B (% of network difficulty) with Option A fixed ranges selectable. Trusted Pool closed notice explains why the port is closed. View Connection History and green/teal label accents follow the pool ticker colour.
   v1.0.0-beta.8: Fixes the dashboard regression from beta.7. A settings value was read before it was declared, so the dashboard stopped mid-render and the main Cosmos view fell back to the Bitcoin cube and an hcukPOOL BTC switcher pill. Active Miners, Difficulty Adjustment, Template Switch Speed and System Health did not fill in. The Connect guide also failed because it referenced an undefined coin profile. Empty Cosmos state now starts as Bitcoin Cash. Settings toggles, the node status pill, ON badges and menu accents follow Bitcoin Cash green #0AC18E.
