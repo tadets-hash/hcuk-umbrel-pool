@@ -35,7 +35,7 @@ func (d *DB) GetHeatmapDays(portFilter, startDay, endDay string, netDiff float64
 	args := []any{startTS.Unix(), endUnix}
 	q, args = appendPortWhere(q, args, portFilter)
 	q += " ORDER BY ts ASC"
-	rows, err := d.sql.Query(q, args...)
+	rows, err := d.reader().Query(q, args...)
 	if err == nil {
 		bestByDay := map[string]float64{}
 		for rows.Next() {
@@ -63,7 +63,7 @@ func (d *DB) GetHeatmapDays(portFilter, startDay, endDay string, netDiff float64
 	var args2 []any
 	q2, args2 = appendPortWhere(q2, args2, portFilter)
 	q2 += " ORDER BY ts ASC, id ASC"
-	if rows2, err := d.sql.Query(q2, args2...); err == nil {
+	if rows2, err := d.reader().Query(q2, args2...); err == nil {
 		running := 0.0
 		for rows2.Next() {
 			var ts int64
@@ -83,7 +83,7 @@ func (d *DB) GetHeatmapDays(portFilter, startDay, endDay string, netDiff float64
 	}
 
 	// Block-found days (test blocks excluded).
-	if rows3, err := d.sql.Query(`SELECT found_at FROM blocks_found WHERE COALESCE(is_test, 0) = 0`); err == nil {
+	if rows3, err := d.reader().Query(`SELECT found_at FROM blocks_found WHERE COALESCE(is_test, 0) = 0`); err == nil {
 		for rows3.Next() {
 			var ts int64
 			if err := rows3.Scan(&ts); err != nil {

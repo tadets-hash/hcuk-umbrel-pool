@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -202,7 +203,13 @@ func diagnosticMeta(tx *sql.Tx, key string) (string, error) {
 
 // DiagnosticSnapshot reads a consistent, read-only snapshot. It never changes the schema.
 func (d *DB) DiagnosticSnapshot(connectionsOnly bool) (*DiagnosticData, error) {
-	tx, err := d.sql.Begin()
+	var tx *sql.Tx
+	var err error
+	if d.readDB != nil {
+		tx, err = d.readDB.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
+	} else {
+		tx, err = d.sql.Begin()
+	}
 	if err != nil {
 		return nil, err
 	}

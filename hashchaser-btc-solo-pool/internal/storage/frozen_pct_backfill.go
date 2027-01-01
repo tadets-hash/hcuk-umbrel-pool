@@ -9,7 +9,7 @@ import (
 // have no frozen find-time difficulty yet (ok=false when there are none).
 func (d *DB) PendingFrozenRange() (minTS, maxTS int64, count int64, ok bool) {
 	var mn, mx *int64
-	err := d.sql.QueryRow(`SELECT MIN(ts), MAX(ts), COUNT(*) FROM shares WHERE accepted = 1 AND COALESCE(pct_of_diff_at_find, 0) = 0`).Scan(&mn, &mx, &count)
+	err := d.reader().QueryRow(`SELECT MIN(ts), MAX(ts), COUNT(*) FROM shares WHERE accepted = 1 AND COALESCE(pct_of_diff_at_find, 0) = 0`).Scan(&mn, &mx, &count)
 	if err != nil || mn == nil || mx == nil || count == 0 {
 		return 0, 0, 0, false
 	}
@@ -54,7 +54,7 @@ func (d *DB) BackfillFrozenFromChain(points []ChainDiffPoint) (int64, error) {
 		ts   int64
 		diff float64
 	}
-	rows, err := d.sql.Query(`SELECT id, ts, share_diff FROM shares WHERE accepted = 1 AND COALESCE(pct_of_diff_at_find, 0) = 0`)
+	rows, err := d.reader().Query(`SELECT id, ts, share_diff FROM shares WHERE accepted = 1 AND COALESCE(pct_of_diff_at_find, 0) = 0`)
 	if err != nil {
 		return 0, err
 	}

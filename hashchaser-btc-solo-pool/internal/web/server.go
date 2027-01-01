@@ -115,6 +115,8 @@ func NewServer(cfg config.Config, db *storage.DB, engine *stratum.PoolEngine, sc
 			mux.ServeHTTP(rw, req)
 		})
 	}
+	handler = watchSlowRequests(handler, 15*time.Second)
+
 	s.srv = &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.WebPort),
 		Handler:           handler,

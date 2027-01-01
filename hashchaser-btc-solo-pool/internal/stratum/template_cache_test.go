@@ -121,6 +121,9 @@ func TestCachedTemplateServedWhileNodeWarmsUp(t *testing.T) {
 func TestFetchedTemplateIsSavedForNextStart(t *testing.T) {
 	eng := holdTestEngine(t, "dgb")
 	eng.applyFetchedTemplate(testTemplate(300), "poll", time.Now())
+	if !eng.waitTemplateCache(3 * time.Second) {
+		t.Fatal("template cache write did not finish")
+	}
 	raw, ok := eng.db.GetMeta(eng.lastTemplateMetaKey())
 	if !ok {
 		t.Fatal("fetched template was not saved")

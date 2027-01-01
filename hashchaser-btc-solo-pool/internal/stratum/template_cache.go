@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/bitcoin"
+	"github.com/HashChaserUK/hcuk-umbrel-pool/hashchaser-btc-solo-pool/internal/storage"
 )
 
 // Last-good template cache.
@@ -39,28 +40,81 @@ func (e *PoolEngine) lastTemplateMetaKey() string {
 	return lastTemplateMetaPrefix + e.Coin()
 }
 
-// saveLastTemplate stores a template fetched from the node (never a cached or preview one).
+// saveLastTemplate queues a template fetched from the node (never a cached or preview one).
+// The database write happens in the background so a busy database never holds up
+// new mining work. Only the newest pending template is kept.
 func (e *PoolEngine) saveLastTemplate(tpl *bitcoin.BlockTemplate) {
 	if e.db == nil || tpl == nil || tpl.Height <= 0 || tpl.PreviousBlockHash == "" || tpl.Bits == "" {
 		return
 	}
 	e.tplCacheMu.Lock()
+	defer e.tplCacheMu.Unlock()
 	sameTip := e.tplCacheHeight == tpl.Height && e.tplCachePrev == tpl.PreviousBlockHash
 	if sameTip && time.Since(e.tplCacheSavedAt) < cachedTemplateSaveEvery {
-		e.tplCacheMu.Unlock()
 		return
 	}
 	e.tplCacheHeight = tpl.Height
 	e.tplCachePrev = tpl.PreviousBlockHash
 	e.tplCacheSavedAt = time.Now()
-	e.tplCacheMu.Unlock()
-
-	b, err := json.Marshal(cachedTemplateRecord{Coin: e.Coin(), SavedAt: time.Now().UTC().Unix(), Tpl: tpl})
-	if err != nil {
-		return
+	e.tplCachePending = &pendingTemplateCache{
+		db:  e.db,
+		key: e.lastTemplateMetaKey(),
+		rec: cachedTemplateRecord{Coin: e.Coin(), SavedAt: time.Now().UTC().Unix(), Tpl: tpl},
 	}
-	if err := e.db.SetMeta(e.lastTemplateMetaKey(), string(b)); err != nil {
-		log.Printf("[stratum] could not save last block template: %v", err)
+	if !e.tplCacheWriting {
+		e.tplCacheWriting = true
+		e.tplCacheDone = make(chan struct{})
+		go e.writeTemplateCache(e.tplCacheDone)
+	}
+}
+
+type pendingTemplateCache struct {
+	db  *storage.DB
+	key string
+	rec cachedTemplateRecord
+}
+
+func (e *PoolEngine) writeTemplateCache(done chan struct{}) {
+	for {
+		e.tplCacheMu.Lock()
+		p := e.tplCachePending
+		if p == nil {
+			e.tplCacheWriting = false
+			close(done)
+			e.tplCacheMu.Unlock()
+			return
+		}
+		e.tplCachePending = nil
+		e.tplCacheMu.Unlock()
+
+		b, err := json.Marshal(p.rec)
+		if err != nil {
+			continue
+		}
+		start := time.Now()
+		if err := p.db.SetMeta(p.key, string(b)); err != nil {
+			log.Printf("[stratum] could not save last block template: %v", err)
+		} else if took := time.Since(start); took >= 2*time.Second {
+			log.Printf("[stratum] saving last block template took %s (%d bytes)", took.Round(time.Millisecond), len(b))
+		}
+	}
+}
+
+// waitTemplateCache waits for queued cache writes, up to timeout.
+func (e *PoolEngine) waitTemplateCache(timeout time.Duration) bool {
+	e.tplCacheMu.Lock()
+	writing, done := e.tplCacheWriting, e.tplCacheDone
+	e.tplCacheMu.Unlock()
+	if !writing {
+		return true
+	}
+	t := time.NewTimer(timeout)
+	defer t.Stop()
+	select {
+	case <-done:
+		return true
+	case <-t.C:
+		return false
 	}
 }
 

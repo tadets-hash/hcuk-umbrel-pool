@@ -101,6 +101,9 @@ type PoolEngine struct {
 	tplCacheHeight       int64
 	tplCachePrev         string
 	tplCacheSavedAt      time.Time
+	tplCachePending      *pendingTemplateCache
+	tplCacheWriting      bool
+	tplCacheDone         chan struct{}
 	cachedTemplateActive bool // guarded by mu
 	lastTplValue    int64
 	lastTplTxCount  int
@@ -293,6 +296,9 @@ func (e *PoolEngine) Start() error {
 
 func (e *PoolEngine) Stop() {
 	e.cancel()
+	if !e.waitTemplateCache(5 * time.Second) {
+		log.Printf("[stratum] timed out waiting to save the last block template during shutdown")
+	}
 	e.stopZMQ()
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -1281,7 +1287,8 @@ func (e *PoolEngine) applyFetchedTemplate(tpl *bitcoin.BlockTemplate, source str
 	e.cachedTemplateActive = false
 	sv1List, sv2List := e.snapshotSessionsLocked()
 	e.mu.Unlock()
-	e.saveLastTemplate(tpl)
+	// Persist the restart cache only after miners have received the new job.
+	defer e.saveLastTemplate(tpl)
 
 	broadcastStart := time.Now()
 	cleanJobs := prevHashChanged && !previewFollowUp

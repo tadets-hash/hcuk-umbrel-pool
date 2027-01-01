@@ -175,7 +175,7 @@ function applyCoinProfile(prof, version) {
   const pillTxt = document.getElementById('nodePillText');
   if (pillTxt && boot.node_name) pillTxt.textContent = boot.node_name + ' · Connecting';
   const netBody = document.getElementById('netCardBody');
-  if (netBody && boot.node_name) netBody.textContent = 'Syncing ' + boot.node_name + ' epoch headers…';
+  if (netBody && boot.node_name) netBody.textContent = 'Loading pool dashboard…';
   try { applyCoinLabels(null); } catch (_) {}
 })();
 
@@ -638,10 +638,72 @@ function initMonthSelectors(refDate) {
 }
 
 // ==================== DASHBOARD ====================
+let dashboardInFlight = false;
+let dashboardReloadQueued = false;
+let dashboardLoadedPort = null;
+const DASHBOARD_TIMEOUT_MS = 15000;
+
+// One dashboard request at a time. Changes during a request queue a single follow-up.
 async function loadDashboard() {
+  const background = arguments[0] === true;
+  if (dashboardInFlight) {
+    if (!background || dashboardLoadedPort !== dashPort) dashboardReloadQueued = true;
+    return;
+  }
+  dashboardInFlight = true;
   try {
-    const r = await fetch('/api/dashboard?port=' + encodeURIComponent(dashPort));
-    const d = await r.json();
+    do {
+      dashboardReloadQueued = false;
+      await loadDashboardOnce();
+    } while (dashboardReloadQueued);
+  } finally {
+    dashboardInFlight = false;
+  }
+}
+
+async function showDashboardLoadProblem() {
+  if (lastDash) return; // keep the last rendered data
+  let text = 'The pool dashboard is taking too long to load. Retrying…';
+  try {
+    const c = new AbortController();
+    const t = setTimeout(() => c.abort(), 5000);
+    let h;
+    try {
+      const r = await fetch('/api/health', { cache: 'no-store', signal: c.signal });
+      if (r.ok) h = await r.json();
+    } finally {
+      clearTimeout(t);
+    }
+    if (h && h.bitcoin_online) {
+      text = 'The pool server is running and ' + coinNodeName() + ' is online';
+      if (h.block_height) text += ' (block #' + Number(h.block_height).toLocaleString() + ')';
+      text += ', but dashboard data is delayed. Retrying…';
+    }
+  } catch (_) {}
+  if (lastDash) return;
+  const body = document.getElementById('netCardBody');
+  if (body) body.textContent = text;
+}
+
+async function loadDashboardOnce() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), DASHBOARD_TIMEOUT_MS);
+  const requestedPort = dashPort;
+  dashboardLoadedPort = requestedPort;
+  try {
+    let d;
+    try {
+      const r = await fetch('/api/dashboard?port=' + encodeURIComponent(requestedPort), { signal: controller.signal });
+      if (!r.ok) throw new Error('dashboard HTTP ' + r.status);
+      d = await r.json();
+    } catch (e) {
+      clearTimeout(timer);
+      console.error('dashboard err', e);
+      await showDashboardLoadProblem();
+      return;
+    }
+    clearTimeout(timer);
+    if (requestedPort !== dashPort) return;
     lastDash = d;
     renderTrustedClosedNotice();
     refreshDigiDollarCard(d.settings || {});
@@ -1699,7 +1761,7 @@ function connectWS() {
           }
           if (window.HCUK_TriggerNewBlockPulse) window.HCUK_TriggerNewBlockPulse(p);
           if (window.HCUK_Sound) window.HCUK_Sound.play('new_block');
-          if (currentPage === 'dashboard') loadDashboard();
+          if (currentPage === 'dashboard') loadDashboard(true);
         }
         if (msg.type === 'block' || msg.type === 'block_found') {
           const p = msg.payload || {};
@@ -1723,7 +1785,7 @@ initMonthSelectors();
 loadDashboard();
 connectWS();
 setInterval(() => {
-  if (currentPage === 'dashboard') loadDashboard();
+  if (currentPage === 'dashboard') loadDashboard(true);
 }, 4000);
 
 

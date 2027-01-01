@@ -28,6 +28,10 @@ func holdTestEngine(t *testing.T, coin string) *PoolEngine {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		eng.waitTemplateCache(3 * time.Second)
+		eng.cancel()
+	})
 	eng.mu.Lock()
 	eng.chainInfo = &bitcoin.BlockchainInfo{InitialBlockDownload: false, Blocks: 100}
 	eng.mu.Unlock()

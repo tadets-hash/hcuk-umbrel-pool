@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,6 +27,7 @@ type DB struct {
 	lifeRej     int64
 	lifeStale   int64
 	sql       *sql.DB
+	readDB    *sql.DB
 	mu        sync.Mutex
 	startedAt time.Time
 	coinMu     sync.Mutex
@@ -49,11 +51,40 @@ func Open(dataDir string) (*DB, error) {
 		sqldb.Close()
 		return nil, err
 	}
+	// WAL snapshots let dashboard/history reads proceed without occupying the
+	// single writer connection used to record miner shares and templates.
+	readers, err := sql.Open("sqlite", dsn+"&_pragma=query_only(1)")
+	if err == nil {
+		readers.SetMaxOpenConns(3)
+		readers.SetMaxIdleConns(3)
+		if err = readers.Ping(); err == nil {
+			d.readDB = readers
+		} else {
+			readers.Close()
+			log.Printf("[storage] read-only connections unavailable; using the main connection: %v", err)
+		}
+	} else {
+		log.Printf("[storage] read-only connections unavailable; using the main connection: %v", err)
+	}
 	return d, nil
 }
 
+func (d *DB) reader() *sql.DB {
+	if d.readDB != nil {
+		return d.readDB
+	}
+	return d.sql
+}
+
 func (d *DB) Close() error {
-	return d.sql.Close()
+	var err error
+	if d.readDB != nil {
+		err = d.readDB.Close()
+	}
+	if werr := d.sql.Close(); werr != nil {
+		return werr
+	}
+	return err
 }
 
 func (d *DB) StartedAt() time.Time {
@@ -161,6 +192,7 @@ CREATE TABLE IF NOT EXISTS miner_wattage (
 		"CREATE INDEX IF NOT EXISTS idx_shares_health_cover ON shares(ts, accepted, stale, latency_ms)",
 		"CREATE INDEX IF NOT EXISTS idx_shares_best_cover ON shares(accepted, share_diff DESC, ts, worker, port_name)",
 		"CREATE INDEX IF NOT EXISTS idx_shares_accepted_ts ON shares(accepted, ts)",
+		"CREATE INDEX IF NOT EXISTS idx_shares_worker_best ON shares(worker, port_name, share_diff DESC, ts) WHERE accepted = 1",
 	} {
 		if _, err := d.sql.Exec(idx); err != nil {
 			return err
@@ -178,7 +210,7 @@ CREATE TABLE IF NOT EXISTS miner_wattage (
 
 func (d *DB) FirstBootTime() time.Time {
 	var raw string
-	if err := d.sql.QueryRow("SELECT v FROM kv_meta WHERE k = 'first_boot_ts'").Scan(&raw); err == nil {
+	if err := d.reader().QueryRow("SELECT v FROM kv_meta WHERE k = 'first_boot_ts'").Scan(&raw); err == nil {
 		var sec int64
 		if _, err := fmt.Sscanf(raw, "%d", &sec); err == nil && sec > 0 {
 			return time.Unix(sec, 0).UTC()
@@ -190,7 +222,7 @@ func (d *DB) FirstBootTime() time.Time {
 // GetMeta reads a string value from kv_meta.
 func (d *DB) GetMeta(key string) (string, bool) {
 	var raw string
-	if err := d.sql.QueryRow("SELECT v FROM kv_meta WHERE k = ?", key).Scan(&raw); err != nil {
+	if err := d.reader().QueryRow("SELECT v FROM kv_meta WHERE k = ?", key).Scan(&raw); err != nil {
 		return "", false
 	}
 	return raw, true
@@ -215,7 +247,7 @@ func (d *DB) LoadSettings() (config.PoolSettings, error) {
 func (d *DB) LoadSettingsForCoin(coin string) (config.PoolSettings, error) {
 	def := config.DefaultSettingsForCoin(coin)
 	var raw string
-	err := d.sql.QueryRow("SELECT v FROM kv_meta WHERE k = 'pool_settings'").Scan(&raw)
+	err := d.reader().QueryRow("SELECT v FROM kv_meta WHERE k = 'pool_settings'").Scan(&raw)
 	if err == sql.ErrNoRows {
 		return def, nil
 	}
@@ -290,7 +322,7 @@ func (d *DB) SaveSettings(s config.PoolSettings) error {
 
 func (d *DB) IsPrivacyLocked() bool {
 	var v string
-	err := d.sql.QueryRow("SELECT v FROM kv_meta WHERE k = 'privacy_lock_hash'").Scan(&v)
+	err := d.reader().QueryRow("SELECT v FROM kv_meta WHERE k = 'privacy_lock_hash'").Scan(&v)
 	return err == nil && v != ""
 }
 
@@ -312,7 +344,7 @@ func (d *DB) SetPrivacyPassword(password string) error {
 
 func (d *DB) VerifyPrivacyPassword(password string) bool {
 	var val string
-	if err := d.sql.QueryRow("SELECT v FROM kv_meta WHERE k = 'privacy_lock_hash'").Scan(&val); err != nil {
+	if err := d.reader().QueryRow("SELECT v FROM kv_meta WHERE k = 'privacy_lock_hash'").Scan(&val); err != nil {
 		return true // unlocked
 	}
 	parts := strings.SplitN(val, ":", 2)
@@ -411,8 +443,8 @@ func (d *DB) RecordShare(in ShareInput) error {
 // GetFamilySharesPROP returns accepted shares on the Trusted Family & Friends pool since the last block found on it.
 func (d *DB) GetFamilySharesPROP() ([]bitcoin.MinerShareRecord, error) {
 	var lastBlockTS int64
-	_ = d.sql.QueryRow("SELECT COALESCE(MAX(found_at), 0) FROM blocks_found WHERE port_name = 'Family' OR pool_mode IN ('prop', 'pplns', 'bonus')").Scan(&lastBlockTS)
-	rows, err := d.sql.Query(`
+	_ = d.reader().QueryRow("SELECT COALESCE(MAX(found_at), 0) FROM blocks_found WHERE port_name = 'Family' OR pool_mode IN ('prop', 'pplns', 'bonus')").Scan(&lastBlockTS)
+	rows, err := d.reader().Query(`
 		SELECT address, worker, SUM(assigned_diff), MAX(ts)
 		FROM shares
 		WHERE family_pool = 1 AND accepted = 1 AND ts > ?
@@ -438,7 +470,7 @@ func (d *DB) GetFamilySharesPPLNS(windowN int) ([]bitcoin.MinerShareRecord, erro
 	if windowN <= 0 {
 		windowN = 1000
 	}
-	rows, err := d.sql.Query(`
+	rows, err := d.reader().Query(`
 		SELECT address, worker, SUM(assigned_diff), MAX(ts)
 		FROM (
 			SELECT address, worker, assigned_diff, ts
@@ -479,7 +511,7 @@ type ShareHealth struct {
 
 func (d *DB) GetShareHealthResetTS() int64 {
 	var raw string
-	if err := d.sql.QueryRow("SELECT v FROM kv_meta WHERE k = 'share_health_reset_ts'").Scan(&raw); err == nil {
+	if err := d.reader().QueryRow("SELECT v FROM kv_meta WHERE k = 'share_health_reset_ts'").Scan(&raw); err == nil {
 		var sec int64
 		if _, err := fmt.Sscanf(raw, "%d", &sec); err == nil && sec > 0 {
 			return sec
@@ -555,7 +587,7 @@ func (d *DB) GetShareHealth(portFilter string) ShareHealth {
 	portArgs := []any{}
 	where, args = appendPortWhere(where, args, portFilter)
 	portWhere, portArgs = appendPortWhere(portWhere, portArgs, portFilter)
-	_ = d.sql.QueryRow(`
+	_ = d.reader().QueryRow(`
 		SELECT
 			COALESCE(SUM(CASE WHEN accepted = 1 THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN accepted = 0 AND stale = 0 THEN 1 ELSE 0 END), 0),
@@ -575,7 +607,7 @@ func (d *DB) GetShareHealth(portFilter string) ShareHealth {
 	}
 	var recent int64
 	args10 := append([]any{since10m}, portArgs...)
-	_ = d.sql.QueryRow("SELECT COUNT(*) FROM shares WHERE ts >= ? AND "+portWhere, args10...).Scan(&recent)
+	_ = d.reader().QueryRow("SELECT COUNT(*) FROM shares WHERE ts >= ? AND "+portWhere, args10...).Scan(&recent)
 	h.SharesPerMin = float64(recent) / 10.0
 	return h
 }
@@ -595,7 +627,7 @@ func (d *DB) GetRejectBreakdown(portFilter string) []RejectReasonCount {
 	where := "accepted = 0 AND ts >= ?"
 	args := []any{cutoff}
 	where, args = appendPortWhere(where, args, portFilter)
-	rows, err := d.sql.Query(`
+	rows, err := d.reader().Query(`
 		SELECT COALESCE(NULLIF(TRIM(reject_reason), ''), CASE WHEN stale = 1 THEN 'stale-job' ELSE 'unknown' END) AS reason,
 		       COUNT(*) AS cnt
 		FROM shares
@@ -677,7 +709,7 @@ func (d *DB) GetBestShareWindows(portFilter string, netDiff float64) []Milestone
 		query, args = appendPortWhere(query, args, portFilter)
 		query += " ORDER BY share_diff DESC LIMIT 1"
 		var frozen float64
-		_ = d.sql.QueryRow(query, args...).Scan(&w.BestDiff, &w.Worker, &w.PortName, &w.Timestamp, &frozen)
+		_ = d.reader().QueryRow(query, args...).Scan(&w.BestDiff, &w.Worker, &w.PortName, &w.Timestamp, &frozen)
 		w.PctOfDiff = FrozenPct(frozen, w.BestDiff, netDiff)
 		w.Highlight = SteppedMilestoneHighlight(spec.Days, historyDays, hasShare)
 		out = append(out, w)
@@ -707,7 +739,7 @@ func (d *DB) GetTopShares(portFilter string, netDiff float64, limit int) []TopSh
 	q, args = appendPortWhere(q, args, portFilter)
 	q += " ORDER BY share_diff DESC LIMIT ?"
 	args = append(args, limit)
-	rows, err := d.sql.Query(q, args...)
+	rows, err := d.reader().Query(q, args...)
 	if err != nil {
 		return []TopShareEntry{}
 	}
@@ -740,16 +772,24 @@ func (d *DB) GetBestSharesLeaderboard(portFilter string, netDiff float64, limit 
 	if limit <= 0 {
 		limit = 20
 	}
+	// Find each worker/port group in one covering-index pass, then look up only
+	// that group's best share (earliest share wins a tie, as before).
+	where, args := appendPortWhere("accepted = 1", nil, portFilter)
 	q := `
-		SELECT worker, address, port_name, share_diff as bd, ts, COALESCE(pct_of_diff_at_find, 0)
-		FROM shares WHERE accepted = 1 AND id IN (
-			SELECT id FROM shares s2 WHERE s2.accepted = 1 AND s2.worker = shares.worker AND s2.port_name = shares.port_name
-			ORDER BY s2.share_diff DESC, s2.ts ASC LIMIT 1)`
-	var args []any
-	q, args = appendPortWhere(q, args, portFilter)
-	q += " GROUP BY worker, port_name ORDER BY bd DESC LIMIT ?"
+	SELECT s.worker, s.address, s.port_name, s.share_diff AS bd, s.ts, COALESCE(s.pct_of_diff_at_find, 0)
+	FROM (
+		SELECT worker, port_name
+		FROM shares INDEXED BY idx_shares_worker_best
+		WHERE ` + where + `
+		GROUP BY worker, port_name
+	) g
+	JOIN shares s ON s.id = (
+		SELECT s2.id FROM shares s2 INDEXED BY idx_shares_worker_best
+		WHERE s2.accepted = 1 AND s2.worker = g.worker AND s2.port_name = g.port_name
+		ORDER BY s2.share_diff DESC, s2.ts ASC LIMIT 1)
+	ORDER BY bd DESC LIMIT ?`
 	args = append(args, limit)
-	rows, err := d.sql.Query(q, args...)
+	rows, err := d.reader().Query(q, args...)
 	if err != nil {
 		return nil
 	}
@@ -781,7 +821,7 @@ func (d *DB) GetDailyBestShares(portFilter string, startDay, endDay string) []Da
 	args := []any{startDay, endDay}
 	q, args = appendPortWhere(q, args, portFilter)
 	q += " GROUP BY day_utc ORDER BY day_utc ASC"
-	rows, err := d.sql.Query(q, args...)
+	rows, err := d.reader().Query(q, args...)
 	if err != nil {
 		return nil
 	}
@@ -804,7 +844,7 @@ type MonthlyArchive struct {
 
 func (d *DB) GetRolling13MonthArchive() []MonthlyArchive {
 	cutoff := time.Now().UTC().AddDate(0, -13, 0).Format("2006-01-02")
-	rows, err := d.sql.Query(`
+	rows, err := d.reader().Query(`
 		SELECT substr(day_utc, 1, 7) as ym, SUM(share_count), MAX(best_diff)
 		FROM daily_best_shares
 		WHERE day_utc >= ?
@@ -902,7 +942,7 @@ func (d *DB) ListBlocks(startTS, endTS int64) []BlockRecord {
 		args = append(args, endTS)
 	}
 	q += " ORDER BY found_at DESC"
-	rows, err := d.sql.Query(q, args...)
+	rows, err := d.reader().Query(q, args...)
 	if err != nil {
 		return nil
 	}
@@ -961,7 +1001,7 @@ func (d *DB) ListConnectionEvents(limit int) []ConnectionEvent {
 	if limit <= 0 {
 		limit = 200
 	}
-	rows, err := d.sql.Query("SELECT id, ts, worker, address, port_name, event, user_agent, remote_ip, COALESCE(reason, '') FROM connection_events ORDER BY ts DESC LIMIT ?", limit)
+	rows, err := d.reader().Query("SELECT id, ts, worker, address, port_name, event, user_agent, remote_ip, COALESCE(reason, '') FROM connection_events ORDER BY ts DESC LIMIT ?", limit)
 	if err != nil {
 		return nil
 	}
@@ -988,7 +1028,7 @@ func (d *DB) SetMinerWattage(worker string, watts float64) error {
 
 func (d *DB) GetAllMinerWattages() map[string]float64 {
 	out := make(map[string]float64)
-	rows, err := d.sql.Query("SELECT worker, watts FROM miner_wattage")
+	rows, err := d.reader().Query("SELECT worker, watts FROM miner_wattage")
 	if err != nil {
 		return out
 	}
@@ -1052,7 +1092,7 @@ func (d *DB) ExportBlocksCSVForCoin(startTS, endTS int64, ticker string) (string
 func (d *DB) HistoryStart() time.Time {
 	start := d.FirstBootTime()
 	var minTS sql.NullInt64
-	if err := d.sql.QueryRow("SELECT MIN(ts) FROM shares WHERE accepted = 1").Scan(&minTS); err == nil && minTS.Valid && minTS.Int64 > 0 {
+	if err := d.reader().QueryRow("SELECT MIN(ts) FROM shares WHERE accepted = 1").Scan(&minTS); err == nil && minTS.Valid && minTS.Int64 > 0 {
 		if t := time.Unix(minTS.Int64, 0).UTC(); t.Before(start) {
 			start = t
 		}
@@ -1072,7 +1112,7 @@ func (d *DB) HistoryDays(now time.Time) float64 {
 // FirstShareTS returns the earliest accepted share timestamp (0 if none).
 func (d *DB) FirstShareTS() int64 {
 	var minTS sql.NullInt64
-	if err := d.sql.QueryRow("SELECT MIN(ts) FROM shares WHERE accepted = 1").Scan(&minTS); err == nil && minTS.Valid {
+	if err := d.reader().QueryRow("SELECT MIN(ts) FROM shares WHERE accepted = 1").Scan(&minTS); err == nil && minTS.Valid {
 		return minTS.Int64
 	}
 	return 0
@@ -1137,9 +1177,7 @@ func (d *DB) GetNearMisses(limit int) []NearMiss {
 	if limit <= 0 {
 		limit = 20
 	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	rows, err := d.sql.Query(
+	rows, err := d.reader().Query(
 		`SELECT id, ts, worker, port_name, share_diff, net_diff, pct_of_diff, height FROM near_misses ORDER BY pct_of_diff DESC, ts DESC LIMIT ?`,
 		limit,
 	)
@@ -1160,9 +1198,7 @@ func (d *DB) GetNearMisses(limit int) []NearMiss {
 // GetRecentNearMisses24h returns near-misses from the last 24h for fading Cosmos scorch rings.
 func (d *DB) GetRecentNearMisses24h() []NearMiss {
 	cutoff := time.Now().UTC().Add(-24 * time.Hour).Unix()
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	rows, err := d.sql.Query(
+	rows, err := d.reader().Query(
 		`SELECT id, ts, worker, port_name, share_diff, net_diff, pct_of_diff, height FROM near_misses WHERE ts >= ? ORDER BY ts DESC LIMIT 24`,
 		cutoff,
 	)
@@ -1185,7 +1221,7 @@ func (d *DB) GetLifetimeShareCounts() (accepted, rejected, stale int64) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if !d.lifeLoaded {
-		_ = d.sql.QueryRow(`SELECT COALESCE(SUM(CASE WHEN accepted=1 THEN 1 ELSE 0 END),0), COALESCE(SUM(CASE WHEN accepted=0 AND stale=0 THEN 1 ELSE 0 END),0), COALESCE(SUM(CASE WHEN stale=1 THEN 1 ELSE 0 END),0) FROM shares`).Scan(&d.lifeAcc, &d.lifeRej, &d.lifeStale)
+		_ = d.reader().QueryRow(`SELECT COALESCE(SUM(CASE WHEN accepted=1 THEN 1 ELSE 0 END),0), COALESCE(SUM(CASE WHEN accepted=0 AND stale=0 THEN 1 ELSE 0 END),0), COALESCE(SUM(CASE WHEN stale=1 THEN 1 ELSE 0 END),0) FROM shares`).Scan(&d.lifeAcc, &d.lifeRej, &d.lifeStale)
 		d.lifeLoaded = true
 	}
 	return d.lifeAcc, d.lifeRej, d.lifeStale
@@ -1196,7 +1232,7 @@ func (d *DB) GetLastBlockTimestamp() int64 {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var ts int64
-	_ = d.sql.QueryRow(`SELECT COALESCE(MAX(ts), 0) FROM blocks_found WHERE is_test = 0`).Scan(&ts)
+	_ = d.reader().QueryRow(`SELECT COALESCE(MAX(ts), 0) FROM blocks_found WHERE is_test = 0`).Scan(&ts)
 	return ts
 }
 
@@ -1228,8 +1264,8 @@ func (d *DB) FrozenPctForShare(shareDiff float64, worker string, netDiff float64
 		args = append(args, worker)
 	}
 	q += " ORDER BY ts DESC LIMIT 1"
-	if err := d.sql.QueryRow(q, args...).Scan(&frozen); err != nil && worker != "" {
-		_ = d.sql.QueryRow(`SELECT COALESCE(pct_of_diff_at_find, 0) FROM shares WHERE accepted = 1 AND share_diff = ? ORDER BY ts DESC LIMIT 1`, shareDiff).Scan(&frozen)
+	if err := d.reader().QueryRow(q, args...).Scan(&frozen); err != nil && worker != "" {
+		_ = d.reader().QueryRow(`SELECT COALESCE(pct_of_diff_at_find, 0) FROM shares WHERE accepted = 1 AND share_diff = ? ORDER BY ts DESC LIMIT 1`, shareDiff).Scan(&frozen)
 	}
 	return FrozenPct(frozen, shareDiff, netDiff)
 }
