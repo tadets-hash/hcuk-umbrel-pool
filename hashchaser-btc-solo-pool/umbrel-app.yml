@@ -4,7 +4,7 @@ name: HashChaserUK BTC Pool
 tagline: Self-hosted Bitcoin solo & Trusted Pool Payout mining pool with Cosmos UI
 icon: https://raw.githubusercontent.com/tadets-hash/hcuk-umbrel-pool/main/assets/btc-pool-icon.png
 category: bitcoin
-version: "1.0.0-beta.22"
+version: "1.0.0-beta.23"
 port: 4330
 description: >-
   HashChaserUK BTC Pool ("Sortem Venor") is a self-hosted Bitcoin solo and
@@ -26,6 +26,7 @@ repo: https://github.com/tadets-hash/hcuk-umbrel-pool
 support: https://github.com/tadets-hash/hcuk-umbrel-pool/issues
 gallery: []
 releaseNotes: >-
+  v1.0.0-beta.23: Fixes Block Effort (was inflated by inverting expected days) and Session Hashes Tried (now counts credited share difficulty). Odds above one block a year show ~N per year instead of 1 in 0.0. Best-share %-of-difficulty is frozen at find time and used by the Top Shares table, milestone windows, KPIs, leaderboard, heatmap and Cosmos near-miss marks; historic shares are backfilled from stored near-miss records and the node's block headers, with no data removed. Near-miss marks now sit on the forcefield surface: Tear (default), Crater or Dust. Year heatmap defaults to Option B (% of network difficulty) with Option A fixed ranges selectable. Trusted Pool closed notice explains why the port is closed. View Connection History and green/teal label accents follow the pool ticker colour.
   v1.0.0-beta.22: Fixes the dashboard regression from beta.21. A settings value was read before it was declared, so the dashboard stopped mid-render: the cube stayed on SYNCING, Active Miners stayed on waiting, and Difficulty Adjustment, Template Switch Speed and System Health did not fill in. The Connect guide also failed because it referenced an undefined coin profile. Empty Cosmos state now starts from this pool's own coin, so BCH and DGB never fall back to the BTC cube or the BTC switcher pill. Settings toggles, the node status pill, ON badges and hard-coded orange menu accents now follow this pool's ticker colour (Bitcoin orange #F7931A).
   v1.0.0-beta.21: New Year release across all three pools. Fixes "0 miners notified" on new-block pulses, 6-decimal cube fees and Total Won, coin-prefixed UTC export filenames, and per-device fleet power (grouped by IP with live hcukOS/AxeOS/Nano 3S and Thor OS power readings plus manual override). Ticker-coloured new-block pulses and accents, Pure Space fully hides the pool-switcher pill, and sibling-view cubes show the viewed coin's own reward, fees, ticker, and colour. Adds Near-Miss meteors and Hall of Fame (>1% diff), ambient Cosmos meteors (including Pure Space), Nixie hashes-tried odometer and effort dial, silent-by-default Sound System (Supernova A/B, whoosh, sonar ping, PB swell, custom upload, quiet hours), standalone host System Health card with sparklines, per-miner job-switch lag, coin-aware stale baseline, miner roaming/failover events, slow-template-build log, and Session/Lifetime share labels.
   v1.0.0-beta.20: Fixes BCH and DGB pools not discovering the BTC pool. Sibling summaries are now refreshed in the background, and discovery allows more time for a response.

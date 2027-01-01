@@ -270,6 +270,7 @@ func (e *PoolEngine) Start() error {
 	go e.chainInfoLoop()
 	go e.longPollLoop()
 	go e.idleVarDiffLoop()
+	go e.frozenBackfillLoop()
 	return nil
 }
 
@@ -426,6 +427,14 @@ func (e *PoolEngine) ApplySettings(s config.PoolSettings) error {
 		return err
 	} else {
 		s.PoolLinkOverrides = cleaned
+	}
+	if s.HeatmapScale != "absolute" {
+		s.HeatmapScale = "percent"
+	}
+	switch s.CosmosImpactStyle {
+	case "crater", "dust":
+	default:
+		s.CosmosImpactStyle = "tear"
 	}
 	prev := e.Settings()
 	// Validate coinbase tag length against 100-byte limit (assume 4-byte height worst-case)
@@ -1553,10 +1562,28 @@ func (e *PoolEngine) lastNewBlockInfo() (int64, time.Time) {
 }
 
 // onAcceptedShare updates session hashes tried and records near-misses (>1% of network diff).
-func (e *PoolEngine) onAcceptedShare(worker, portName string, shareDiff float64, recvAt time.Time) (pctOfDiff float64, isNearMiss bool) {
-	if shareDiff > 0 {
+// NetworkDifficultyNow returns the current network difficulty for this pool's coin (0 if unknown).
+func (e *PoolEngine) NetworkDifficultyNow() float64 {
+	e.mu.RLock()
+	info := e.chainInfo
+	e.mu.RUnlock()
+	if info == nil {
+		return 0
+	}
+	return info.EffectiveDifficulty(e.Coin())
+}
+
+// onAcceptedShare updates session hashes tried and records near-misses (>1% of network diff).
+// beta.23: hashes tried uses the credited (assigned/job) difficulty of the share, i.e. the
+// expected work to produce one accepted share. Using the achieved share difficulty over-counted
+// hashes several times over (Pareto tail of lucky shares).
+func (e *PoolEngine) onAcceptedShare(worker, portName string, shareDiff, workDiff float64, recvAt time.Time) (pctOfDiff float64, isNearMiss bool) {
+	if workDiff <= 0 {
+		workDiff = shareDiff
+	}
+	if workDiff > 0 {
 		e.sessionHashesMu.Lock()
-		e.sessionHashes += shareDiff * 4294967296.0
+		e.sessionHashes += workDiff * 4294967296.0
 		e.sessionHashesMu.Unlock()
 	}
 	e.mu.RLock()
@@ -1585,7 +1612,7 @@ func (e *PoolEngine) onAcceptedShare(worker, portName string, shareDiff float64,
 	return pctOfDiff, isNearMiss
 }
 
-// SessionHashes returns total hashes tried in this pool session (derived from accepted share difficulty * 2^32).
+// SessionHashes returns total hashes tried in this pool session (sum of credited share difficulty * 2^32).
 func (e *PoolEngine) SessionHashes() float64 {
 	e.sessionHashesMu.Lock()
 	defer e.sessionHashesMu.Unlock()

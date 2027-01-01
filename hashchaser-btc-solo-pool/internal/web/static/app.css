@@ -13,6 +13,9 @@
   --dim: #64748B;
   --org: #F7931A;
   --org-rgb: 247, 147, 26;
+  /* beta.23: single per-pool accent = coin ticker colour (BTC #F7931A, BCH #0AC18E, DGB #0088FF) */
+  --accent: var(--org);
+  --accent-rgb: var(--org-rgb);
   --cyan: #38BDF8;
   --grn: #22C55E;
   --purp: #A855F7;
@@ -253,17 +256,17 @@ tr:last-child td { border-bottom: none; }
 .hm-6 { background: #2DD4BF; border-color: #99F6E4; box-shadow: 0 0 8px rgba(45,212,191,.65); }
 
 /* POOL-06: hcukOS Theme modes (pool stays mainly Bitcoin orange #F7931A) */
-body.theme-hcuk-subtle .card { border-color: rgba(45,212,191,.13); box-shadow: 0 2px 10px rgba(0,0,0,.22); }
+body.theme-hcuk-subtle .card { border-color: rgba(var(--org-rgb),.13); box-shadow: 0 2px 10px rgba(0,0,0,.22); }
 body.theme-hcuk-subtle .flabel,
-body.theme-hcuk-subtle .kpi .ct::after { color: rgba(45,212,191,.82); }
-body.theme-hcuk-subtle .inspect-pill { border-color: rgba(45,212,191,.35); }
-body.theme-hcuk-subtle thead th { color: rgba(45,212,191,.78); letter-spacing: .7px; }
+body.theme-hcuk-subtle .kpi .ct::after { color: rgba(var(--org-rgb),.82); }
+body.theme-hcuk-subtle .inspect-pill { border-color: rgba(var(--org-rgb),.35); }
+body.theme-hcuk-subtle thead th { color: rgba(var(--org-rgb),.78); letter-spacing: .7px; }
 
-body.theme-hcuk-outlined .card { border-color: rgba(45,212,191,.34); box-shadow: 0 0 0 1px rgba(45,212,191,.08), 0 4px 14px rgba(0,0,0,.28); }
-body.theme-hcuk-outlined .card:hover { border-color: rgba(45,212,191,.5); }
-body.theme-hcuk-outlined .ct { color: #2DD4BF; }
-body.theme-hcuk-outlined .flabel { color: #2DD4BF; }
-body.theme-hcuk-outlined thead th { color: #2DD4BF; border-bottom-color: rgba(45,212,191,.28); }
+body.theme-hcuk-outlined .card { border-color: rgba(var(--org-rgb),.34); box-shadow: 0 0 0 1px rgba(var(--org-rgb),.08), 0 4px 14px rgba(0,0,0,.28); }
+body.theme-hcuk-outlined .card:hover { border-color: rgba(var(--org-rgb),.5); }
+body.theme-hcuk-outlined .ct { color: var(--org); }
+body.theme-hcuk-outlined .flabel { color: var(--org); }
+body.theme-hcuk-outlined thead th { color: var(--org); border-bottom-color: rgba(var(--org-rgb),.28); }
 .hm-legend { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
 .hm-legend span { display: inline-flex; align-items: center; gap: 4px; }
 .hm-footer {
@@ -525,7 +528,7 @@ input:focus, select:focus { border-color: var(--org); }
 .rolepill button.on[data-role="solo"] { background: rgba(var(--org-rgb), .18); color: #FDBA4D; box-shadow: inset 0 0 0 1px rgba(var(--org-rgb), .6); }
 .rolepill button.on[data-role="family"] { background: rgba(244,114,182,.18); color: #F9A8D4; box-shadow: inset 0 0 0 1px rgba(244,114,182,.6); }
 .rolepill button.on[data-en2="4"] { background: rgba(var(--org-rgb), .18); color: #FDBA4D; box-shadow: inset 0 0 0 1px rgba(var(--org-rgb), .6); }
-.rolepill button.on[data-en2="8"] { background: rgba(45,212,191,.18); color: #5EEAD4; box-shadow: inset 0 0 0 1px rgba(45,212,191,.6); }
+.rolepill button.on[data-en2="8"] { background: rgba(var(--org-rgb),.18); color: var(--org); box-shadow: inset 0 0 0 1px rgba(var(--org-rgb),.6); }
 .badge.b-role-solo { background: rgba(var(--org-rgb), .14); color: #FDBA4D; border: 1px solid rgba(var(--org-rgb), .45); }
 .badge.b-role-family { background: rgba(244,114,182,.14); color: #F9A8D4; border: 1px solid rgba(244,114,182,.45); }
 .cb-kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
@@ -675,41 +678,41 @@ html.fs-scroll-lock::-webkit-scrollbar, body.fs-scroll-lock::-webkit-scrollbar {
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.03em;
-  color: #2DD4BF;
-  border: 1px solid rgba(45, 212, 191, 0.5);
-  background: rgba(45, 212, 191, 0.12);
+  color: var(--org);
+  border: 1px solid rgba(var(--org-rgb), 0.5);
+  background: rgba(var(--org-rgb), 0.12);
   vertical-align: middle;
 }
 
 /* beta.16: Pool log downloads and discoverable connection history */
 .miner-panel-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 #minerPanelTabs { flex-wrap: wrap; }
-#minerPanelTabs button { color: var(--text); border-color: rgba(45,212,191,.25); background: rgba(45,212,191,.04); }
-#minerPanelTabs button:hover { border-color: rgba(45,212,191,.65); }
+#minerPanelTabs button { color: var(--text); border-color: rgba(var(--org-rgb),.25); background: rgba(var(--org-rgb),.04); }
+#minerPanelTabs button:hover { border-color: rgba(var(--org-rgb),.65); }
 #minerPanelTabs button.on { background: rgba(var(--org-rgb), .15); color: var(--org); border-color: rgba(var(--org-rgb), .5); }
 .history-count { font-variant-numeric: tabular-nums; }
 .pool-log-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 8px; }
 a.btn.pool-log-download, a.btn#btnHistoryCSV, a.btn#btnSettingsConnectionCSV { text-decoration: none; white-space: nowrap; }
-a.btn.pool-log-download { color: #2DD4BF; border-color: rgba(45,212,191,.38); background: rgba(45,212,191,.07); }
-a.btn.pool-log-download:hover { color: #FFFFFF; border-color: #2DD4BF; background: rgba(45,212,191,.14); }
+a.btn.pool-log-download { color: var(--org); border-color: rgba(var(--org-rgb),.38); background: rgba(var(--org-rgb),.07); }
+a.btn.pool-log-download:hover { color: #FFFFFF; border-color: var(--org); background: rgba(var(--org-rgb),.14); }
 .pool-log-hint { font-size: 11px; }
-.history-jump { margin-left: auto; color: #2DD4BF; border-color: rgba(45,212,191,.3); }
+.history-jump { margin-left: auto; color: var(--org); border-color: rgba(var(--org-rgb),.3); }
 .history-foot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; font-size: 11px; }
 .pool-log-settings { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; }
 .pool-log-settings p { font-size: 12px; line-height: 1.5; margin: 5px 0 0; max-width: 850px; }
 .pool-log-settings .pool-log-tools { margin: 0; }
 #activeMinersCard { scroll-margin-top: 80px; }
-body.theme-hcuk-outlined a.btn.pool-log-download { border-color: #2DD4BF; box-shadow: 0 0 0 1px rgba(45,212,191,.12); }
-body.theme-hcuk-outlined #minerPanelTabs button:not(.on) { border-color: rgba(45,212,191,.45); }
+body.theme-hcuk-outlined a.btn.pool-log-download { border-color: var(--org); box-shadow: 0 0 0 1px rgba(var(--org-rgb),.12); }
+body.theme-hcuk-outlined #minerPanelTabs button:not(.on) { border-color: rgba(var(--org-rgb),.45); }
 
 /* beta.16: fullscreen dismiss stays reachable while screensaver controls are idle */
 #fsOverlay .fs-dismiss-cel {
   position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%);
   z-index: 220; background: rgba(22,29,46,.92); color: #FFFFFF;
-  border-color: rgba(45,212,191,.4); white-space: nowrap;
+  border-color: rgba(var(--org-rgb),.4); white-space: nowrap;
 }
 #fsOverlay .fs-dismiss-cel:hover { border-color: var(--org); color: var(--org); }
-body.theme-hcuk-outlined #fsOverlay .fs-dismiss-cel { border-color: #2DD4BF; box-shadow: 0 0 0 1px rgba(45,212,191,.12); }
+body.theme-hcuk-outlined #fsOverlay .fs-dismiss-cel { border-color: var(--org); box-shadow: 0 0 0 1px rgba(var(--org-rgb),.12); }
 @media (max-width: 700px) {
   #fsOverlay .fs-dismiss-cel { bottom: 64px; }
 }
@@ -718,11 +721,11 @@ body.theme-hcuk-outlined #fsOverlay .fs-dismiss-cel { border-color: #2DD4BF; box
 .hcuk-wordmark .wm-os { color: #2DD4BF; }
 .cosmos-guide {
   margin-top: 8px; width: fit-content; max-width: 100%; box-sizing: border-box;
-  border: 1px solid rgba(45,212,191,.2); border-radius: 10px;
+  border: 1px solid rgba(var(--org-rgb),.2); border-radius: 10px;
   background: rgba(11,15,24,.86); color: var(--muted); font-size: 11.5px;
 }
-.cosmos-guide summary { cursor: pointer; padding: 5px 11px; color: #2DD4BF; font-weight: 600; user-select: none; border-radius: 10px; }
-.cosmos-guide summary:focus-visible { outline: 2px solid #2DD4BF; outline-offset: 2px; }
+.cosmos-guide summary { cursor: pointer; padding: 5px 11px; color: var(--org); font-weight: 600; user-select: none; border-radius: 10px; }
+.cosmos-guide summary:focus-visible { outline: 2px solid var(--org); outline-offset: 2px; }
 .cosmos-guide-body { padding: 3px 12px 10px; display: grid; gap: 6px; line-height: 1.4; }
 .cosmos-guide-body > div { display: flex; align-items: flex-start; gap: 8px; }
 .guide-ring { display: inline-block; flex: 0 0 10px; width: 10px; height: 10px; border-radius: 50%; box-sizing: border-box; margin: 2px 3px 0; }
@@ -737,7 +740,7 @@ body.theme-hcuk-outlined #fsOverlay .fs-dismiss-cel { border-color: #2DD4BF; box
   margin: 0; width: max-content; max-width: min(380px, calc(100vw - 32px));
   max-height: calc(100vh - 140px); overflow: auto;
 }
-body.theme-hcuk-outlined .cosmos-guide { border-color: rgba(45,212,191,.6); box-shadow: 0 0 0 1px rgba(45,212,191,.08); }
+body.theme-hcuk-outlined .cosmos-guide { border-color: rgba(var(--org-rgb),.6); box-shadow: 0 0 0 1px rgba(var(--org-rgb),.08); }
 @media (max-width: 1100px) {
   #fsOverlay .fs-cosmos-guide[open] { bottom: 64px; }
 }
@@ -757,7 +760,7 @@ body.coin-bch .tab.on { background: #0AC18E; color: #071312; }
 body.coin-bch .seg button.on { box-shadow: inset 0 0 0 1px rgba(10, 193, 142, .55); }
 body.coin-bch .badge.b-orbit {
   background: rgba(10, 193, 142, .16);
-  color: #5EEAD4;
+  color: var(--org);
   border-color: rgba(10, 193, 142, .45);
 }
 
@@ -995,7 +998,7 @@ body.coin-dgb .net-prog-fill.halving {
 .nearmiss-strip {
   margin-top: 12px;
   background: linear-gradient(135deg, rgba(15,23,42,.92), rgba(11,15,24,.96));
-  border: 1px solid rgba(45,212,191,.28);
+  border: 1px solid rgba(var(--org-rgb),.28);
   border-radius: 14px;
   padding: 12px 14px;
 }
@@ -1155,3 +1158,44 @@ select option:checked {
   color: var(--org);
   border: 1px solid rgba(var(--org-rgb), .45);
 }
+
+/* ===== beta.23: Year Best-Share Heatmap — Option B (% of network difficulty, default) & Option A (fixed ranges) ===== */
+.hmp-1 { background: #3B2A1A; border-color: #4E3822; }
+.hmp-2 { background: #5A3A1C; border-color: #704A26; }
+.hmp-3 { background: #8A4F17; border-color: #A5621F; }
+.hmp-4 { background: #C2660F; border-color: #DD7A1C; }
+.hmp-5 { background: #F7931A; border-color: #FDBA4D; }
+.hmp-6 { background: #FFD400; border-color: #FFE566; box-shadow: 0 0 5px rgba(255,212,0,.45); }
+.hmp-7 { background: #FF3FD2; border-color: #FF8AE4; box-shadow: 0 0 5px rgba(255,63,210,.5); }
+.hma-1 { background: #3B2A1A; border-color: #4E3822; }
+.hma-2 { background: #6B4319; border-color: #835425; }
+.hma-3 { background: #B35F12; border-color: #D0741E; }
+.hma-4 { background: #F7931A; border-color: #FDBA4D; }
+.hma-5 { background: #FFD400; border-color: #FFE566; box-shadow: 0 0 5px rgba(255,212,0,.45); }
+.hma-6 { background: #FF3FD2; border-color: #FF8AE4; box-shadow: 0 0 5px rgba(255,63,210,.5); }
+.hm-cell.hm-pb { background: #2DD4BF; border-color: #99F6E4; box-shadow: 0 0 8px rgba(45,212,191,.85), 0 0 2px #2DD4BF; }
+.hm-cell.hm-block { background: #EF3B4D; border: 1.5px solid #FFFFFF; box-shadow: 0 0 8px rgba(239,59,77,.85); animation: hmBlockPulse 1.6s ease-in-out infinite; }
+@keyframes hmBlockPulse {
+  0%, 100% { box-shadow: 0 0 4px rgba(239,59,77,.6); }
+  50% { box-shadow: 0 0 12px rgba(239,59,77,1), 0 0 3px #FFFFFF; }
+}
+@media (prefers-reduced-motion: reduce) { .hm-cell.hm-block { animation: none; } }
+
+/* beta.23: "View Connection History" follows the pool ticker colour (was leftover teal) */
+.history-jump { color: var(--org); border-color: rgba(var(--org-rgb), .4); background: rgba(var(--org-rgb), .07); }
+.history-jump:hover { color: #FFFFFF; border-color: var(--org); background: rgba(var(--org-rgb), .16); }
+
+/* beta.23: Trusted Pool closed notice */
+.trusted-closed-notice { border: 1px solid rgba(244,114,182,.55); background: rgba(244,114,182,.09); border-radius: 10px; padding: 10px 12px; margin: 10px 0; font-size: 12.5px; line-height: 1.5; }
+.trusted-closed-notice b.pink { color: #F472B6; }
+
+/* beta.23: DigiDollar view-only card (DGB) */
+.dd-card { border-color: rgba(0,136,255,.45); }
+.dd-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.dd-grid .k { font-size: 10.5px; letter-spacing: .06em; color: var(--muted); text-transform: uppercase; }
+.dd-grid .v { font-family: 'Orbitron', monospace; font-size: 20px; font-weight: 700; margin-top: 4px; }
+.dd-grid .s { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+@media (max-width: 760px) { .dd-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* beta.23: frozen-fiat values use the pool ticker colour (were success-green) */
+.fiat-accent { color: var(--org); }

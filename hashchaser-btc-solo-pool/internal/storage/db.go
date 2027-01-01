@@ -153,6 +153,9 @@ CREATE TABLE IF NOT EXISTS miner_wattage (
 	_, _ = d.sql.Exec("ALTER TABLE blocks_found ADD COLUMN is_test INTEGER NOT NULL DEFAULT 0")
 	_, _ = d.sql.Exec("ALTER TABLE shares ADD COLUMN worker_uptime_sec INTEGER NOT NULL DEFAULT 0")
 	_, _ = d.sql.Exec("ALTER TABLE connection_events ADD COLUMN reason TEXT NOT NULL DEFAULT ''")
+	// beta.23: frozen %-of-network-difficulty at find time (never drops rows)
+	_, _ = d.sql.Exec("ALTER TABLE shares ADD COLUMN net_diff_at_find REAL NOT NULL DEFAULT 0")
+	_, _ = d.sql.Exec("ALTER TABLE shares ADD COLUMN pct_of_diff_at_find REAL NOT NULL DEFAULT 0")
 	_, _ = d.sql.Exec("CREATE INDEX IF NOT EXISTS idx_shares_accepted_diff ON shares(accepted, share_diff DESC)")
 	for _, idx := range []string{
 		"CREATE INDEX IF NOT EXISTS idx_shares_health_cover ON shares(ts, accepted, stale, latency_ms)",
@@ -339,6 +342,8 @@ type ShareInput struct {
 	LatencyMs       float64
 	FamilyPool      bool
 	WorkerUptimeSec int64
+	// NetDiffAtFind (beta.23): network difficulty when the share was found; freezes pct_of_diff.
+	NetDiffAtFind float64
 }
 
 func (d *DB) RecordShare(in ShareInput) error {
@@ -373,10 +378,16 @@ func (d *DB) RecordShare(in ShareInput) error {
 	if uptimeSec < 0 {
 		uptimeSec = 0
 	}
+	netAtFind := 0.0
+	pctAtFind := 0.0
+	if in.Accepted && in.NetDiffAtFind > 0 && in.ShareDiff > 0 {
+		netAtFind = in.NetDiffAtFind
+		pctAtFind = (in.ShareDiff / in.NetDiffAtFind) * 100.0
+	}
 	_, err := d.sql.Exec(`
-		INSERT INTO shares(ts, worker, address, port_name, assigned_diff, share_diff, accepted, stale, reject_reason, latency_ms, family_pool, worker_uptime_sec)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		ts.Unix(), in.Worker, in.Address, in.PortName, in.AssignedDiff, in.ShareDiff, accInt, staleInt, in.RejectReason, in.LatencyMs, famInt, uptimeSec,
+		INSERT INTO shares(ts, worker, address, port_name, assigned_diff, share_diff, accepted, stale, reject_reason, latency_ms, family_pool, worker_uptime_sec, net_diff_at_find, pct_of_diff_at_find)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		ts.Unix(), in.Worker, in.Address, in.PortName, in.AssignedDiff, in.ShareDiff, accInt, staleInt, in.RejectReason, in.LatencyMs, famInt, uptimeSec, netAtFind, pctAtFind,
 	)
 	if err != nil {
 		return err
@@ -656,7 +667,7 @@ func (d *DB) GetBestShareWindows(portFilter string, netDiff float64) []Milestone
 		if spec.Days > 1 && poolAgeDays < float64(spec.Days) {
 			w.Filling = true
 		}
-		query := "SELECT share_diff, worker, port_name, ts FROM shares WHERE accepted = 1"
+		query := "SELECT share_diff, worker, port_name, ts, COALESCE(pct_of_diff_at_find, 0) FROM shares WHERE accepted = 1"
 		var args []any
 		if spec.Days > 0 {
 			cutoff := now.Add(-time.Duration(spec.Days) * 24 * time.Hour).Unix()
@@ -665,10 +676,9 @@ func (d *DB) GetBestShareWindows(portFilter string, netDiff float64) []Milestone
 		}
 		query, args = appendPortWhere(query, args, portFilter)
 		query += " ORDER BY share_diff DESC LIMIT 1"
-		_ = d.sql.QueryRow(query, args...).Scan(&w.BestDiff, &w.Worker, &w.PortName, &w.Timestamp)
-		if netDiff > 0 && w.BestDiff > 0 {
-			w.PctOfDiff = (w.BestDiff / netDiff) * 100.0
-		}
+		var frozen float64
+		_ = d.sql.QueryRow(query, args...).Scan(&w.BestDiff, &w.Worker, &w.PortName, &w.Timestamp, &frozen)
+		w.PctOfDiff = FrozenPct(frozen, w.BestDiff, netDiff)
 		w.Highlight = SteppedMilestoneHighlight(spec.Days, historyDays, hasShare)
 		out = append(out, w)
 	}
@@ -690,7 +700,7 @@ func (d *DB) GetTopShares(portFilter string, netDiff float64, limit int) []TopSh
 		limit = 100
 	}
 	q := `
-		SELECT share_diff, ts, worker, port_name, COALESCE(worker_uptime_sec, 0)
+		SELECT share_diff, ts, worker, port_name, COALESCE(worker_uptime_sec, 0), COALESCE(pct_of_diff_at_find, 0)
 		FROM shares
 		WHERE accepted = 1`
 	var args []any
@@ -706,12 +716,11 @@ func (d *DB) GetTopShares(portFilter string, netDiff float64, limit int) []TopSh
 	rank := 1
 	for rows.Next() {
 		var e TopShareEntry
-		if err := rows.Scan(&e.ShareDiff, &e.Timestamp, &e.Worker, &e.PortName, &e.UptimeSec); err == nil {
+		var frozen float64
+		if err := rows.Scan(&e.ShareDiff, &e.Timestamp, &e.Worker, &e.PortName, &e.UptimeSec, &frozen); err == nil {
 			e.Rank = rank
 			rank++
-			if netDiff > 0 {
-				e.PctOfDiff = (e.ShareDiff / netDiff) * 100.0
-			}
+			e.PctOfDiff = FrozenPct(frozen, e.ShareDiff, netDiff)
 			out = append(out, e)
 		}
 	}
@@ -732,8 +741,10 @@ func (d *DB) GetBestSharesLeaderboard(portFilter string, netDiff float64, limit 
 		limit = 20
 	}
 	q := `
-		SELECT worker, address, port_name, MAX(share_diff) as bd, MAX(ts)
-		FROM shares WHERE accepted = 1`
+		SELECT worker, address, port_name, share_diff as bd, ts, COALESCE(pct_of_diff_at_find, 0)
+		FROM shares WHERE accepted = 1 AND id IN (
+			SELECT id FROM shares s2 WHERE s2.accepted = 1 AND s2.worker = shares.worker AND s2.port_name = shares.port_name
+			ORDER BY s2.share_diff DESC, s2.ts ASC LIMIT 1)`
 	var args []any
 	q, args = appendPortWhere(q, args, portFilter)
 	q += " GROUP BY worker, port_name ORDER BY bd DESC LIMIT ?"
@@ -746,10 +757,9 @@ func (d *DB) GetBestSharesLeaderboard(portFilter string, netDiff float64, limit 
 	var out []LeaderboardEntry
 	for rows.Next() {
 		var e LeaderboardEntry
-		if err := rows.Scan(&e.Worker, &e.Address, &e.PortName, &e.BestDiff, &e.Timestamp); err == nil {
-			if netDiff > 0 {
-				e.PctOfDiff = (e.BestDiff / netDiff) * 100.0
-			}
+		var frozen float64
+		if err := rows.Scan(&e.Worker, &e.Address, &e.PortName, &e.BestDiff, &e.Timestamp, &frozen); err == nil {
+			e.PctOfDiff = FrozenPct(frozen, e.BestDiff, netDiff)
 			out = append(out, e)
 		}
 	}
@@ -1188,4 +1198,38 @@ func (d *DB) GetLastBlockTimestamp() int64 {
 	var ts int64
 	_ = d.sql.QueryRow(`SELECT COALESCE(MAX(ts), 0) FROM blocks_found WHERE is_test = 0`).Scan(&ts)
 	return ts
+}
+
+// FrozenPct (beta.23) returns the %-of-network-difficulty stored when the share was found.
+// Only shares whose find-time difficulty is unknown (frozen == 0, e.g. recorded before the
+// upgrade and not yet backfilled) fall back to the live network difficulty.
+func FrozenPct(frozen, shareDiff, netDiff float64) float64 {
+	if frozen > 0 {
+		return frozen
+	}
+	if netDiff > 0 && shareDiff > 0 {
+		return (shareDiff / netDiff) * 100.0
+	}
+	return 0
+}
+
+// FrozenPctForShare returns the stored find-time %-of-difficulty for the accepted share with
+// this difficulty (optionally restricted to a worker). Falls back to the live difficulty only
+// when no frozen value is stored.
+func (d *DB) FrozenPctForShare(shareDiff float64, worker string, netDiff float64) float64 {
+	if shareDiff <= 0 {
+		return 0
+	}
+	var frozen float64
+	q := `SELECT COALESCE(pct_of_diff_at_find, 0) FROM shares WHERE accepted = 1 AND share_diff = ?`
+	args := []any{shareDiff}
+	if worker != "" {
+		q += " AND worker = ?"
+		args = append(args, worker)
+	}
+	q += " ORDER BY ts DESC LIMIT 1"
+	if err := d.sql.QueryRow(q, args...).Scan(&frozen); err != nil && worker != "" {
+		_ = d.sql.QueryRow(`SELECT COALESCE(pct_of_diff_at_find, 0) FROM shares WHERE accepted = 1 AND share_diff = ? ORDER BY ts DESC LIMIT 1`, shareDiff).Scan(&frozen)
+	}
+	return FrozenPct(frozen, shareDiff, netDiff)
 }

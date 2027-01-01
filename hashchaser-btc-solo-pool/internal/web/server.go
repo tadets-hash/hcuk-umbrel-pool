@@ -58,6 +58,7 @@ func NewServer(cfg config.Config, db *storage.DB, engine *stratum.PoolEngine, sc
 	// REST API
 	mux.HandleFunc("/api/health", s.handleHealth)
 	mux.HandleFunc("/api/system-health", s.handleSystemHealth)
+	mux.HandleFunc("/api/digidollar", s.handleDigiDollar)
 	mux.HandleFunc("/api/dashboard", s.handleDashboard)
 	mux.HandleFunc("/api/best-shares", s.handleBestShares)
 	mux.HandleFunc("/api/heatmap", s.handleHeatmap)
@@ -356,7 +357,10 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	effortPct := 0.0
 	if oddsPerDay > 0 {
-		expectedDays := 1.0 / oddsPerDay
+		// beta.23: oddsPerDay is the expected number of DAYS between blocks
+		// (expectedSecs / 86400), so it already is the expected days. Inverting it
+		// inflated Block Effort to tens of thousands of percent on BTC/BCH.
+		expectedDays := oddsPerDay
 		if expectedDays > 0 {
 			effortPct = (elapsedDays / expectedDays) * 100.0
 		}
@@ -383,10 +387,17 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 			"online_miners":     len(miners),
 			"pool_best_share":     bestShare,
 			"pool_best_worker":    bestWorker,
-			"best_pct_of_diff":    func() float64 { if netDiff > 0 { return (bestShare / netDiff) * 100 }; return 0 }(),
+			"best_pct_of_diff":    s.db.FrozenPctForShare(bestShare, bestWorker, netDiff),
 			"best_24h_share":      best24h,
 			"best_24h_worker":     best24hWorker,
-			"best_24h_pct_of_diff": func() float64 { if netDiff > 0 { return (best24h / netDiff) * 100 }; return 0 }(),
+			"best_24h_pct_of_diff": func() float64 {
+				for _, w := range windows {
+					if w.Days == 1 && w.BestDiff == best24h {
+						return w.PctOfDiff
+					}
+				}
+				return storage.FrozenPct(0, best24h, netDiff)
+			}(),
 			"best_24h_highlighted": best24hHighlighted,
 			"locked_tag":        settings.LockedTag,
 			"custom_tag":        settings.CustomTag,
@@ -487,7 +498,12 @@ func (s *Server) handleHeatmap(w http.ResponseWriter, r *http.Request) {
 	}
 	startDay := fmt.Sprintf("%04d-01-01", year)
 	endDay := fmt.Sprintf("%04d-12-31", year)
-	pts := s.db.GetDailyBestShares(portFilter, startDay, endDay)
+	_, info, _, _ := s.engine.TemplateState()
+	var netDiff float64
+	if info != nil {
+		netDiff = info.EffectiveDifficulty(s.engine.Coin())
+	}
+	pts := s.db.GetHeatmapDays(portFilter, startDay, endDay, netDiff)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"year":   year,
 		"points": pts,

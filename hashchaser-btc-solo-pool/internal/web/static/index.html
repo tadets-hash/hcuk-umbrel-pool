@@ -99,7 +99,7 @@
         <div class="nearmiss-head">
           <div style="display:flex;align-items:center;gap:8px">
             <span class="hcuk-wordmark" style="font-size:12px"><span class="wm-hc">hc</span><span class="wm-uk">uk</span></span>
-            <span class="ct" style="margin:0;color:#2DD4BF">☄ Near-Miss Hall of Fame (&gt;1% of Network Diff)</span>
+            <span class="ct" style="margin:0;color:var(--org)">☄ Near-Miss Hall of Fame (&gt;1% of Network Diff)</span>
           </div>
           <span class="dim" style="font-size:11px" id="nearMissSub">All-time top near-misses</span>
         </div>
@@ -123,6 +123,20 @@
           </svg>
           <div class="effort-dial-val" id="effortDialVal">0.0%</div>
           <div class="dim" style="font-size:10.5px;margin-top:2px" id="effortDialSub">Block Effort</div>
+        </div>
+      </div>
+
+      <!-- DigiDollar Network (DGB only, view only) -->
+      <div class="card dd-card" id="digiDollarCard" style="display:none;margin-top:12px">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+          <div class="ct" style="margin:0">DigiDollar Network <span class="dim" style="font-weight:400">· from your DigiByte Core node · view only</span></div>
+          <a class="org" style="font-size:12px" href="https://digiscope.me/docs/digidollar" target="_blank" rel="noopener noreferrer">How to mint DigiDollar ↗</a>
+        </div>
+        <div class="dd-grid">
+          <div><div class="k">DD in circulation</div><div class="v" id="ddSupply">—</div><div class="s">outstanding $DD</div></div>
+          <div><div class="k">DGB locked</div><div class="v" id="ddCollateral">—</div><div class="s">collateral</div></div>
+          <div><div class="k">Collateral ratio</div><div class="v" id="ddRatio">—</div><div class="s" id="ddHealth"></div></div>
+          <div><div class="k">Oracle price</div><div class="v" id="ddPrice">—</div><div class="s" id="ddUpdated"></div></div>
         </div>
       </div>
 
@@ -262,7 +276,7 @@
             </div>
             <div style="margin-top:8px">
               <button class="btn sm" type="button" id="btnToggleRejectExplain" onclick="toggleRejectExplainer()" style="font-size:10.5px;padding:3px 8px">Share Health explained ▾</button>
-              <div id="dashRejectExplainer" style="display:none;margin-top:8px;padding:9px 11px;border-radius:8px;background:rgba(15,23,42,.7);border:1px solid rgba(45,212,191,.22);font-size:11.5px;line-height:1.45"></div>
+              <div id="dashRejectExplainer" style="display:none;margin-top:8px;padding:9px 11px;border-radius:8px;background:rgba(15,23,42,.7);border:1px solid rgba(var(--org-rgb),.22);font-size:11.5px;line-height:1.45"></div>
             </div>
           </div>
 
@@ -340,15 +354,7 @@
       <div class="card" style="margin-bottom:14px">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
           <div class="ct">Year Best-Share Heatmap (<span id="hmYearLbl">2026</span> · Jan → Dec)</div>
-          <div class="hm-legend">
-            <span><i class="hm-cell" style="width:11px;height:11px;display:inline-block"></i> 0</span>
-            <span><i class="hm-cell hm-1" style="width:11px;height:11px;display:inline-block"></i> &lt;50M</span>
-            <span><i class="hm-cell hm-2" style="width:11px;height:11px;display:inline-block"></i> 50M–250M</span>
-            <span><i class="hm-cell hm-3" style="width:11px;height:11px;display:inline-block"></i> 250M–1G</span>
-            <span><i class="hm-cell hm-4" style="width:11px;height:11px;display:inline-block"></i> 1G–1T</span>
-            <span><i class="hm-cell hm-5" style="width:11px;height:11px;display:inline-block"></i> 1T–100T</span>
-            <span><i class="hm-cell hm-6" style="width:11px;height:11px;display:inline-block"></i> 100T+</span>
-          </div>
+          <div class="hm-legend" id="yearHeatmapLegend"></div>
         </div>
         <div class="hm-outer">
           <div class="hm-months" id="yearHeatmapMonths"></div>
@@ -448,7 +454,7 @@
           </div>
           <div class="card kpi">
             <div class="ct">Frozen Fiat Value at Find Time</div>
-            <div class="v grn" id="blkTotalGBP">£0.00 <small>GBP</small></div>
+            <div class="v fiat-accent" id="blkTotalGBP">£0.00 <small>GBP</small></div>
             <div class="sub">GBP value locked at each block's find time</div>
           </div>
         </div>
@@ -508,6 +514,7 @@
           </div>
         </div>
         <div id="connectModeExplain" style="margin-top:10px;font-size:12.5px;line-height:1.6"></div>
+        <div id="connectTrustedClosedNotice" class="trusted-closed-notice" style="display:none"></div>
       </div>
 
       <div class="connect-grid" id="connectCards"></div>
@@ -541,7 +548,7 @@
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
             <div class="ct">Remote Mining via Tailscale</div>
-            <span class="badge b-sv2">Recommended</span>
+            <span class="badge b-orbit">Recommended</span>
           </div>
           <p class="muted" style="font-size:13px;line-height:1.6;margin-bottom:12px">
             Keep your Stratum ports <b style="color:var(--text)">LAN-only by default</b>. For rigs at another location (like a solar shed or family member's home), use Umbrel's official <b style="color:var(--text)">Tailscale</b> app — no router port-forwarding needed.
@@ -712,6 +719,7 @@
               <div class="ct pink">Trusted Pool Payout (:4337)</div>
               <span class="badge b-off" id="famPortStatusBadge">CLOSED</span>
             </div>
+            <div id="settingsTrustedClosedNotice" class="trusted-closed-notice" style="display:none"></div>
             <p class="muted" style="font-size:12px;margin-bottom:12px">
               Dedicated port <code class="mono">:4337</code> stays <b>CLOSED</b> until Solo, PROP, PPLNS, or Bonus is selected. All payouts are built directly into the coinbase transaction.
             </p>
@@ -972,6 +980,28 @@
                 <div class="dim" style="font-size:11px;margin-bottom:4px">Host System Health Card</div>
                 <select id="setShowSystemHealth" style="width:100%">
                   <option value="on">Show (Default)</option>
+                  <option value="off">Hide</option>
+                </select>
+              </div>
+              <div>
+                <div class="dim" style="font-size:11px;margin-bottom:4px">Year Heatmap Scale</div>
+                <select id="setHeatmapScale" style="width:100%">
+                  <option value="percent">Option B: % of network difficulty (Default)</option>
+                  <option value="absolute">Option A: fixed ranges (0–500M … 1.5T+)</option>
+                </select>
+              </div>
+              <div>
+                <div class="dim" style="font-size:11px;margin-bottom:4px">Cosmos Near-Miss Impact Mark (on the forcefield)</div>
+                <select id="setCosmosImpactStyle" style="width:100%">
+                  <option value="tear">Tear (Default)</option>
+                  <option value="crater">Crater</option>
+                  <option value="dust">Dust / smoke whisper</option>
+                </select>
+              </div>
+              <div id="ddCardSettingWrap" style="display:none">
+                <div class="dim" style="font-size:11px;margin-bottom:4px">DigiDollar Network Card (view only)</div>
+                <select id="setShowDigiDollarCard" style="width:100%">
+                  <option value="on">Show on Dashboard (Default)</option>
                   <option value="off">Hide</option>
                 </select>
               </div>

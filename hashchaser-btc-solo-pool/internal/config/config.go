@@ -103,6 +103,10 @@ type PoolSettings struct {
 	CosmosMeteorFreq     string `json:"cosmos_meteor_freq,omitempty"`     // "low", "normal" (default), "high"
 	ShowNixieOdometer    *bool  `json:"show_nixie_odometer,omitempty"`    // default true
 	ShowSystemHealth     *bool  `json:"show_system_health,omitempty"`     // default true
+	// beta.23 (all pools)
+	HeatmapScale          string `json:"heatmap_scale,omitempty"`           // "percent" (Option B, default) or "absolute" (Option A fixed ranges)
+	CosmosImpactStyle     string `json:"cosmos_impact_style,omitempty"`     // near-miss forcefield mark: "tear" (default), "crater", "dust"
+	ShowDigiDollarCard    *bool  `json:"show_digidollar_card,omitempty"`    // DGB only, default true (view-only card)
 }
 
 // PoolLinkOverride maps a miner-reported pool host (or host:port) to a dashboard URL template.
@@ -159,6 +163,9 @@ func DefaultSettings() PoolSettings {
 		CosmosMeteorFreq:      "normal",
 		ShowNixieOdometer:     boolPtr(true),
 		ShowSystemHealth:      boolPtr(true),
+		HeatmapScale:          "percent",
+		CosmosImpactStyle:     "tear",
+		ShowDigiDollarCard:    boolPtr(true),
 	}
 }
 

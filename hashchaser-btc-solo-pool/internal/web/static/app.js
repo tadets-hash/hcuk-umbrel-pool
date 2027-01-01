@@ -643,6 +643,8 @@ async function loadDashboard() {
     const r = await fetch('/api/dashboard?port=' + encodeURIComponent(dashPort));
     const d = await r.json();
     lastDash = d;
+    renderTrustedClosedNotice();
+    refreshDigiDollarCard(d.settings || {});
     if (d.coin_profile) applyCoinProfile(d.coin_profile, d.version);
 
     // Header
@@ -691,7 +693,19 @@ async function loadDashboard() {
     if (k.odds_per_day > 0) {
       const dStr = k.odds_per_day < 10 ? k.odds_per_day.toFixed(1) : Math.round(k.odds_per_day).toLocaleString();
       const yStr = k.odds_per_year < 10 ? k.odds_per_year.toFixed(1) : Math.round(k.odds_per_year).toLocaleString();
-      document.getElementById('kpiOdds').innerHTML = '1 in ' + dStr + ' <small>/d</small> · 1 in ' + yStr + ' <small>/yr</small>';
+      // beta.23: when more than one block a year is expected, "1 in 0.0 /yr" is meaningless;
+      // show the expected number of blocks per year instead (e.g. "~48 /yr").
+      let dayPart = '1 in ' + dStr + ' <small>/d</small>';
+      if (k.odds_per_day < 1) {
+        const perDay = 1 / k.odds_per_day;
+        dayPart = '~' + (perDay < 10 ? perDay.toFixed(1) : Math.round(perDay).toLocaleString()) + ' <small>/d</small>';
+      }
+      let yearPart = '1 in ' + yStr + ' <small>/yr</small>';
+      if (k.odds_per_year > 0 && k.odds_per_year < 1) {
+        const perYear = 1 / k.odds_per_year;
+        yearPart = '~' + (perYear < 10 ? perYear.toFixed(1) : Math.round(perYear).toLocaleString()) + ' <small>/yr</small>';
+      }
+      document.getElementById('kpiOdds').innerHTML = dayPart + ' · ' + yearPart;
     } else {
       document.getElementById('kpiOdds').textContent = '—';
     }
@@ -760,6 +774,7 @@ async function loadDashboard() {
         cosmos_burn_in_drift: st.cosmos_burn_in_drift !== false,
         cosmos_ambient_meteors: st.cosmos_ambient_meteors !== false,
         cosmos_meteor_freq: st.cosmos_meteor_freq || 'normal',
+        cosmos_impact_style: st.cosmos_impact_style || 'tear',
         cosmos_miner_pb_duration: st.cosmos_miner_pb_duration || '1h',
         cosmos_pool_pb_duration: st.cosmos_pool_pb_duration || '4h',
         cosmos_focus_timeout: st.cosmos_focus_timeout || '30m',
@@ -1035,10 +1050,61 @@ function toggleTopSharesMore() {
   renderTopSharesTable();
 }
 
+// beta.23 year heatmap scales.
+// Option B (default): buckets by the frozen %-of-network-difficulty of the day's best share.
+// Option A: the user's fixed absolute difficulty ranges.
+function heatmapScaleMode() {
+  const st = (typeof cachedSettings !== 'undefined' && cachedSettings) || (lastDash && lastDash.settings) || {};
+  return st.heatmap_scale === 'absolute' ? 'absolute' : 'percent';
+}
+
+function heatmapPctClass(pct) {
+  const p = Number(pct) || 0;
+  if (p <= 0) return 'hmp-0';
+  if (p < 0.001) return 'hmp-1';
+  if (p < 0.01) return 'hmp-2';
+  if (p < 0.1) return 'hmp-3';
+  if (p < 1) return 'hmp-4';
+  if (p < 10) return 'hmp-5';
+  if (p < 50) return 'hmp-6';
+  return 'hmp-7';
+}
+
+function heatmapAbsClass(diff) {
+  const d = Number(diff) || 0;
+  if (d <= 0) return 'hma-0';
+  if (d < 500e6) return 'hma-1';
+  if (d < 1e9) return 'hma-2';
+  if (d < 500e9) return 'hma-3';
+  if (d < 1e12) return 'hma-4';
+  if (d < 1.5e12) return 'hma-5';
+  return 'hma-6';
+}
+
+const HEATMAP_LEGEND_PERCENT = [
+  ['', '0'], ['hmp-1', '&lt;0.001%'], ['hmp-2', '0.001–0.01%'], ['hmp-3', '0.01–0.1%'], ['hmp-4', '0.1–1%'],
+  ['hmp-5', '1–10%'], ['hmp-6', '10–50%'], ['hmp-7', '50–99%'], ['hm-pb', 'Beat pool best'], ['hm-block', 'Block found']
+];
+const HEATMAP_LEGEND_ABSOLUTE = [
+  ['', '0'], ['hma-1', '0–500M'], ['hma-2', '500M–1G'], ['hma-3', '1G–500G'], ['hma-4', '500G–1T'],
+  ['hma-5', '1T–1.5T'], ['hma-6', '1.5T+'], ['hm-pb', 'Beat pool best'], ['hm-block', 'Block found']
+];
+
+function renderHeatmapLegend(mode) {
+  const el = document.getElementById('yearHeatmapLegend');
+  if (!el) return;
+  const items = mode === 'absolute' ? HEATMAP_LEGEND_ABSOLUTE : HEATMAP_LEGEND_PERCENT;
+  el.innerHTML = items.map(([cls, lbl]) =>
+    '<span><i class="hm-cell ' + cls + '" style="width:11px;height:11px;display:inline-block"></i> ' + lbl + '</span>'
+  ).join('') + '<span class="dim" style="margin-left:4px">· ' + (mode === 'absolute' ? 'Option A: fixed difficulty ranges' : 'Option B: % of network difficulty') + '</span>';
+}
+
 async function loadHeatmap() {
   const year = new Date().getUTCFullYear();
   const lbl = document.getElementById('hmYearLbl');
   if (lbl) lbl.textContent = String(year);
+  const mode = heatmapScaleMode();
+  renderHeatmapLegend(mode);
   const r = await fetch('/api/heatmap?year=' + year + '&port=' + encodeURIComponent(bsPort));
   const d = await r.json();
   const byDay = {};
@@ -1047,7 +1113,6 @@ async function loadHeatmap() {
   const isLeap = (year % 4 === 0 && year % 100 !== 0) || (year % 400 === 0);
   const totalDays = isLeap ? 366 : 365;
   const jan1 = new Date(Date.UTC(year, 0, 1));
-  // Monday-first row index: Mon=0 .. Sun=6
   const startDow = (jan1.getUTCDay() + 6) % 7;
 
   const grid = document.getElementById('yearHeatmap');
@@ -1057,8 +1122,10 @@ async function loadHeatmap() {
   }
 
   let activeDays = 0;
-  let oneGDays = 0;
+  let pbDays = 0;
+  let blockDays = 0;
   let bestYearDiff = 0;
+  let bestYearPct = 0;
   const monthNames = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   const monthStartCol = {};
 
@@ -1077,17 +1144,20 @@ async function loadHeatmap() {
     if (p && p.best_diff > 0) {
       activeDays++;
       if (p.best_diff > bestYearDiff) bestYearDiff = p.best_diff;
-      // POOL-01 Option A: 6 log-scale difficulty bands (<50M, 50M-250M, 250M-1G, 1G-1T, 1T-100T, 100T+)
-      const b = diffBandIndex(p.best_diff);
-      cls += ' hm-' + b;
-      if (p.best_diff >= 1e9) oneGDays++;
-      tip = key + ' (UTC) · Best ' + fmtDiff(p.best_diff) + ' by ' + (p.worker || '—') + ' (' + (p.share_count || 0) + ' shares)';
+      if ((p.pct_of_diff || 0) > bestYearPct) bestYearPct = p.pct_of_diff;
+      cls += ' ' + (mode === 'absolute' ? heatmapAbsClass(p.best_diff) : heatmapPctClass(p.pct_of_diff));
+      const marks = [];
+      if (p.block_found) { cls += ' hm-block'; blockDays++; marks.push('BLOCK FOUND'); }
+      else if (p.pool_best) { cls += ' hm-pb'; pbDays++; marks.push('Beat pool best'); }
+      tip = key + ' (UTC) · Best ' + fmtDiff(p.best_diff) + ' (' + Number(p.pct_of_diff || 0).toFixed(4) + '% of network diff at find time) by ' + (p.worker || '—') + ' (' + (p.share_count || 0) + ' shares)' + (marks.length ? ' · ' + marks.join(' · ') : '');
+    } else if (p && p.block_found) {
+      cls += ' hm-block'; blockDays++;
+      tip = key + ' (UTC) · BLOCK FOUND';
     }
     cells.push('<div class="' + cls + '" title="' + escHtml(tip) + '"></div>');
   }
   grid.innerHTML = cells.join('');
 
-  // Render aligned Jan-Dec month headers above the 53 week columns
   const monthsEl = document.getElementById('yearHeatmapMonths');
   if (monthsEl) {
     const totalCols = Math.ceil((startDow + totalDays) / 7);
@@ -1103,8 +1173,8 @@ async function loadHeatmap() {
   if (footEl) {
     footEl.innerHTML =
       '<span>Active days in ' + year + ': <b class="mono">' + activeDays + ' / ' + totalDays + '</b></span>' +
-      '<span>1G+ milestone days: <b class="mono org">' + oneGDays + '</b>' +
-      (bestYearDiff > 0 ? ' · Year Peak: <b class="mono org">' + fmtDiff(bestYearDiff) + '</b>' : '') + '</span>';
+      '<span>Pool-best days: <b class="mono" style="color:#2DD4BF">' + pbDays + '</b> · Block days: <b class="mono" style="color:#EF3B4D">' + blockDays + '</b>' +
+      (bestYearDiff > 0 ? ' · Year Peak: <b class="mono org">' + fmtDiff(bestYearDiff) + '</b> (' + bestYearPct.toFixed(4) + '%)' : '') + '</span>';
   }
 }
 
@@ -1160,7 +1230,7 @@ async function loadBlocks() {
         ? '<span class="badge b-off mono" title="' + (b.is_test ? 'Simulated test block — no on-chain mempool entry' : 'No block height available') + '">' + (Number(b.height) > 0 ? Number(b.height).toLocaleString() : '—') + '</span>'
         : '<a class="badge b-orbit mono" style="text-decoration:none" target="_blank" href="' + blockExplorerHref(mempoolBase, b) + '">' + Number(b.height).toLocaleString() + '</a>') + '</td>' +
       '<td class="mono">' + sub + ' + ' + fee + ' ' + coinTicker() + '</td>' +
-      '<td class="mono grn">£' + Number(b.fiat_value_gbp).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '</td>' +
+      '<td class="mono fiat-accent">£' + Number(b.fiat_value_gbp).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '</td>' +
       '<td><span class="' + matCls + '"><i style="width:' + b.confirmations + '%"></i></span>' + matTxt + '</td>' +
       '<td><b>' + b.finder_worker + '</b> ' + portBadge(b.port_name) + ' <span class="badge b-off">' + b.pool_mode + '</span></td>' +
       '</tr>';
@@ -1398,6 +1468,14 @@ async function loadSettings() {
   if (ambEl) ambEl.value = s.cosmos_ambient_meteors === false ? 'off' : 'on';
   const mfEl = document.getElementById('setCosmosMeteorFreq');
   if (mfEl) mfEl.value = s.cosmos_meteor_freq || 'normal';
+  const hmEl = document.getElementById('setHeatmapScale');
+  if (hmEl) hmEl.value = s.heatmap_scale === 'absolute' ? 'absolute' : 'percent';
+  const imEl = document.getElementById('setCosmosImpactStyle');
+  if (imEl) imEl.value = ['crater', 'dust'].includes(s.cosmos_impact_style) ? s.cosmos_impact_style : 'tear';
+  const ddEl = document.getElementById('setShowDigiDollarCard');
+  if (ddEl) ddEl.value = s.show_digidollar_card === false ? 'off' : 'on';
+  const ddWrap = document.getElementById('ddCardSettingWrap');
+  if (ddWrap) ddWrap.style.display = isDGB() ? '' : 'none';
   const nxEl = document.getElementById('setShowNixieOdometer');
   if (nxEl) nxEl.value = s.show_nixie_odometer === false ? 'off' : 'on';
   const shEl = document.getElementById('setShowSystemHealth');
@@ -1539,6 +1617,9 @@ async function saveSettings() {
     cosmos_meteor_freq: ((document.getElementById('setCosmosMeteorFreq') || {}).value || 'normal'),
     show_nixie_odometer: ((document.getElementById('setShowNixieOdometer') || {}).value || 'on') !== 'off',
     show_system_health: ((document.getElementById('setShowSystemHealth') || {}).value || 'on') !== 'off',
+    heatmap_scale: ((document.getElementById('setHeatmapScale') || {}).value === 'absolute') ? 'absolute' : 'percent',
+    cosmos_impact_style: (function(){ const v = (document.getElementById('setCosmosImpactStyle') || {}).value || 'tear'; return ['crater', 'dust'].includes(v) ? v : 'tear'; })(),
+    show_digidollar_card: ((document.getElementById('setShowDigiDollarCard') || {}).value || 'on') !== 'off',
     sibling_pool_url: ((document.getElementById('setSiblingPoolURL') || {}).value || '').trim(),
     hcukos_theme: (document.getElementById('setHcukOSTheme') || {}).value || 'subtle',
     lan_scan_cidr: document.getElementById('setLanScanCIDR').value.trim(),
@@ -2103,7 +2184,7 @@ function renderRejectExplainerContent(activeReasons) {
   el.innerHTML = rejectReasonGuide().map(item => {
     const isHit = activeSet.has(item.key);
     return '<div style="margin-bottom:6px;padding-bottom:6px;border-bottom:1px solid rgba(148,163,184,.12)">' +
-      '<span class="mono" style="color:' + (isHit ? '#FCA5A5' : '#2DD4BF') + ';font-weight:700">' + escHtml(item.key) + '</span>' +
+      '<span class="mono" style="color:' + (isHit ? '#FCA5A5' : 'var(--org)') + ';font-weight:700">' + escHtml(item.key) + '</span>' +
       ' <span style="color:#E2E8F0">· ' + escHtml(item.title) + '</span><br>' +
       '<span class="muted">' + escHtml(item.desc) + '</span> ' +
       '<span class="dim"><b>Tip:</b> ' + escHtml(item.tip) + '</span>' +
@@ -2495,3 +2576,53 @@ window.resetCustomSound = function (eventKey) {
   renderSoundSettingsUI();
   toast('Reset to built-in sound');
 };
+
+// beta.23: make it obvious WHY the Trusted Pool port is closed (no payout mode chosen yet).
+function renderTrustedClosedNotice() {
+  const st = (lastDash && lastDash.settings) || cachedSettings || {};
+  const mode = st.family_mode || '';
+  const port = (typeof coinPort === 'function' && coinPort('Family')) || 4337;
+  const html = '<b class="pink">Trusted Pool port :' + port + ' is closed.</b> This is intentional: the Trusted Pool port only opens once a payout mode ' +
+    '(Solo, PROP, PPLNS or Trusted Pool BONUS) is chosen in <a href="#" class="org" onclick="switchPage(&quot;settings&quot;);return false">Settings → Trusted Pool Payout</a>. ' +
+    'Until then miners pointed at :' + port + ' cannot connect. Your Solo ports are unaffected.';
+  ['connectTrustedClosedNotice', 'settingsTrustedClosedNotice'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.style.display = mode ? 'none' : '';
+    if (!mode) el.innerHTML = html;
+  });
+}
+
+// beta.23: DigiDollar view-only card (DGB pool only).
+let ddLastFetch = 0;
+async function refreshDigiDollarCard(settings) {
+  const card = document.getElementById('digiDollarCard');
+  if (!card) return;
+  const show = isDGB() && !(settings && settings.show_digidollar_card === false);
+  card.style.display = show ? '' : 'none';
+  if (!show) return;
+  if (Date.now() - ddLastFetch < 60000 && ddLastFetch > 0) return;
+  ddLastFetch = Date.now();
+  try {
+    const r = await fetch('/api/digidollar', { cache: 'no-store' });
+    const d = await r.json();
+    const set = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+    if (!d.available) {
+      ['ddSupply', 'ddCollateral', 'ddRatio', 'ddPrice'].forEach(id => set(id, '—'));
+      set('ddHealth', 'DigiDollar stats unavailable from the node');
+      set('ddUpdated', '');
+      return;
+    }
+    set('ddSupply', d.dd_supply_usd != null ? ('$' + Number(d.dd_supply_usd).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })) : '—');
+    set('ddCollateral', d.collateral_dgb != null ? (Number(d.collateral_dgb).toLocaleString(undefined, { maximumFractionDigits: 0 }) + ' DGB') : '—');
+    const ratio = d.collateral_ratio_pct;
+    const ratioEl = document.getElementById('ddRatio');
+    set('ddRatio', ratio != null ? (Number(ratio).toFixed(0) + '%') : '—');
+    if (ratioEl) ratioEl.style.color = ratio == null ? '' : (ratio >= 150 ? '#2DD4BF' : (ratio >= 110 ? '#FBBF24' : '#EF3B4D'));
+    set('ddHealth', d.health_status ? String(d.health_status) : '');
+    set('ddPrice', d.oracle_price_usd != null ? ('1 DGB = $' + Number(d.oracle_price_usd).toFixed(6)) : (d.oracle_available === false ? 'oracle unavailable' : '—'));
+    set('ddUpdated', d.updated_at ? ('updated ' + new Date(d.updated_at * 1000).toISOString().slice(11, 19) + ' UTC') : '');
+  } catch (e) {
+    ddLastFetch = 0;
+  }
+}

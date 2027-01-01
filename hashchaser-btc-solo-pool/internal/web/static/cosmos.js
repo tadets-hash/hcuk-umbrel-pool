@@ -1756,34 +1756,123 @@
       }
     }
 
-    // Near-Miss 24h Fading Scorch Rings (shares >1% of network diff)
+    // beta.23: Near-Miss impact marks ON the forcefield surface (shares >1% of network diff).
+    // Replaces the old rings that floated on the orbit paths. Style setting: tear (default), crater, dust.
     const nm24 = Array.isArray(state.near_misses_24h) ? state.near_misses_24h : [];
     if (nm24.length > 0 && focusState.mode === 'home') {
       const nowSec = Date.now() / 1000;
       const [nr, ng, nb] = hexToRgbTuple(activeAccentHex(state));
-      for (let i = 0; i < Math.min(nm24.length, 6); i++) {
-        const nm = nm24[i];
+      const vset = (state && state.visuals) || {};
+      const impactStyle = ['crater', 'dust'].includes(vset.cosmos_impact_style) ? vset.cosmos_impact_style : 'tear';
+      const markR = shieldIntegrity > 0.02 ? shieldR : shieldR * 1.02;
+      const base = Math.max(5, sz * 0.16);
+      const nmShown = nm24.slice(0, 8);
+      // Evenly spaced slots around the shield (ordered by id) so marks and labels do not pile up.
+      const nmOrder = nmShown.map((n, k) => k).sort((a, b) => ((nmShown[a].id || a + 1) - (nmShown[b].id || b + 1)));
+      const nmSlot = {};
+      nmOrder.forEach((k, rank) => { nmSlot[k] = rank; });
+      const nmStart = -Math.PI / 2 + 0.35;
+      for (let i = 0; i < nmShown.length; i++) {
+        const nm = nmShown[i];
         const ageSec = Math.max(0, nowSec - (nm.ts || nowSec));
-        const fade24 = Math.max(0.08, 1 - ageSec / 86400);
-        const ang = ((nm.id || i + 1) * 1.91) % (Math.PI * 2);
-        const rx = cx + Math.cos(ang) * (shieldR * 1.28 + (i % 3) * 14);
-        const ry = cy + Math.sin(ang) * (shieldR * 0.78 + (i % 3) * 9);
+        const fade24 = Math.max(0.10, 1 - ageSec / 86400);
+        // Stable pseudo-random impact angle per near-miss id, spread around the shield.
+        const ang = nmShown.length === 1 ? ((((nm.id || 1) * 2.399963) % (Math.PI * 2))) : (nmStart + (nmSlot[i] / nmShown.length) * Math.PI * 2);
+        const ix = cx + Math.cos(ang) * markR;
+        const iy = cy + Math.sin(ang) * markR;
+        const pct = Number(nm.pct_of_diff || 0);
+        const size = base * (0.8 + Math.min(1.2, pct / 50));
         ctx.save();
-        ctx.strokeStyle = 'rgba(' + nr + ',' + ng + ',' + nb + ',' + (0.65 * fade24).toFixed(3) + ')';
-        ctx.lineWidth = 1.6;
-        ctx.shadowColor = 'rgba(' + nr + ',' + ng + ',' + nb + ',' + (0.6 * fade24).toFixed(3) + ')';
-        ctx.shadowBlur = 8;
-        ctx.beginPath();
-        ctx.arc(rx, ry, 7 + Math.min(6, (nm.pct_of_diff || 1) * 0.15), 0, Math.PI * 2);
-        ctx.stroke();
-        if (!isPure && !fsLabelsOff) {
+        ctx.translate(ix, iy);
+        ctx.rotate(ang); // local +x points outward from the block centre; tangent is local y
+        if (impactStyle === 'crater') {
+          const g = ctx.createRadialGradient(0, 0, 0, 0, 0, size);
+          g.addColorStop(0, 'rgba(2,6,23,' + (0.85 * fade24).toFixed(3) + ')');
+          g.addColorStop(0.65, 'rgba(' + nr + ',' + ng + ',' + nb + ',' + (0.35 * fade24).toFixed(3) + ')');
+          g.addColorStop(1, 'rgba(' + nr + ',' + ng + ',' + nb + ',0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(0, 0, size, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(' + nr + ',' + ng + ',' + nb + ',' + (0.85 * fade24).toFixed(3) + ')';
+          ctx.lineWidth = 1.4;
+          ctx.shadowColor = 'rgba(' + nr + ',' + ng + ',' + nb + ',' + (0.6 * fade24).toFixed(3) + ')';
+          ctx.shadowBlur = 6;
+          ctx.beginPath();
+          ctx.arc(0, 0, size * 0.62, 0, Math.PI * 2);
+          ctx.stroke();
+          // small ejecta cracks
           ctx.shadowBlur = 0;
-          ctx.fillStyle = 'rgba(226,232,240,' + (0.85 * fade24).toFixed(3) + ')';
-          ctx.font = '600 10px Inter, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillText(Number(nm.pct_of_diff || 0).toFixed(1) + '% — ' + (nm.worker || 'Miner'), rx, ry - 12);
+          ctx.lineWidth = 0.9;
+          for (let k = 0; k < 5; k++) {
+            const a = (k / 5) * Math.PI * 2 + 0.4;
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(a) * size * 0.65, Math.sin(a) * size * 0.65);
+            ctx.lineTo(Math.cos(a) * size * (0.95 + 0.15 * ((k * 7) % 3)), Math.sin(a) * size * (0.95 + 0.15 * ((k * 7) % 3)));
+            ctx.stroke();
+          }
+        } else if (impactStyle === 'dust') {
+          // whisper of dust/smoke drifting off the impact point
+          for (let k = 0; k < 7; k++) {
+            const t = k / 6;
+            const px = size * (0.2 + t * 1.6);
+            const py = Math.sin(k * 1.7 + (nm.id || 1)) * size * 0.45;
+            const pr = size * (0.35 + t * 0.55);
+            const g = ctx.createRadialGradient(px, py, 0, px, py, pr);
+            g.addColorStop(0, 'rgba(' + nr + ',' + ng + ',' + nb + ',' + (0.38 * (1 - t * 0.7) * fade24).toFixed(3) + ')');
+            g.addColorStop(1, 'rgba(' + nr + ',' + ng + ',' + nb + ',0)');
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(px, py, pr, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.fillStyle = 'rgba(255,255,255,' + (0.55 * fade24).toFixed(3) + ')';
+          ctx.beginPath();
+          ctx.arc(0, 0, Math.max(1.2, size * 0.16), 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          // tear: a jagged split along the shield surface (tangent), glowing at the edges
+          const len = size * 2.2;
+          const wdt = size * 0.42;
+          ctx.shadowColor = 'rgba(' + nr + ',' + ng + ',' + nb + ',' + (0.8 * fade24).toFixed(3) + ')';
+          ctx.shadowBlur = 8;
+          ctx.fillStyle = 'rgba(2,6,23,' + (0.8 * fade24).toFixed(3) + ')';
+          ctx.beginPath();
+          ctx.moveTo(0, -len / 2);
+          ctx.lineTo(wdt * 0.9, -len * 0.18);
+          ctx.lineTo(wdt * 0.45, len * 0.05);
+          ctx.lineTo(wdt * 0.8, len * 0.28);
+          ctx.lineTo(0, len / 2);
+          ctx.lineTo(-wdt * 0.7, len * 0.2);
+          ctx.lineTo(-wdt * 0.35, -len * 0.02);
+          ctx.lineTo(-wdt * 0.85, -len * 0.25);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(' + nr + ',' + ng + ',' + nb + ',' + (0.95 * fade24).toFixed(3) + ')';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.shadowBlur = 4;
+          ctx.strokeStyle = 'rgba(255,255,255,' + (0.55 * fade24).toFixed(3) + ')';
+          ctx.lineWidth = 0.7;
+          ctx.beginPath();
+          ctx.moveTo(0, -len * 0.42);
+          ctx.lineTo(0, len * 0.42);
+          ctx.stroke();
         }
         ctx.restore();
+
+        if (!isPure && !fsLabelsOff) {
+          // label just outside the shield at the impact point
+          const lx = cx + Math.cos(ang) * (markR + size + 9);
+          const ly = cy + Math.sin(ang) * (markR + size + 9);
+          ctx.save();
+          ctx.fillStyle = 'rgba(226,232,240,' + (0.9 * fade24).toFixed(3) + ')';
+          ctx.font = '600 10px Inter, sans-serif';
+          ctx.textAlign = Math.cos(ang) < -0.2 ? 'right' : (Math.cos(ang) > 0.2 ? 'left' : 'center');
+          ctx.textBaseline = 'middle';
+          ctx.fillText(pct.toFixed(1) + '% — ' + (nm.worker || 'Miner'), lx, ly);
+          ctx.restore();
+        }
       }
     }
 

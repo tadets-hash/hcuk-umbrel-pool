@@ -715,6 +715,7 @@ func (s *sv1Session) handleSubmit(req sv1Request) {
 		AssignedDiff:    creditedDiff,
 		ShareDiff:       shareDiff,
 		Accepted:        true,
+		NetDiffAtFind:   s.engine.NetworkDifficultyNow(),
 		LatencyMs:       latencyMs,
 		FamilyPool:      s.engine.PortIsFamily(s.portSpec.Name),
 		WorkerUptimeSec: uptimeSec,
@@ -722,7 +723,7 @@ func (s *sv1Session) handleSubmit(req sv1Request) {
 
 	s.sendResult(req.ID, true, nil)
 
-	pctOfDiff, isNearMiss := s.engine.onAcceptedShare(worker, s.portSpec.Name, shareDiff, recvAt)
+	pctOfDiff, isNearMiss := s.engine.onAcceptedShare(worker, s.portSpec.Name, shareDiff, creditedDiff, recvAt)
 	s.engine.emit(LiveEvent{
 		Type: "share",
 		Payload: map[string]any{

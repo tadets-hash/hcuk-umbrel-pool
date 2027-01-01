@@ -675,6 +675,7 @@ func (s *sv2Session) handleSubmitShare(payload []byte, extended bool) {
 		AssignedDiff:    creditedDiff,
 		ShareDiff:       shareDiff,
 		Accepted:        true,
+		NetDiffAtFind:   s.engine.NetworkDifficultyNow(),
 		LatencyMs:       0.4,
 		FamilyPool:      s.engine.PortIsFamily(s.portSpec.Name),
 		WorkerUptimeSec: uptimeSec,
@@ -688,7 +689,7 @@ func (s *sv2Session) handleSubmitShare(payload []byte, extended bool) {
 	binary.LittleEndian.PutUint64(resp[12:20], uint64(math.Max(1, creditedDiff)))
 	_ = s.writeFrame(SV2MsgSubmitSharesSuccess, resp[:])
 
-	pctOfDiff, isNearMiss := s.engine.onAcceptedShare(worker, s.portSpec.Name, shareDiff, now)
+	pctOfDiff, isNearMiss := s.engine.onAcceptedShare(worker, s.portSpec.Name, shareDiff, creditedDiff, now)
 	s.engine.emit(LiveEvent{
 		Type: "share",
 		Payload: map[string]any{
