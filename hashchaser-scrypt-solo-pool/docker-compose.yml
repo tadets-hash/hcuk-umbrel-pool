@@ -60,7 +60,7 @@ services:
   # Optional AuxPoW node: Soqucoin (MIT license, soqucoin/soqucoin, chain ID 0x5351 / 21329)
   # Only downloads & runs when profile "soq" is enabled. Pruned ~3 GB.
   soqucoind:
-    image: ghcr.io/tadets-hash/hcuk-soqucoind:2.6.0
+    image: ghcr.io/tadets-hash/hcuk-soqucoind:2.7.0
     profiles: ["soq"]
     restart: on-failure
     stop_grace_period: 60s
@@ -106,7 +106,7 @@ services:
   # Optional AuxPoW node: Bellscoin v3 (MIT license, BellsChain/bellscoin, chain ID 0x0010 / 16)
   # Only downloads & runs when profile "bells" is enabled. Pruned ~3 GB.
   bellscoind:
-    image: ghcr.io/tadets-hash/hcuk-bellscoind:3.0.0
+    image: ghcr.io/tadets-hash/hcuk-bellscoind:4.0.0rc2
     profiles: ["bells"]
     restart: on-failure
     stop_grace_period: 60s
@@ -129,7 +129,7 @@ services:
   # Optional AuxPoW node: Junkcoin v4 (MIT license, Junkcoin-Foundation/junkcoin-core, chain ID 0x2020 / 8224)
   # Only downloads & runs when profile "jkc" is enabled. Pruned ~3 GB.
   junkcoind:
-    image: ghcr.io/tadets-hash/hcuk-junkcoind:4.0.0
+    image: ghcr.io/tadets-hash/hcuk-junkcoind:4.0.3.1
     profiles: ["jkc"]
     restart: on-failure
     stop_grace_period: 60s

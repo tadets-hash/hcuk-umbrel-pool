@@ -45,16 +45,19 @@ func (s *Server) handleScryptCoins(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		set := s.engine.Settings()
 		var statuses any = []any{}
+		var profiles []string
 		if aux := s.engine.Aux(); aux != nil {
 			statuses = aux.CoinStatuses()
+			profiles = aux.ActiveComposeProfiles()
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"coins":           statuses,
-			"mining_mode":     validScryptMode(set.ScryptMiningMode),
-			"standalone_coin": set.ScryptStandaloneCoin,
-			"setup_complete":  set.ScryptSetupComplete,
-			"theme":           validScryptTheme(set.ScryptTheme),
-			"focus_coin":      set.ScryptFocusCoin,
+			"coins":            statuses,
+			"mining_mode":      validScryptMode(set.ScryptMiningMode),
+			"standalone_coin":  set.ScryptStandaloneCoin,
+			"setup_complete":   set.ScryptSetupComplete,
+			"theme":            validScryptTheme(set.ScryptTheme),
+			"focus_coin":       set.ScryptFocusCoin,
+			"compose_profiles": profiles,
 		})
 		return
 	}
@@ -84,6 +87,11 @@ func (s *Server) handleScryptCoins(w http.ResponseWriter, r *http.Request) {
 		set.ScryptPayoutAddresses = map[string]string{}
 	}
 
+	prevProfiles := ""
+	if aux := s.engine.Aux(); aux != nil {
+		prevProfiles = strings.Join(aux.ActiveComposeProfiles(), ",")
+	}
+
 	if req.MiningMode != "" {
 		mode := validScryptMode(req.MiningMode)
 		if mode == "solo_standalone" {
@@ -107,7 +115,7 @@ func (s *Server) handleScryptCoins(w http.ResponseWriter, r *http.Request) {
 		set.ScryptMiningMode = mode
 	}
 
-	// Validate every non-empty payout address per chain!
+	// Validate every non-empty payout address per chain
 	for code, rawAddr := range req.PayoutAddresses {
 		c := strings.ToLower(strings.TrimSpace(code))
 		if _, ok := bitcoin.ScryptCoinByCode(c); !ok {
@@ -143,6 +151,31 @@ func (s *Server) handleScryptCoins(w http.ResponseWriter, r *http.Request) {
 		set.ScryptCoinStates[c] = st
 	}
 
+	// Stage 2 rule: Every active/ticked coin MUST have a valid payout address before it can mine!
+	var missing []string
+	for _, spec := range bitcoin.AllScryptCoins() {
+		st := set.ScryptCoinStates[spec.Code]
+		if st == "active" {
+			addr := strings.TrimSpace(set.ScryptPayoutAddresses[spec.Code])
+			if addr == "" {
+				missing = append(missing, spec.Ticker)
+			} else if _, err := bitcoin.ValidateScryptCoinAddress(spec.Code, addr); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{
+					"error": fmt.Sprintf("invalid %s payout address: %v", spec.Ticker, err),
+					"coin":  spec.Code,
+				})
+				return
+			}
+		}
+	}
+	if len(missing) > 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error":         fmt.Sprintf("payout address required for active coin(s): %s", strings.Join(missing, ", ")),
+			"missing_coins": missing,
+		})
+		return
+	}
+
 	if req.SetupComplete != nil {
 		set.ScryptSetupComplete = *req.SetupComplete
 	}
@@ -153,15 +186,19 @@ func (s *Server) handleScryptCoins(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var statuses any = []any{}
+	var newProfiles []string
 	if aux := s.engine.Aux(); aux != nil {
 		statuses = aux.CoinStatuses()
+		newProfiles = aux.ActiveComposeProfiles()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":              true,
-		"coins":           statuses,
-		"mining_mode":     set.ScryptMiningMode,
-		"standalone_coin": set.ScryptStandaloneCoin,
-		"setup_complete":  set.ScryptSetupComplete,
+		"ok":               true,
+		"coins":            statuses,
+		"mining_mode":      set.ScryptMiningMode,
+		"standalone_coin":  set.ScryptStandaloneCoin,
+		"setup_complete":   set.ScryptSetupComplete,
+		"compose_profiles": newProfiles,
+		"restart_required": strings.Join(newProfiles, ",") != prevProfiles,
 	})
 }
 
@@ -171,8 +208,9 @@ func (s *Server) handleScryptCoinAction(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var req struct {
-		Coin   string `json:"coin"`
-		Action string `json:"action"` // "enable" | "pause" | "delete"
+		Coin          string `json:"coin"`
+		Action        string `json:"action"` // "enable" | "pause" | "delete"
+		PayoutAddress string `json:"payout_address,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
@@ -183,13 +221,17 @@ func (s *Server) handleScryptCoinAction(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Scrypt AuxManager is not active on this pool"})
 		return
 	}
-	if err := aux.ApplyCoinAction(req.Coin, req.Action); err != nil {
+	prevProfiles := strings.Join(aux.ActiveComposeProfiles(), ",")
+	if err := aux.ApplyCoinAction(req.Coin, req.Action, req.PayoutAddress); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
+	newProfiles := aux.ActiveComposeProfiles()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":    true,
-		"coins": aux.CoinStatuses(),
+		"ok":               true,
+		"coins":            aux.CoinStatuses(),
+		"compose_profiles": newProfiles,
+		"restart_required": strings.Join(newProfiles, ",") != prevProfiles || strings.ToLower(req.Action) == "delete",
 	})
 }
 

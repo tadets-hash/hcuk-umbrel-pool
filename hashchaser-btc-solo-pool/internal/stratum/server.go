@@ -1011,7 +1011,7 @@ func (e *PoolEngine) safetyTipCheck() {
 		return // handled by the 15 s fallback
 	}
 	ctx, cancel := context.WithTimeout(e.ctx, 3*time.Second)
-	tip, err := e.rpc.GetBestBlockHash(ctx)
+	tip, err := e.ActiveRPC().GetBestBlockHash(ctx)
 	cancel()
 	if err != nil || tip == "" {
 		return
@@ -1125,7 +1125,7 @@ func (e *PoolEngine) refreshChainInfo(withStats bool) {
 	}
 	ctx, cancel := context.WithTimeout(e.ctx, 8*time.Second)
 	defer cancel()
-	info, err := e.rpc.GetBlockchainInfo(ctx)
+	info, err := e.ActiveRPC().GetBlockchainInfo(ctx)
 	if err != nil {
 		return
 	}
@@ -1140,7 +1140,7 @@ func (e *PoolEngine) refreshChainInfo(withStats bool) {
 	e.mu.Unlock()
 
 	if needStats {
-		if st, serr := bitcoin.FetchNetworkStatsForCoin(ctx, e.rpc, info, e.Coin()); serr == nil && st != nil {
+		if st, serr := bitcoin.FetchNetworkStatsForCoin(ctx, e.ActiveRPC(), info, e.Coin()); serr == nil && st != nil {
 			e.mu.Lock()
 			e.netStats = st
 			e.mu.Unlock()
@@ -1188,7 +1188,7 @@ func (e *PoolEngine) longPollLoop() {
 
 		e.longPollActive.Store(true)
 		ctx, cancel := context.WithTimeout(e.ctx, 180*time.Second)
-		tpl, err := e.rpc.GetBlockTemplateLongPoll(ctx, lpid)
+		tpl, err := e.ActiveRPC().GetBlockTemplateLongPoll(ctx, lpid)
 		cancel()
 		if e.ctx.Err() != nil {
 			e.longPollActive.Store(false)
@@ -1222,7 +1222,7 @@ func (e *PoolEngine) RefreshTemplateWithSource(source string, detectedAt time.Ti
 
 	// Hot path: call ONLY getblocktemplate (getblockchaininfo runs on chainInfoLoop)
 	gbtStart := time.Now()
-	tpl, err := e.rpc.GetBlockTemplate(ctx)
+	tpl, err := e.ActiveRPC().GetBlockTemplate(ctx)
 	gbtMs := roundMs(time.Since(gbtStart))
 	e.recordTemplateBuildMs(gbtMs)
 	if gbtMs >= 1000 {
@@ -1424,7 +1424,7 @@ func (e *PoolEngine) BuildPayoutOutputsForSession(portSpec PortSpec, workerAddr 
 // BuildPayoutOutputsWithSnapshot computes exact coinbase outputs using an optional pre-queried Trusted Pool snapshot.
 func (e *PoolEngine) BuildPayoutOutputsWithSnapshot(portSpec PortSpec, workerAddr string, tpl *bitcoin.BlockTemplate, famShares []bitcoin.MinerShareRecord, hasSnap bool) ([]bitcoin.TxOutput, string, error) {
 	if !e.PortIsFamily(portSpec.Name) {
-		dec, err := bitcoin.DecodeAddressForCoin(workerAddr, e.Coin())
+		dec, err := bitcoin.DecodeAddressForCoin(workerAddr, e.ActiveCoinCode())
 		if err != nil {
 			return nil, "solo", err
 		}
@@ -1602,7 +1602,7 @@ func (e *PoolEngine) recordFoundBlock(tpl *bitcoin.BlockTemplate, blockHashHex, 
 
 	rec := storage.BlockRecord{
 		FoundAt:      time.Now().UTC().Unix(),
-		Coin:         e.CoinProfile().Ticker,
+		Coin:         e.ActiveCoinTicker(),
 		Height:       tpl.Height,
 		BlockHash:    blockHashHex,
 		CoinbaseTxID: coinbaseTxidHex,
@@ -1670,6 +1670,39 @@ func (e *PoolEngine) CoinProfile() config.CoinProfile { return e.cfg.CoinProfile
 
 // RPC returns the node RPC client (may be nil).
 func (e *PoolEngine) RPC() *bitcoin.RPCClient { return e.rpc }
+
+// ActiveRPC returns the active block-template & submitblock RPC client.
+// In Scrypt standalone SOQ mode, this routes getblocktemplate/submitblock to Soqucoin Core.
+func (e *PoolEngine) ActiveRPC() *bitcoin.RPCClient {
+	if e.cfg.EffectiveCoin() == config.CoinScrypt && e.aux != nil {
+		s := e.Settings()
+		if s.ScryptMiningMode == "solo_standalone" && strings.ToLower(strings.TrimSpace(s.ScryptStandaloneCoin)) == "soq" {
+			if cl := e.aux.ClientForCoin("soq"); cl != nil {
+				return cl
+			}
+		}
+	}
+	return e.rpc
+}
+
+// ActiveCoinCode returns "soq" in Scrypt standalone SOQ mode, otherwise e.Coin().
+func (e *PoolEngine) ActiveCoinCode() string {
+	if e.cfg.EffectiveCoin() == config.CoinScrypt {
+		s := e.Settings()
+		if s.ScryptMiningMode == "solo_standalone" && strings.ToLower(strings.TrimSpace(s.ScryptStandaloneCoin)) == "soq" {
+			return "soq"
+		}
+	}
+	return e.Coin()
+}
+
+// ActiveCoinTicker returns "SOQ" in Scrypt standalone SOQ mode, otherwise CoinProfile().Ticker.
+func (e *PoolEngine) ActiveCoinTicker() string {
+	if e.ActiveCoinCode() == "soq" {
+		return "SOQ"
+	}
+	return e.CoinProfile().Ticker
+}
 
 func (e *PoolEngine) Aux() *AuxManager { return e.aux }
 

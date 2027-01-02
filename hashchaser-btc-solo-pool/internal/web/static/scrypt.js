@@ -393,7 +393,14 @@
           cb.checked = true; // hold until user chooses Pause or Delete in dialog
           openUntickDialog(code);
         } else {
-          runCoinAction(code, 'enable');
+          const inp = card.querySelector('.sc-addr-input[data-addr-coin="' + code + '"]');
+          const addr = inp ? inp.value.trim() : '';
+          if (!addr) {
+            cb.checked = false;
+            openEnableCoinDialog(code);
+          } else {
+            runCoinAction(code, 'enable', addr, cb);
+          }
         }
       });
     });
@@ -431,19 +438,62 @@
     renderSettingsPanel();
   }
 
-  async function runCoinAction(code, action) {
+  async function runCoinAction(code, action, payoutAddr, cbEl) {
     const res = await fetch('/api/scrypt/coins/action', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ coin: code, action }),
+      body: JSON.stringify({ coin: code, action, payout_address: payoutAddr || '' }),
     });
     const j = await res.json();
-    if (res.ok && j.coins) {
+    if (!res.ok) {
+      if (cbEl) cbEl.checked = false;
+      const msg = document.getElementById('scSettingsMsg');
+      if (msg) { msg.textContent = j.error || 'Action failed'; msg.style.color = '#EF3B4D'; }
+      return false;
+    }
+    if (j.coins) {
       state.coins = j.coins;
+      state.restart_required = !!j.restart_required;
+      state.compose_profiles = j.compose_profiles || [];
       renderDashboardCoinStrip();
       renderSettingsPanel();
       renderFocusBar();
     }
+    if (j.restart_required) {
+      const msg = document.getElementById('scSettingsMsg');
+      if (msg) {
+        msg.textContent = 'Saved ✓ · Restart app in Umbrel to apply container profile changes (' + (j.compose_profiles && j.compose_profiles.length ? j.compose_profiles.join(', ') : 'LTC+DOGE default') + ').';
+        msg.style.color = '#FCD34D';
+      }
+    }
+    return true;
+  }
+
+  function openEnableCoinDialog(code) {
+    ensureModals();
+    const coin = state.coins.find(c => c.spec.code === code);
+    const sp = coin ? coin.spec : { code, ticker: code.toUpperCase(), name: code.toUpperCase(), address_hint: 'Valid payout address', pruned_disk_gb: 3 };
+    const modal = document.getElementById('scUntickModal');
+    const inner = document.getElementById('scUntickInner');
+    inner.innerHTML =
+      '<h2>Enable ' + esc(sp.name) + ' (' + esc(sp.ticker) + ')</h2>' +
+      '<div class="sub">Enter a valid ' + esc(sp.ticker) + ' payout address before mining. A coin will not mine until its address is validated (~' + sp.pruned_disk_gb + ' GB pruned).</div>' +
+      '<input type="text" id="scEnableAddrInput" placeholder="' + esc(sp.address_hint) + '" style="width:100%;padding:9px 11px;border-radius:8px;border:1px solid var(--border);background:rgba(0,0,0,.4);color:var(--text);font-family:monospace;font-size:12.5px;margin-bottom:8px" />' +
+      '<div id="scEnableAddrErr" style="color:#EF3B4D;font-size:12px;min-height:16px;margin-bottom:10px"></div>' +
+      '<div style="display:flex;justify-content:flex-end;gap:8px">' +
+        '<button type="button" class="btn sm" id="scEnableCancel">Cancel</button>' +
+        '<button type="button" class="btn primary sm" id="scEnableConfirm">Validate &amp; Enable ' + esc(sp.ticker) + '</button>' +
+      '</div>';
+    modal.classList.add('open');
+    document.getElementById('scEnableCancel').onclick = () => modal.classList.remove('open');
+    document.getElementById('scEnableConfirm').onclick = async () => {
+      const addr = document.getElementById('scEnableAddrInput').value.trim();
+      const errEl = document.getElementById('scEnableAddrErr');
+      if (!addr) { errEl.textContent = 'Payout address is required before enabling ' + sp.ticker + '.'; return; }
+      const ok = await runCoinAction(code, 'enable', addr);
+      if (ok) modal.classList.remove('open');
+      else errEl.textContent = (document.getElementById('scSettingsMsg') || {}).textContent || 'Invalid address for ' + sp.ticker;
+    };
   }
 
   function ensureModals() {
@@ -480,8 +530,8 @@
     }).join('');
 
     inner.innerHTML =
-      '<h2>Choose your Scrypt merge-mined coins</h2>' +
-      '<div class="sub">Litecoin (parent) and Dogecoin are ticked by default. Opt-in coins only download when ticked, and you can add or pause coins any time in Settings.</div>' +
+      '<h2>Choose your Scrypt merge-mined coins &amp; payout addresses</h2>' +
+      '<div class="sub">Litecoin (parent) and Dogecoin are ticked by default. <b>Enter your own payout address for each ticked coin</b> — no addresses are baked in, and a coin will not mine until its address is validated. Opt-in coins only download when ticked.</div>' +
       rows +
       '<div id="scPickerErr" style="color:#EF3B4D;font-size:12px;margin:8px 0"></div>' +
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:14px;flex-wrap:wrap">' +
@@ -497,12 +547,20 @@
     document.getElementById('scPickerSave').onclick = async () => {
       const coinStates = {};
       const addrs = {};
+      const missingTicked = [];
       inner.querySelectorAll('[data-pick-coin]').forEach(cb => {
         coinStates[cb.dataset.pickCoin] = cb.checked ? 'active' : 'disabled';
       });
       inner.querySelectorAll('[data-pick-addr]').forEach(inp => {
-        addrs[inp.dataset.pickAddr] = inp.value.trim();
+        const c = inp.dataset.pickAddr;
+        const v = inp.value.trim();
+        addrs[c] = v;
+        if (coinStates[c] === 'active' && !v) missingTicked.push(c.toUpperCase());
       });
+      if (missingTicked.length > 0) {
+        document.getElementById('scPickerErr').textContent = 'Payout address required for each ticked coin before mining: ' + missingTicked.join(', ');
+        return;
+      }
       const res = await fetch('/api/scrypt/coins', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -559,6 +617,14 @@
 
   async function init() {
     document.body.classList.add('coin-scrypt');
+    const kh = document.getElementById('kpiHashrate');
+    if (kh && kh.textContent.includes('TH/s') && kh.textContent.trim().startsWith('0.00')) {
+      kh.innerHTML = '0.00 <small>GH/s</small>';
+    }
+    const fh = document.getElementById('fsHud');
+    if (fh && fh.textContent.includes('0.00 TH/s')) {
+      fh.textContent = fh.textContent.replace('0.00 TH/s', '0.00 GH/s');
+    }
     injectWalletTab();
     injectSettingsPanel();
 

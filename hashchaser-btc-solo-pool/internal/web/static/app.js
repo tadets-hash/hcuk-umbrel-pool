@@ -424,7 +424,8 @@ function copyText(txt, btn) {
 }
 
 function fmtHashrate(hps) {
-  if (!hps || hps <= 0) return '0.00 <small>TH/s</small>';
+  const isScrypt = window.HCUK_BOOT_COIN && window.HCUK_BOOT_COIN.coin === 'scrypt';
+  if (!hps || hps <= 0) return isScrypt ? '0.00 <small>GH/s</small>' : '0.00 <small>TH/s</small>';
   if (hps >= 1e15) return (hps / 1e15).toFixed(2) + ' <small>PH/s</small>';
   if (hps >= 1e12) return (hps / 1e12).toFixed(2) + ' <small>TH/s</small>';
   if (hps >= 1e9) return (hps / 1e9).toFixed(2) + ' <small>GH/s</small>';
@@ -1378,8 +1379,8 @@ function renderConnectGuide() {
     }
   }
   const cards = [
-    { name: 'Spark', port: coinPort('Spark') || 4331, proto: 'SV1+SV2', cls: 'spark', best: 'ESP32, NerdMiners, CYDs (SV1 & SV2 auto-detect)', diff: 'Low VarDiff (KH/s–MH/s)' },
-    { name: 'Orbit', port: coinPort('Orbit') || 4333, proto: 'SV1+SV2', cls: 'orbit', best: 'Bitaxe, NerdQX, Nano 3S, BitForge (SV1 & SV2 auto-detect)', diff: 'Auto-VarDiff (TH/s home ASICs)' },
+    { name: 'Spark', port: coinPort('Spark') || 4331, proto: 'SV1+SV2', cls: 'spark', best: (window.HCUK_BOOT_COIN && window.HCUK_BOOT_COIN.coin === 'scrypt') ? 'LuckyMiner LG07 Pro & compact Scrypt miners (~100–500 MH/s)' : 'ESP32, NerdMiners, CYDs (SV1 & SV2 auto-detect)', diff: (window.HCUK_BOOT_COIN && window.HCUK_BOOT_COIN.coin === 'scrypt') ? 'Scrypt VarDiff (100 MH/s–500 MH/s)' : 'Low VarDiff (KH/s–MH/s)' },
+    { name: 'Orbit', port: coinPort('Orbit') || 4333, proto: 'SV1+SV2', cls: 'orbit', best: (window.HCUK_BOOT_COIN && window.HCUK_BOOT_COIN.coin === 'scrypt') ? 'Goldshell Mini Doge 3, Fluminer L2 (~0.5–1.5 GH/s)' : 'Bitaxe, NerdQX, Nano 3S, BitForge (SV1 & SV2 auto-detect)', diff: (window.HCUK_BOOT_COIN && window.HCUK_BOOT_COIN.coin === 'scrypt') ? 'Scrypt VarDiff (MH/s–GH/s home ASICs)' : 'Auto-VarDiff (TH/s home ASICs)' },
     { name: 'Supernova', port: coinPort('Supernova') || 4335, proto: 'SV1+SV2', cls: 'nova', best: 'High-hashrate rentals / PH/s rigs (SV1 & SV2 auto-detect)', diff: 'High VarDiff (default OFF)' },
     { name: 'SV2', port: coinPort('SV2') || 4336, proto: 'SV2', cls: 'sv2', best: 'Dedicated Stratum V2 Solo alias (backwards-compatible)', diff: 'Auto-VarDiff (KH/s → PH/s)' },
     { name: 'Family', port: coinPort('Family') || 4337, proto: 'SV1+SV2', cls: 'family', best: 'Trusted Pool Payout (SV1 & SV2 auto-detect)', diff: 'Solo / PROP / PPLNS / Bonus (closed until mode set)' }

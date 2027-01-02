@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"log"
 	"math/big"
+	"os"
+	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +23,7 @@ type AuxCoinStatus struct {
 	Spec           bitcoin.ScryptCoinSpec `json:"spec"`
 	State          string                 `json:"state"` // "active", "paused", "disabled"
 	PayoutAddress  string                 `json:"payout_address"`
+	AddressValid   bool                   `json:"address_valid"`
 	Connected      bool                   `json:"connected"`
 	Synced         bool                   `json:"synced"`
 	SyncProgress   float64                `json:"sync_progress"`
@@ -32,17 +36,19 @@ type AuxCoinStatus struct {
 	DataKept       bool                   `json:"data_kept"`
 }
 
-// AuxManager coordinates AuxPoW merged mining across all active Scrypt aux nodes.
+// AuxManager coordinates AuxPoW merged mining across all active Scrypt aux nodes,
+// enforces valid per-coin payout addresses before mining, and writes COMPOSE_PROFILES
+// for Umbrel opt-in coin container lifecycle management.
 type AuxManager struct {
 	engine *PoolEngine
 
-	mu        sync.RWMutex
-	clients   map[string]*bitcoin.RPCClient
-	works     map[string]*bitcoin.AuxBlockTemplate
-	tree      *bitcoin.AuxMerkleTree
-	statuses  map[string]*AuxCoinStatus
-	stopCh    chan struct{}
-	stopped   bool
+	mu       sync.RWMutex
+	clients  map[string]*bitcoin.RPCClient
+	works    map[string]*bitcoin.AuxBlockTemplate
+	tree     *bitcoin.AuxMerkleTree
+	statuses map[string]*AuxCoinStatus
+	stopCh   chan struct{}
+	stopped  bool
 }
 
 func NewAuxManager(engine *PoolEngine) *AuxManager {
@@ -64,41 +70,166 @@ func NewAuxManager(engine *PoolEngine) *AuxManager {
 				state = st
 			}
 		}
-		if spec.Required {
+		if spec.Required && settings.ScryptMiningMode != "solo_standalone" {
 			state = "active"
 		}
 		payout := ""
 		if settings.ScryptPayoutAddresses != nil {
 			payout = strings.TrimSpace(settings.ScryptPayoutAddresses[spec.Code])
 		}
+		addrValid := false
+		if payout != "" {
+			if _, err := bitcoin.ValidateScryptCoinAddress(spec.Code, payout); err == nil {
+				addrValid = true
+			}
+		}
 		m.statuses[spec.Code] = &AuxCoinStatus{
 			Spec:          spec,
 			State:         state,
 			PayoutAddress: payout,
+			AddressValid:  addrValid,
 			DataKept:      state == "active" || state == "paused",
 		}
 		if spec.Role == "aux" {
 			if nc, ok := engine.cfg.AuxNodes[spec.Code]; ok && nc.Host != "" && nc.Port > 0 {
-				m.clients[spec.Code] = bitcoin.NewRPCClient(nc.Host, nc.Port, nc.User, nc.Pass)
+				cl := bitcoin.NewRPCClient(nc.Host, nc.Port, nc.User, nc.Pass)
+				if spec.Code == "soq" {
+					cl.SetCoin("soq")
+				}
+				m.clients[spec.Code] = cl
 			}
 		}
 	}
+	m.writeProfilesLocked()
 	return m
 }
 
-// RegisterAuxRPC allows tests (such as the LTC+DOGE regtest harness) to inject an aux node RPC client directly.
+// RegisterAuxRPC allows tests (regtest & standalone SOQ tests) to inject an aux node RPC client directly.
 func (m *AuxManager) RegisterAuxRPC(coin string, client *bitcoin.RPCClient, payoutAddr string) {
 	c := strings.ToLower(strings.TrimSpace(coin))
+	if c == "soq" && client != nil {
+		client.SetCoin("soq")
+	}
 	m.mu.Lock()
 	m.clients[c] = client
 	if st, ok := m.statuses[c]; ok {
 		st.State = "active"
 		st.DataKept = true
 		if payoutAddr != "" {
-			st.PayoutAddress = payoutAddr
+			st.PayoutAddress = strings.TrimSpace(payoutAddr)
+			_, err := bitcoin.ValidateScryptCoinAddress(c, st.PayoutAddress)
+			st.AddressValid = err == nil
 		}
 	}
 	m.mu.Unlock()
+}
+
+// ClientForCoin returns the configured RPCClient for an aux coin (used by standalone SOQ getblocktemplate mode).
+func (m *AuxManager) ClientForCoin(code string) *bitcoin.RPCClient {
+	if m == nil {
+		return nil
+	}
+	c := strings.ToLower(strings.TrimSpace(code))
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.clients[c]
+}
+
+// PayoutAddressForCoin returns the validated payout address for a coin, or "" if missing/invalid.
+func (m *AuxManager) PayoutAddressForCoin(code string) string {
+	if m == nil {
+		return ""
+	}
+	c := strings.ToLower(strings.TrimSpace(code))
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if st, ok := m.statuses[c]; ok && st.AddressValid {
+		return st.PayoutAddress
+	}
+	return ""
+}
+
+// ActiveComposeProfiles returns the sorted list of opt-in Docker Compose profiles (soq, pep, bells, jkc)
+// that are currently active. LTC and DOGE are default services and not profile-gated.
+func (m *AuxManager) ActiveComposeProfiles() []string {
+	if m == nil {
+		return nil
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.activeComposeProfilesLocked()
+}
+
+func (m *AuxManager) activeComposeProfilesLocked() []string {
+	var profs []string
+	for _, code := range []string{"soq", "pep", "bells", "jkc"} {
+		if st, ok := m.statuses[code]; ok && st.State == "active" {
+			profs = append(profs, code)
+		}
+	}
+	sort.Strings(profs)
+	return profs
+}
+
+func (m *AuxManager) writeProfilesLocked() {
+	if m.engine == nil || m.engine.cfg.DataDir == "" {
+		return
+	}
+	profs := m.activeComposeProfilesLocked()
+	content := "# Auto-generated by hcukPOOL Scrypt; sourced by exports.sh on Umbrel app start\nCOMPOSE_PROFILES=" + strings.Join(profs, ",") + "\n"
+	p := filepath.Join(m.engine.cfg.DataDir, "scrypt-profiles.env")
+	_ = os.MkdirAll(m.engine.cfg.DataDir, 0755)
+	_ = os.WriteFile(p, []byte(content), 0644)
+}
+
+func (m *AuxManager) recordPendingDeleteLocked(code string) {
+	if m.engine == nil || m.engine.cfg.DataDir == "" {
+		return
+	}
+	// Only allow known opt-in / aux coin codes
+	allowed := map[string]bool{"doge": true, "soq": true, "pep": true, "bells": true, "jkc": true}
+	if !allowed[code] {
+		return
+	}
+	p := filepath.Join(m.engine.cfg.DataDir, "scrypt-pending-delete.list")
+	existing, _ := os.ReadFile(p)
+	lines := strings.Split(strings.TrimSpace(string(existing)), "\n")
+	seen := map[string]bool{}
+	var out []string
+	for _, l := range lines {
+		l = strings.TrimSpace(l)
+		if l != "" && !seen[l] {
+			seen[l] = true
+			out = append(out, l)
+		}
+	}
+	if !seen[code] {
+		out = append(out, code)
+	}
+	_ = os.WriteFile(p, []byte(strings.Join(out, "\n")+"\n"), 0644)
+}
+
+func (m *AuxManager) clearPendingDeleteLocked(code string) {
+	if m.engine == nil || m.engine.cfg.DataDir == "" {
+		return
+	}
+	p := filepath.Join(m.engine.cfg.DataDir, "scrypt-pending-delete.list")
+	existing, err := os.ReadFile(p)
+	if err != nil {
+		return
+	}
+	var out []string
+	for _, l := range strings.Split(string(existing), "\n") {
+		l = strings.TrimSpace(l)
+		if l != "" && l != code {
+			out = append(out, l)
+		}
+	}
+	if len(out) == 0 {
+		_ = os.Remove(p)
+		return
+	}
+	_ = os.WriteFile(p, []byte(strings.Join(out, "\n")+"\n"), 0644)
 }
 
 func (m *AuxManager) Start() {
@@ -148,15 +279,23 @@ func (m *AuxManager) RefreshFromSettings(s config.PoolSettings) {
 				st.PayoutAddress = strings.TrimSpace(addr)
 			}
 		}
-		if st.State != "active" {
+		if st.PayoutAddress != "" {
+			_, err := bitcoin.ValidateScryptCoinAddress(code, st.PayoutAddress)
+			st.AddressValid = err == nil
+		} else {
+			st.AddressValid = false
+		}
+		if st.State != "active" || !st.AddressValid {
 			delete(m.works, code)
 		}
 	}
+	m.writeProfilesLocked()
 	m.rebuildTreeLocked()
 	m.mu.Unlock()
 }
 
-// PollOnce queries every active aux node for fresh AuxPoW work and rebuilds the aux merkle tree.
+// PollOnce queries every active aux node WITH a valid payout address for fresh AuxPoW work
+// and rebuilds the aux merkle tree. Coins without a valid payout address NEVER mine.
 func (m *AuxManager) PollOnce(ctx context.Context) {
 	settings := m.engine.Settings()
 	mode := settings.ScryptMiningMode
@@ -166,9 +305,10 @@ func (m *AuxManager) PollOnce(ctx context.Context) {
 
 	m.mu.RLock()
 	type task struct {
-		code   string
-		client *bitcoin.RPCClient
-		payout string
+		code      string
+		client    *bitcoin.RPCClient
+		payout    string
+		addrValid bool
 	}
 	var tasks []task
 	for code, st := range m.statuses {
@@ -179,11 +319,11 @@ func (m *AuxManager) PollOnce(ctx context.Context) {
 		if cl == nil {
 			continue
 		}
-		tasks = append(tasks, task{code: code, client: cl, payout: st.PayoutAddress})
+		tasks = append(tasks, task{code: code, client: cl, payout: st.PayoutAddress, addrValid: st.AddressValid})
 	}
 	m.mu.RUnlock()
 
-	if mode == "solo_ltc" {
+	if mode == "solo_ltc" || mode == "solo_standalone" {
 		m.mu.Lock()
 		m.tree = nil
 		m.mu.Unlock()
@@ -192,17 +332,26 @@ func (m *AuxManager) PollOnce(ctx context.Context) {
 
 	changed := false
 	for _, t := range tasks {
+		// Rule: A coin MUST NOT mine until it has a valid per-coin payout address!
+		if !t.addrValid || strings.TrimSpace(t.payout) == "" {
+			m.mu.Lock()
+			st := m.statuses[t.code]
+			st.LastError = "payout address required before mining"
+			if _, had := m.works[t.code]; had {
+				delete(m.works, t.code)
+				changed = true
+			}
+			m.mu.Unlock()
+			continue
+		}
+
 		info, ierr := t.client.GetBlockchainInfo(ctx)
 		var work *bitcoin.AuxBlockTemplate
 		var werr error
 		if ierr == nil {
-			if t.payout != "" {
-				work, werr = t.client.CreateAuxBlock(ctx, t.code, t.payout)
-				if werr != nil {
-					// Fallback to getauxblock if node wallet is configured
-					work, werr = t.client.GetAuxBlock(ctx, t.code)
-				}
-			} else {
+			work, werr = t.client.CreateAuxBlock(ctx, t.code, t.payout)
+			if werr != nil {
+				// Fallback to getauxblock only if node wallet is configured and payout address was already validated
 				work, werr = t.client.GetAuxBlock(ctx, t.code)
 			}
 		}
@@ -240,7 +389,6 @@ func (m *AuxManager) PollOnce(ctx context.Context) {
 	m.rebuildTreeLocked()
 	m.mu.Unlock()
 	if changed {
-		// Notify miners so the fresh aux commitment lands in active jobs promptly
 		go m.engine.RefreshTemplateWithSource("aux_work", time.Now())
 	}
 }
@@ -256,7 +404,8 @@ func (m *AuxManager) rebuildTreeLocked() {
 		if spec.Role != "aux" {
 			continue
 		}
-		if st := m.statuses[spec.Code]; st == nil || st.State != "active" {
+		st := m.statuses[spec.Code]
+		if st == nil || st.State != "active" || !st.AddressValid {
 			continue
 		}
 		if w, ok := m.works[spec.Code]; ok && w != nil {
@@ -276,7 +425,7 @@ func (m *AuxManager) rebuildTreeLocked() {
 	m.tree = tree
 }
 
-// ActiveAuxTree returns the current collision-free AuxMerkleTree (nil if in solo_ltc mode or no active aux works).
+// ActiveAuxTree returns the current collision-free AuxMerkleTree (nil if in solo mode or no active valid aux works).
 func (m *AuxManager) ActiveAuxTree() *bitcoin.AuxMerkleTree {
 	if m == nil {
 		return nil
@@ -288,7 +437,6 @@ func (m *AuxManager) ActiveAuxTree() *bitcoin.AuxMerkleTree {
 
 // SubmitAuxMatches checks a Scrypt PoW hash against every aux chain in the job's AuxMerkleTree,
 // builds the CAuxPow proof, submits via submitauxblock, and logs/persists any accepted aux block.
-// Returns the list of coin tickers whose aux blocks were accepted.
 func (m *AuxManager) SubmitAuxMatches(
 	tree *bitcoin.AuxMerkleTree,
 	powHashBig *big.Int,
@@ -344,7 +492,6 @@ func (m *AuxManager) SubmitAuxMatches(
 		}
 		m.mu.Unlock()
 
-		// Persist found aux block into SQLite blocks_found
 		if m.engine != nil && m.engine.db != nil {
 			cbTxid := bitcoin.DoubleSHA256(cbNonWit)
 			_ = m.engine.db.RecordBlock(storage.BlockRecord{
@@ -376,7 +523,6 @@ func (m *AuxManager) CoinStatuses() []AuxCoinStatus {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	// Refresh parent LTC status from PoolEngine's chain info
 	_, chain, online, _ := m.engine.TemplateState()
 	if ltcSt, ok := m.statuses["ltc"]; ok {
 		ltcSt.Connected = online
@@ -399,15 +545,16 @@ func (m *AuxManager) CoinStatuses() []AuxCoinStatus {
 	return out
 }
 
-// ApplyCoinAction handles unticking/pausing/deleting/enabling a coin from Settings or Coin Picker.
-// action: "enable" | "pause" | "delete"
-func (m *AuxManager) ApplyCoinAction(code, action string) error {
+// ApplyCoinAction handles enabling, pausing (keeping data), or deleting (removing data) a coin.
+// Enabling a coin REQUIRES a valid payout address (either already saved or provided via payoutAddr).
+func (m *AuxManager) ApplyCoinAction(code, action, payoutAddr string) error {
 	c := strings.ToLower(strings.TrimSpace(code))
 	spec, ok := bitcoin.ScryptCoinByCode(c)
 	if !ok {
 		return fmt.Errorf("unknown Scrypt coin %q", code)
 	}
-	if spec.Required && action != "enable" {
+	act := strings.ToLower(strings.TrimSpace(action))
+	if spec.Required && act != "enable" && act != "active" {
 		return fmt.Errorf("%s is the required parent chain in merged mode", spec.Ticker)
 	}
 
@@ -415,14 +562,34 @@ func (m *AuxManager) ApplyCoinAction(code, action string) error {
 	if s.ScryptCoinStates == nil {
 		s.ScryptCoinStates = map[string]string{}
 	}
+	if s.ScryptPayoutAddresses == nil {
+		s.ScryptPayoutAddresses = map[string]string{}
+	}
 
 	m.mu.Lock()
 	st := m.statuses[c]
-	switch strings.ToLower(strings.TrimSpace(action)) {
+	switch act {
 	case "enable", "active":
+		addr := strings.TrimSpace(payoutAddr)
+		if addr == "" {
+			addr = strings.TrimSpace(st.PayoutAddress)
+		}
+		if addr == "" {
+			m.mu.Unlock()
+			return fmt.Errorf("%s (%s) requires a valid payout address before enabling", spec.Name, spec.Ticker)
+		}
+		if _, err := bitcoin.ValidateScryptCoinAddress(c, addr); err != nil {
+			m.mu.Unlock()
+			return fmt.Errorf("invalid %s payout address: %w", spec.Ticker, err)
+		}
+		st.PayoutAddress = addr
+		st.AddressValid = true
 		st.State = "active"
 		st.DataKept = true
+		st.LastError = ""
+		s.ScryptPayoutAddresses[c] = addr
 		s.ScryptCoinStates[c] = "active"
+		m.clearPendingDeleteLocked(c)
 	case "pause":
 		st.State = "paused"
 		st.DataKept = true
@@ -433,10 +600,12 @@ func (m *AuxManager) ApplyCoinAction(code, action string) error {
 		st.DataKept = false
 		s.ScryptCoinStates[c] = "disabled"
 		delete(m.works, c)
+		m.recordPendingDeleteLocked(c)
 	default:
 		m.mu.Unlock()
 		return fmt.Errorf("unsupported action %q (use enable, pause, or delete)", action)
 	}
+	m.writeProfilesLocked()
 	m.rebuildTreeLocked()
 	m.mu.Unlock()
 

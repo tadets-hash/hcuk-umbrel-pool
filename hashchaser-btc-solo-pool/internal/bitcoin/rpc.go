@@ -202,6 +202,8 @@ func (c *RPCClient) SetCoin(coin string) {
 		c.coin = "dgb"
 	case "scrypt", "ltc":
 		c.coin = "scrypt"
+	case "soq":
+		c.coin = "soq"
 	default:
 		c.coin = "btc"
 	}

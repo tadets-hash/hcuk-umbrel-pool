@@ -201,3 +201,40 @@ func TestScryptCoinsPickerPauseDeleteAndTheme(t *testing.T) {
 		t.Fatalf("expected 200 on /api/cyd-summary, got %d", recC.Code)
 	}
 }
+
+
+func TestScryptStage2PayoutAddressEnforcementAndProfiles(t *testing.T) {
+	srv := newTestScryptServer(t, "")
+
+	// Active coin WITHOUT payout address MUST be rejected (HTTP 400)
+	missingAddr := []byte(`{"mining_mode":"merged","setup_complete":true,"coin_states":{"ltc":"active","doge":"active"},"payout_addresses":{"ltc":"LhK2kQwiaAvhjWY799cZvMyYwnQAcxkarr"}}`)
+	rec := httptest.NewRecorder()
+	srv.handleScryptCoins(rec, httptest.NewRequest(http.MethodPost, "/api/scrypt/coins", bytes.NewReader(missingAddr)))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when DOGE is active with no payout address, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// Enabling opt-in coin (SOQ) from Settings without payout address MUST be rejected
+	enNoAddr := []byte(`{"coin":"soq","action":"enable"}`)
+	rec2 := httptest.NewRecorder()
+	srv.handleScryptCoinAction(rec2, httptest.NewRequest(http.MethodPost, "/api/scrypt/coins/action", bytes.NewReader(enNoAddr)))
+	if rec2.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when enabling SOQ without payout address, got %d: %s", rec2.Code, rec2.Body.String())
+	}
+
+	// Enabling SOQ WITH valid payout address succeeds and adds "soq" to COMPOSE_PROFILES!
+	enGood := []byte(`{"coin":"soq","action":"enable","payout_address":"mguVg6sAXYeQzigTd8qbaCQTiRB45ESP4C"}`)
+	rec3 := httptest.NewRecorder()
+	srv.handleScryptCoinAction(rec3, httptest.NewRequest(http.MethodPost, "/api/scrypt/coins/action", bytes.NewReader(enGood)))
+	if rec3.Code != http.StatusOK {
+		t.Fatalf("expected 200 when enabling SOQ with valid address, got %d: %s", rec3.Code, rec3.Body.String())
+	}
+	var resp struct {
+		ComposeProfiles []string `json:"compose_profiles"`
+		RestartRequired bool     `json:"restart_required"`
+	}
+	_ = json.Unmarshal(rec3.Body.Bytes(), &resp)
+	if len(resp.ComposeProfiles) != 1 || resp.ComposeProfiles[0] != "soq" || !resp.RestartRequired {
+		t.Fatalf("expected compose_profiles=[soq] restart_required=true, got %+v", resp)
+	}
+}

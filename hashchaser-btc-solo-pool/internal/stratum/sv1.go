@@ -364,7 +364,7 @@ func (s *sv1Session) handleAuthorize(req sv1Request) {
 		return
 	}
 	addr, worker := bitcoin.ParseWorkerUser(params[0])
-	dec, err := bitcoin.DecodeAddressForCoin(addr, s.engine.Coin())
+	dec, err := bitcoin.DecodeAddressForCoin(addr, s.engine.ActiveCoinCode())
 	if err != nil {
 		s.sendResult(req.ID, false, []any{24, fmt.Sprintf("invalid bitcoin payout address: %v", err), nil})
 		return
@@ -782,7 +782,7 @@ func (s *sv1Session) submitFoundBlock(job *sv1Job, header [80]byte, en1, en2 []b
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	rejectReason, err := s.engine.rpc.SubmitBlock(ctx, rawBlockHex)
+	rejectReason, err := s.engine.ActiveRPC().SubmitBlock(ctx, rawBlockHex)
 	if err != nil {
 		log.Printf("[sv1] submitblock RPC error (height %d, hash %s): %v", job.template.Height, blockHashDisplay, err)
 		return
