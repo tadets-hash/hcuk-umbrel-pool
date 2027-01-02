@@ -4,7 +4,6 @@ import (
 	"context"
 	"log"
 	"os"
-	"strings"
 	"os/signal"
 	"syscall"
 	"time"
@@ -30,7 +29,7 @@ func main() {
 		log.Fatalf("open sqlite db: %v", err)
 	}
 	defer db.Close()
-	db.SetCoinTicker(strings.ToUpper(cfg.EffectiveCoin()))
+	db.SetCoinTicker(prof.Ticker)
 
 	rpc := bitcoin.NewRPCClient(cfg.BitcoinRPCHost, cfg.BitcoinRPCPort, cfg.BitcoinRPCUser, cfg.BitcoinRPCPass)
 	rpc.SetCoin(cfg.EffectiveCoin())

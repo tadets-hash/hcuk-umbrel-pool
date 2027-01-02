@@ -9,6 +9,16 @@ import (
 
 const Version = BTCVersion
 
+// AuxNodeConfig configures an optional AuxPoW merged-mining node (DOGE, SOQ, PEP, BELLS, JKC).
+type AuxNodeConfig struct {
+	Coin    string `json:"coin"`
+	Host    string `json:"host"`
+	Port    int    `json:"port"`
+	User    string `json:"user"`
+	Pass    string `json:"-"`
+	Enabled bool   `json:"enabled"`
+}
+
 type Config struct {
 	Coin           string // "btc" (default) or "bch"
 	SiblingURL     string
@@ -29,6 +39,7 @@ type Config struct {
 	FamilyPort     int
 	CydPort        int
 	BindAddr       string // default "0.0.0.0"
+	AuxNodes       map[string]AuxNodeConfig
 }
 
 type PoolSettings struct {
@@ -108,6 +119,15 @@ type PoolSettings struct {
 	HeatmapScale          string `json:"heatmap_scale,omitempty"`           // "percent" (Option B, default) or "absolute" (Option A fixed ranges)
 	CosmosImpactStyle     string `json:"cosmos_impact_style,omitempty"`     // near-miss forcefield mark: "tear" (default), "crater", "dust"
 	ShowDigiDollarCard    *bool  `json:"show_digidollar_card,omitempty"`    // DGB only, default true (view-only card)
+
+	// hcukPOOL Scrypt Merge Pool settings (persisted in SQLite)
+	ScryptTheme           string            `json:"scrypt_theme,omitempty"`           // "parent_chain" (default), "focused_coin", "silver_graphite", "midnight_gold"
+	ScryptFocusCoin       string            `json:"scrypt_focus_coin,omitempty"`      // "ltc", "doge", "soq", "pep", "bells", "jkc"
+	ScryptMiningMode      string            `json:"scrypt_mining_mode,omitempty"`     // "merged" (default), "solo_ltc", "solo_standalone"
+	ScryptStandaloneCoin  string            `json:"scrypt_standalone_coin,omitempty"` // e.g. "ltc" or "soq"
+	ScryptSetupComplete   bool              `json:"scrypt_setup_complete,omitempty"`
+	ScryptCoinStates      map[string]string `json:"scrypt_coin_states,omitempty"`     // code -> "active" | "paused" | "disabled"
+	ScryptPayoutAddresses map[string]string `json:"scrypt_payout_addresses,omitempty"` // code -> validated payout address
 }
 
 // PoolLinkOverride maps a miner-reported pool host (or host:port) to a dashboard URL template.
@@ -175,9 +195,24 @@ func DefaultSettingsForCoin(coin string) PoolSettings {
 	s := DefaultSettings()
 	p := ProfileForCoin(coin)
 	s.BTCPriceGBP = p.DefaultPriceGBP
-	if p.Coin == CoinBCH || p.Coin == CoinDGB {
+	if p.Coin == CoinBCH || p.Coin == CoinDGB || p.Coin == CoinScrypt {
 		s.DonationAddress = "" // avoid showing a BTC bc1 address on BCH pool; Lightning still shown
 		s.MempoolURL = ""
+	}
+	if p.Coin == CoinScrypt {
+		s.ScryptTheme = "parent_chain"
+		s.ScryptFocusCoin = "ltc"
+		s.ScryptMiningMode = "merged"
+		s.ScryptStandaloneCoin = "ltc"
+		s.ScryptCoinStates = map[string]string{
+			"ltc":   "active",
+			"doge":  "active",
+			"soq":   "disabled",
+			"pep":   "disabled",
+			"bells": "disabled",
+			"jkc":   "disabled",
+		}
+		s.ScryptPayoutAddresses = map[string]string{}
 	}
 	return s
 }
@@ -250,6 +285,12 @@ func LoadFromEnv() Config {
 		rpcUser = envStr("APP_BCH_RPC_USER", envStr("APP_BITCOIN_RPC_USER", "umbrel"))
 		rpcPass = envStr("APP_BCH_RPC_PASS", envStr("APP_BITCOIN_RPC_PASS", ""))
 		zmqPort = envInt("APP_BCH_ZMQ_HASHBLOCK_PORT", envInt("APP_BITCOIN_ZMQ_HASHBLOCK_PORT", 28344))
+	case CoinScrypt:
+		rpcHost = envStr("APP_SCRYPT_LTC_NODE_IP", envStr("APP_LTC_NODE_IP", envStr("APP_BITCOIN_NODE_IP", "127.0.0.1")))
+		rpcPort = envInt("APP_SCRYPT_LTC_RPC_PORT", envInt("APP_LTC_RPC_PORT", envInt("APP_BITCOIN_RPC_PORT", 9332)))
+		rpcUser = envStr("APP_SCRYPT_LTC_RPC_USER", envStr("APP_LTC_RPC_USER", envStr("APP_BITCOIN_RPC_USER", "hcukltc")))
+		rpcPass = envStr("APP_SCRYPT_LTC_RPC_PASS", envStr("APP_LTC_RPC_PASS", envStr("APP_BITCOIN_RPC_PASS", "")))
+		zmqPort = envInt("APP_SCRYPT_LTC_ZMQ_HASHBLOCK_PORT", envInt("APP_BITCOIN_ZMQ_HASHBLOCK_PORT", 28364))
 	case CoinDGB:
 		rpcHost = envStr("APP_DGB_NODE_IP", envStr("APP_BITCOIN_NODE_IP", "127.0.0.1"))
 		rpcPort = envInt("APP_DGB_RPC_PORT", envInt("APP_BITCOIN_RPC_PORT", 14022))
@@ -277,6 +318,7 @@ func LoadFromEnv() Config {
 		FamilyPort:     envInt("HCUK_FAMILY_PORT", prof.DefaultFamilyPort),
 		CydPort:        envInt("HCUK_CYD_PORT", prof.DefaultCydPort),
 		BindAddr:       envStr("HCUK_BIND_ADDR", "0.0.0.0"),
+		AuxNodes:       loadAuxNodesFromEnv(),
 	}
 }
 
@@ -333,3 +375,41 @@ func NormalizePoolLinkOverrides(in []PoolLinkOverride) ([]PoolLinkOverride, erro
 }
 
 func boolPtr(b bool) *bool { return &b }
+
+func loadAuxNodesFromEnv() map[string]AuxNodeConfig {
+	type def struct {
+		code    string
+		envPref string
+		defHost string
+		defPort int
+		defUser string
+		defEn   bool
+	}
+	defs := []def{
+		{"doge", "APP_SCRYPT_DOGE", "dogecoind", 22555, "hcukdoge", true},
+		{"soq", "APP_SCRYPT_SOQ", "soqucoind", 18443, "hcuksoq", false},
+		{"pep", "APP_SCRYPT_PEP", "pepecoind", 33873, "hcukpep", false},
+		{"bells", "APP_SCRYPT_BELLS", "bellscoind", 19918, "hcukbells", false},
+		{"jkc", "APP_SCRYPT_JKC", "junkcoind", 9771, "hcukjkc", false},
+	}
+	out := make(map[string]AuxNodeConfig, len(defs))
+	for _, d := range defs {
+		host := envStr(d.envPref+"_NODE_IP", d.defHost)
+		port := envInt(d.envPref+"_RPC_PORT", d.defPort)
+		user := envStr(d.envPref+"_RPC_USER", d.defUser)
+		pass := envStr(d.envPref+"_RPC_PASS", "")
+		en := d.defEn
+		if v := strings.ToLower(strings.TrimSpace(os.Getenv(d.envPref + "_ENABLED"))); v != "" {
+			en = v == "1" || v == "true" || v == "yes"
+		}
+		out[d.code] = AuxNodeConfig{
+			Coin:    d.code,
+			Host:    host,
+			Port:    port,
+			User:    user,
+			Pass:    pass,
+			Enabled: en,
+		}
+	}
+	return out
+}

@@ -33,6 +33,7 @@ type sv1Job struct {
 	en2Size          int
 	createdAt        time.Time
 	clean            bool
+	auxTree          *bitcoin.AuxMerkleTree
 }
 
 const retiredJobRetention = 60 * time.Second
@@ -453,7 +454,15 @@ func (s *sv1Session) pushPreparedJob(prep *PreparedTemplate, clean bool) {
 	if s.engine.Coin() == "bch" {
 		witnessHex = ""
 	}
-	coinb1, coinb2, err := bitcoin.BuildCoinbasePartsWithExtranonce(tpl.Height, customTag, outputs, witnessHex, en2Sz)
+	var auxTree *bitcoin.AuxMerkleTree
+	var auxCommit []byte
+	if s.engine.Coin() == "scrypt" && s.engine.aux != nil {
+		auxTree = s.engine.aux.ActiveAuxTree()
+		if auxTree != nil {
+			auxCommit = auxTree.CoinbaseCommitment()
+		}
+	}
+	coinb1, coinb2, err := bitcoin.BuildCoinbasePartsWithAux(tpl.Height, customTag, auxCommit, outputs, witnessHex, en2Sz)
 	if err != nil {
 		log.Printf("[sv1] build coinbase failed: %v", err)
 		return
@@ -475,6 +484,7 @@ func (s *sv1Session) pushPreparedJob(prep *PreparedTemplate, clean bool) {
 		en2Size:          en2Sz,
 		createdAt:        time.Now().UTC(),
 		clean:            clean,
+		auxTree:          auxTree,
 	}
 
 	now := time.Now().UTC()
@@ -654,9 +664,17 @@ func (s *sv1Session) handleSubmit(req sv1Request) {
 	merkleRoot := bitcoin.ComputeMerkleRoot(cbTxid, job.merkleBranch)
 	header := bitcoin.BuildBlockHeader(version, job.prevHashInternal, merkleRoot, uint32(ntimeVal), job.nbits, uint32(nonceVal))
 	blockHashInternal := bitcoin.DoubleSHA256(header[:])
-	shareDiff := bitcoin.HashToDifficulty(blockHashInternal)
-	hashBig := bitcoin.HashToBig(blockHashInternal)
-	shareTarget := bitcoin.DifficultyToTarget(assignedDiff)
+	powHashInternal := blockHashInternal
+	var shareDiff float64
+	var shareTarget = bitcoin.DifficultyToTarget(assignedDiff)
+	if s.engine.Coin() == "scrypt" {
+		powHashInternal = bitcoin.ScryptHash(header[:])
+		shareDiff = bitcoin.ScryptHashToDifficulty(powHashInternal)
+		shareTarget = bitcoin.ScryptDifficultyToTarget(assignedDiff)
+	} else {
+		shareDiff = bitcoin.HashToDifficulty(blockHashInternal)
+	}
+	hashBig := bitcoin.HashToBig(powHashInternal)
 	blockTarget := bitcoin.CompactToBig(job.nbits)
 
 	latencyMs := float64(time.Since(recvAt).Microseconds()) / 1000.0
@@ -735,9 +753,13 @@ func (s *sv1Session) handleSubmit(req sv1Request) {
 		},
 	})
 
-	// Check if this share meets the network block target!
+	// Check if this share meets the parent network block target!
 	if hashBig.Cmp(blockTarget) <= 0 {
 		s.submitFoundBlock(job, header, en1, en2, blockHashInternal, cbTxid, addr, worker)
+	}
+	// Check if this share meets any merge-mined AuxPoW chain's target!
+	if s.engine.Coin() == "scrypt" && job.auxTree != nil && s.engine.aux != nil {
+		s.engine.aux.SubmitAuxMatches(job.auxTree, hashBig, cbNonWit, header, job.merkleBranch, worker, s.portSpec.Name)
 	}
 
 	// Auto-VarDiff check
@@ -969,7 +991,7 @@ func (s *sv1Session) snapshot(now time.Time) MinerSnapshot {
 	if windowSec < 1 {
 		windowSec = 1
 	}
-	hps := (sumDiff * math.Pow(2, 32)) / windowSec
+	hps := (sumDiff * s.engine.DiffHashMultiplier()) / windowSec
 	avgLat := 0.0
 	if s.latencyCount > 0 {
 		avgLat = s.latencySumMs / float64(s.latencyCount)

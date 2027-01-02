@@ -1,0 +1,208 @@
+version: "3.7"
+
+services:
+  app_proxy:
+    environment:
+      APP_HOST: hashchaser-scrypt-solo-pool_web_1
+      APP_PORT: 4360
+
+  # Litecoin Core v0.21.5.8 (MIT license, litecoin-project/litecoin)
+  # Pruned ~6 GB on disk (-prune=5500), P2P :9333, RPC :9332, ZMQ :28364
+  litecoind:
+    image: ghcr.io/tadets-hash/hcuk-litecoind:0.21.5.8
+    restart: on-failure
+    stop_grace_period: 60s
+    mem_limit: 1536m
+    cpus: 1.5
+    volumes:
+      - ${APP_DATA_DIR}/litecoin-data:/data
+    ports:
+      - "9333:9333"
+    command:
+      - -datadir=/data
+      - -server=1
+      - -txindex=0
+      - -prune=${APP_SCRYPT_LTC_PRUNE:-5500}
+      - -dbcache=256
+      - -rpcbind=0.0.0.0
+      - -rpcallowip=10.0.0.0/8
+      - -rpcallowip=172.16.0.0/12
+      - -rpcallowip=192.168.0.0/16
+      - -rpcuser=${APP_SCRYPT_LTC_RPC_USER:-hcukltc}
+      - -rpcpassword=${APP_SCRYPT_LTC_RPC_PASS_EFFECTIVE}
+      - -zmqpubhashblock=tcp://0.0.0.0:28364
+
+  # Dogecoin Core v1.14.9 (MIT license, dogecoin/dogecoin)
+  # Default AuxPoW chain (chain ID 0x0062 / 98). Pruned ~15 GB (-prune=14000).
+  dogecoind:
+    image: ghcr.io/tadets-hash/hcuk-dogecoind:1.14.9
+    restart: on-failure
+    stop_grace_period: 60s
+    mem_limit: 2048m
+    cpus: 1.5
+    volumes:
+      - ${APP_DATA_DIR}/dogecoin-data:/data
+    ports:
+      - "22556:22556"
+    command:
+      - -datadir=/data
+      - -server=1
+      - -txindex=0
+      - -prune=${APP_SCRYPT_DOGE_PRUNE:-14000}
+      - -dbcache=256
+      - -rpcbind=0.0.0.0
+      - -rpcallowip=10.0.0.0/8
+      - -rpcallowip=172.16.0.0/12
+      - -rpcallowip=192.168.0.0/16
+      - -rpcuser=${APP_SCRYPT_DOGE_RPC_USER:-hcukdoge}
+      - -rpcpassword=${APP_SCRYPT_DOGE_RPC_PASS_EFFECTIVE}
+
+  # Optional AuxPoW node: Soqucoin (MIT license, soqucoin/soqucoin, chain ID 0x5351 / 21329)
+  # Only downloads & runs when profile "soq" is enabled. Pruned ~3 GB.
+  soqucoind:
+    image: ghcr.io/tadets-hash/hcuk-soqucoind:2.6.0
+    profiles: ["soq"]
+    restart: on-failure
+    stop_grace_period: 60s
+    mem_limit: 1024m
+    cpus: 1.0
+    volumes:
+      - ${APP_DATA_DIR}/soqucoin-data:/data
+    command:
+      - -datadir=/data
+      - -server=1
+      - -txindex=0
+      - -prune=${APP_SCRYPT_SOQ_PRUNE:-2500}
+      - -rpcbind=0.0.0.0
+      - -rpcallowip=10.0.0.0/8
+      - -rpcallowip=172.16.0.0/12
+      - -rpcallowip=192.168.0.0/16
+      - -rpcuser=${APP_SCRYPT_SOQ_RPC_USER:-hcuksoq}
+      - -rpcpassword=${APP_SCRYPT_SOQ_RPC_PASS_EFFECTIVE}
+
+  # Optional AuxPoW node: Pepecoin (MIT license, pepecoinppc/pepecoin, chain ID 0x003f / 63)
+  # Only downloads & runs when profile "pep" is enabled. Pruned ~4 GB.
+  pepecoind:
+    image: ghcr.io/tadets-hash/hcuk-pepecoind:1.1.0
+    profiles: ["pep"]
+    restart: on-failure
+    stop_grace_period: 60s
+    mem_limit: 1024m
+    cpus: 1.0
+    volumes:
+      - ${APP_DATA_DIR}/pepecoin-data:/data
+    command:
+      - -datadir=/data
+      - -server=1
+      - -txindex=0
+      - -prune=${APP_SCRYPT_PEP_PRUNE:-3500}
+      - -rpcbind=0.0.0.0
+      - -rpcallowip=10.0.0.0/8
+      - -rpcallowip=172.16.0.0/12
+      - -rpcallowip=192.168.0.0/16
+      - -rpcuser=${APP_SCRYPT_PEP_RPC_USER:-hcukpep}
+      - -rpcpassword=${APP_SCRYPT_PEP_RPC_PASS_EFFECTIVE}
+
+  # Optional AuxPoW node: Bellscoin v3 (MIT license, BellsChain/bellscoin, chain ID 0x0010 / 16)
+  # Only downloads & runs when profile "bells" is enabled. Pruned ~3 GB.
+  bellscoind:
+    image: ghcr.io/tadets-hash/hcuk-bellscoind:3.0.0
+    profiles: ["bells"]
+    restart: on-failure
+    stop_grace_period: 60s
+    mem_limit: 1024m
+    cpus: 1.0
+    volumes:
+      - ${APP_DATA_DIR}/bellscoin-data:/data
+    command:
+      - -datadir=/data
+      - -server=1
+      - -txindex=0
+      - -prune=${APP_SCRYPT_BELLS_PRUNE:-2500}
+      - -rpcbind=0.0.0.0
+      - -rpcallowip=10.0.0.0/8
+      - -rpcallowip=172.16.0.0/12
+      - -rpcallowip=192.168.0.0/16
+      - -rpcuser=${APP_SCRYPT_BELLS_RPC_USER:-hcukbells}
+      - -rpcpassword=${APP_SCRYPT_BELLS_RPC_PASS_EFFECTIVE}
+
+  # Optional AuxPoW node: Junkcoin v4 (MIT license, Junkcoin-Foundation/junkcoin-core, chain ID 0x2020 / 8224)
+  # Only downloads & runs when profile "jkc" is enabled. Pruned ~3 GB.
+  junkcoind:
+    image: ghcr.io/tadets-hash/hcuk-junkcoind:4.0.0
+    profiles: ["jkc"]
+    restart: on-failure
+    stop_grace_period: 60s
+    mem_limit: 1024m
+    cpus: 1.0
+    volumes:
+      - ${APP_DATA_DIR}/junkcoin-data:/data
+    command:
+      - -datadir=/data
+      - -server=1
+      - -txindex=0
+      - -prune=${APP_SCRYPT_JKC_PRUNE:-2500}
+      - -rpcbind=0.0.0.0
+      - -rpcallowip=10.0.0.0/8
+      - -rpcallowip=172.16.0.0/12
+      - -rpcallowip=192.168.0.0/16
+      - -rpcuser=${APP_SCRYPT_JKC_RPC_USER:-hcukjkc}
+      - -rpcpassword=${APP_SCRYPT_JKC_RPC_PASS_EFFECTIVE}
+
+  web:
+    image: ghcr.io/tadets-hash/hcuk-scrypt-solo-pool:1.0.0-beta.1
+    user: "0:0"
+    restart: on-failure
+    stop_grace_period: 30s
+    mem_limit: 512m
+    cpus: 1.0
+    depends_on:
+      - litecoind
+      - dogecoind
+    volumes:
+      - ${APP_DATA_DIR}/data:/data
+    ports:
+      - "4361:4361"
+      - "4363:4363"
+      - "4365:4365"
+      - "4366:4366"
+      - "4367:4367"
+      - "4368:4368"
+    environment:
+      HCUK_COIN: "scrypt"
+      HCUK_NETWORK: "mainnet"
+      HCUK_WEB_PORT: "4360"
+      HCUK_SPARK_PORT: "4361"
+      HCUK_ORBIT_PORT: "4363"
+      HCUK_SUPERNOVA_PORT: "4365"
+      HCUK_SV2_PORT: "4366"
+      HCUK_FAMILY_PORT: "4367"
+      HCUK_CYD_PORT: "4368"
+      APP_DATA_DIR: "/data"
+      APP_SCRYPT_LTC_NODE_IP: "${APP_SCRYPT_LTC_NODE_IP:-litecoind}"
+      APP_SCRYPT_LTC_RPC_PORT: "${APP_SCRYPT_LTC_RPC_PORT:-9332}"
+      APP_SCRYPT_LTC_RPC_USER: "${APP_SCRYPT_LTC_RPC_USER:-hcukltc}"
+      APP_SCRYPT_LTC_RPC_PASS: "${APP_SCRYPT_LTC_RPC_PASS_EFFECTIVE}"
+      APP_SCRYPT_LTC_ZMQ_HASHBLOCK_PORT: "${APP_SCRYPT_LTC_ZMQ_HASHBLOCK_PORT:-28364}"
+      APP_SCRYPT_DOGE_NODE_IP: "${APP_SCRYPT_DOGE_NODE_IP:-dogecoind}"
+      APP_SCRYPT_DOGE_RPC_PORT: "${APP_SCRYPT_DOGE_RPC_PORT:-22555}"
+      APP_SCRYPT_DOGE_RPC_USER: "${APP_SCRYPT_DOGE_RPC_USER:-hcukdoge}"
+      APP_SCRYPT_DOGE_RPC_PASS: "${APP_SCRYPT_DOGE_RPC_PASS_EFFECTIVE}"
+      APP_SCRYPT_SOQ_NODE_IP: "${APP_SCRYPT_SOQ_NODE_IP:-soqucoind}"
+      APP_SCRYPT_SOQ_RPC_PORT: "${APP_SCRYPT_SOQ_RPC_PORT:-18443}"
+      APP_SCRYPT_SOQ_RPC_USER: "${APP_SCRYPT_SOQ_RPC_USER:-hcuksoq}"
+      APP_SCRYPT_SOQ_RPC_PASS: "${APP_SCRYPT_SOQ_RPC_PASS_EFFECTIVE}"
+      APP_SCRYPT_PEP_NODE_IP: "${APP_SCRYPT_PEP_NODE_IP:-pepecoind}"
+      APP_SCRYPT_PEP_RPC_PORT: "${APP_SCRYPT_PEP_RPC_PORT:-33873}"
+      APP_SCRYPT_PEP_RPC_USER: "${APP_SCRYPT_PEP_RPC_USER:-hcukpep}"
+      APP_SCRYPT_PEP_RPC_PASS: "${APP_SCRYPT_PEP_RPC_PASS_EFFECTIVE}"
+      APP_SCRYPT_BELLS_NODE_IP: "${APP_SCRYPT_BELLS_NODE_IP:-bellscoind}"
+      APP_SCRYPT_BELLS_RPC_PORT: "${APP_SCRYPT_BELLS_RPC_PORT:-19918}"
+      APP_SCRYPT_BELLS_RPC_USER: "${APP_SCRYPT_BELLS_RPC_USER:-hcukbells}"
+      APP_SCRYPT_BELLS_RPC_PASS: "${APP_SCRYPT_BELLS_RPC_PASS_EFFECTIVE}"
+      APP_SCRYPT_JKC_NODE_IP: "${APP_SCRYPT_JKC_NODE_IP:-junkcoind}"
+      APP_SCRYPT_JKC_RPC_PORT: "${APP_SCRYPT_JKC_RPC_PORT:-9771}"
+      APP_SCRYPT_JKC_RPC_USER: "${APP_SCRYPT_JKC_RPC_USER:-hcukjkc}"
+      APP_SCRYPT_JKC_RPC_PASS: "${APP_SCRYPT_JKC_RPC_PASS_EFFECTIVE}"
+      HCUK_SIBLING_URLS: "${APP_HCUK_SCRYPT_SIBLING_URLS:-btc=http://hashchaser-btc-solo-pool_web_1:4330,bch=http://hashchaser-bch-solo-pool_web_1:4340,dgb=http://hashchaser-dgb-solo-pool_web_1:4350}"
+      HCUK_LAN_SUBNET: "${HCUK_LAN_SUBNET:-}"

@@ -50,11 +50,12 @@ type Server struct {
 	scanner *lan.Scanner
 	srv     *http.Server
 	cydSrv  *http.Server
-	cydHist *cydHistoryTracker
+	cydHist      *cydHistoryTracker
+	scryptWallet *scryptWalletTracker
 }
 
 func NewServer(cfg config.Config, db *storage.DB, engine *stratum.PoolEngine, scanner *lan.Scanner) *Server {
-	s := &Server{cfg: cfg, db: db, engine: engine, scanner: scanner, powerTracker: newPowerTracker(), sysHealth: newSystemHealthCollector(cfg.DataDir), cydHist: newCydHistoryTracker()}
+	s := &Server{cfg: cfg, db: db, engine: engine, scanner: scanner, powerTracker: newPowerTracker(), sysHealth: newSystemHealthCollector(cfg.DataDir), cydHist: newCydHistoryTracker(), scryptWallet: newScryptWalletTracker("")}
 	mux := http.NewServeMux()
 
 	// REST API
@@ -62,6 +63,12 @@ func NewServer(cfg config.Config, db *storage.DB, engine *stratum.PoolEngine, sc
 	mux.HandleFunc("/api/cyd-summary", s.handleCydSummary)
 	mux.HandleFunc("/api/system-health", s.handleSystemHealth)
 	mux.HandleFunc("/api/digidollar", s.handleDigiDollar)
+	mux.HandleFunc("/api/scrypt/coins", s.handleScryptCoins)
+	mux.HandleFunc("/api/scrypt/coins/action", s.handleScryptCoinAction)
+	mux.HandleFunc("/api/scrypt/theme", s.handleScryptTheme)
+	mux.HandleFunc("/api/scrypt/wallet", s.handleScryptWallet)
+	mux.HandleFunc("/api/scrypt/wallet/refresh", s.handleScryptWalletRefresh)
+	mux.HandleFunc("/api/scrypt/blocks", s.handleScryptBlocks)
 	mux.HandleFunc("/api/dashboard", s.handleDashboard)
 	mux.HandleFunc("/api/best-shares", s.handleBestShares)
 	mux.HandleFunc("/api/heatmap", s.handleHeatmap)
@@ -136,6 +143,9 @@ func NewServer(cfg config.Config, db *storage.DB, engine *stratum.PoolEngine, sc
 }
 
 func (s *Server) Start() error {
+	if s.cfg.EffectiveCoin() == config.CoinScrypt && s.scryptWallet != nil {
+		s.scryptWallet.Start(func() map[string]string { return s.engine.Settings().ScryptPayoutAddresses })
+	}
 	s.startSiblingSummaryRefresher()
 	s.startDigiDollarRefresher() // DGB only; no-op on BTC/BCH
 	s.sysHealth.Start()
@@ -157,6 +167,9 @@ func (s *Server) Start() error {
 }
 
 func (s *Server) Stop(ctx context.Context) error {
+	if s.scryptWallet != nil {
+		s.scryptWallet.Stop()
+	}
 	err := s.srv.Shutdown(ctx)
 	if s.cydSrv != nil {
 		_ = s.cydSrv.Shutdown(ctx)

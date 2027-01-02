@@ -175,6 +175,9 @@ func DecodeCashAddr(addr string) (*DecodedAddress, error) {
 //   - "btc" (default): Legacy 1..., Nested SegWit 3..., Native SegWit bc1q..., Taproot bc1p... (rejects CashAddr)
 //   - "bch": CashAddr (bitcoincash:q.../p..., bchtest:..., bchreg:..., or prefixless q.../p...) and Legacy 1.../3... (rejects SegWit/Taproot bc1...)
 func DecodeAddressForCoin(addr, coin string) (*DecodedAddress, error) {
+	if strings.ToLower(strings.TrimSpace(coin)) == "scrypt" || strings.ToLower(strings.TrimSpace(coin)) == "ltc" {
+		return ValidateScryptCoinAddress("ltc", addr)
+	}
 	addr = strings.TrimSpace(addr)
 	if addr == "" {
 		return nil, errors.New("empty payout address")

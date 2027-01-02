@@ -76,6 +76,7 @@ type PoolEngine struct {
 	db        *storage.DB
 	rpc       *bitcoin.RPCClient
 	startedAt time.Time
+	aux       *AuxManager
 
 	mu         sync.RWMutex
 	settings   config.PoolSettings
@@ -174,6 +175,9 @@ func NewPoolEngine(cfg config.Config, db *storage.DB, rpc *bitcoin.RPCClient) (*
 		cancel:    cancel,
 	}
 	e.initSV2AuthorityKey()
+	if cfg.EffectiveCoin() == config.CoinScrypt {
+		e.aux = NewAuxManager(e)
+	}
 	return e, nil
 }
 
@@ -255,6 +259,15 @@ func (e *PoolEngine) PortSpecs() []PortSpec {
 	novaStart, novaMin := 65536.0, 1024.0
 	sv2Start, sv2Min := 512.0, 0.001
 	famStart, famMin := 512.0, 0.001
+	if e.cfg.EffectiveCoin() == config.CoinScrypt {
+		// Scrypt diff-1 = 2^16 hashes. Tuned for 0.12 - 2.2 GH/s Scrypt fleet
+		// (LuckyMiner LG07 Pro, Goldshell Mini Doge 3, Fluminer L2, VolcMiner D1 Mini).
+		sparkStart, sparkMin = 8192.0, 128.0
+		orbitStart, orbitMin = 65536.0, 1024.0
+		novaStart, novaMin = 262144.0, 16384.0
+		sv2Start, sv2Min = 65536.0, 1024.0
+		famStart, famMin = 65536.0, 128.0
+	}
 	if isRegtest {
 		sparkStart, sparkMin = 0.0005, 0.0001
 		orbitStart, orbitMin = 0.0005, 0.0001
@@ -288,6 +301,9 @@ func (e *PoolEngine) Start() error {
 	// Background template safety poller, chain-info/network-stats loop, and getblocktemplate longpoll watcher
 	go e.templateLoop()
 	go e.chainInfoLoop()
+	if e.aux != nil {
+		e.aux.Start()
+	}
 	go e.longPollLoop()
 	go e.idleVarDiffLoop()
 	go e.frozenBackfillLoop()
@@ -295,6 +311,9 @@ func (e *PoolEngine) Start() error {
 }
 
 func (e *PoolEngine) Stop() {
+	if e.aux != nil {
+		e.aux.Stop()
+	}
 	e.cancel()
 	if !e.waitTemplateCache(5 * time.Second) {
 		log.Printf("[stratum] timed out waiting to save the last block template during shutdown")
@@ -562,6 +581,9 @@ func (e *PoolEngine) ApplySettings(s config.PoolSettings) error {
 	// Validate coinbase tag length against 100-byte limit (assume 4-byte height worst-case)
 	if _, _, _, err := bitcoin.CoinbaseTagBytes(999999, s.CustomTag); err != nil {
 		return err
+	}
+	if e.aux != nil {
+		e.aux.RefreshFromSettings(s)
 	}
 	if err := e.db.SaveSettings(s); err != nil {
 		return err
@@ -1580,7 +1602,7 @@ func (e *PoolEngine) recordFoundBlock(tpl *bitcoin.BlockTemplate, blockHashHex, 
 
 	rec := storage.BlockRecord{
 		FoundAt:      time.Now().UTC().Unix(),
-		Coin:         strings.ToUpper(e.Coin()),
+		Coin:         e.CoinProfile().Ticker,
 		Height:       tpl.Height,
 		BlockHash:    blockHashHex,
 		CoinbaseTxID: coinbaseTxidHex,
@@ -1648,6 +1670,15 @@ func (e *PoolEngine) CoinProfile() config.CoinProfile { return e.cfg.CoinProfile
 
 // RPC returns the node RPC client (may be nil).
 func (e *PoolEngine) RPC() *bitcoin.RPCClient { return e.rpc }
+
+func (e *PoolEngine) Aux() *AuxManager { return e.aux }
+
+func (e *PoolEngine) DiffHashMultiplier() float64 {
+	if e.cfg.EffectiveCoin() == config.CoinScrypt {
+		return 65536.0
+	}
+	return 4294967296.0
+}
 
 // SlowTemplateBuild records any getblocktemplate RPC call taking >= 1000 ms (ring buffer of last 20).
 type SlowTemplateBuild struct {
@@ -1734,7 +1765,7 @@ func (e *PoolEngine) onAcceptedShare(worker, portName string, shareDiff, workDif
 	}
 	if workDiff > 0 {
 		e.sessionHashesMu.Lock()
-		e.sessionHashes += workDiff * 4294967296.0
+		e.sessionHashes += workDiff * e.DiffHashMultiplier()
 		e.sessionHashesMu.Unlock()
 	}
 	e.mu.RLock()

@@ -353,3 +353,62 @@ func DifficultyToTarget(diff float64) *big.Int {
 	out, _ := q.Int(nil)
 	return out
 }
+
+
+// BuildCoinbasePartsWithAux builds Stratum coinb1 and coinb2 with an optional AuxPoW
+// merged-mining commitment (44 bytes: 0xfabe6d6d || rev(auxRoot) || sizeLE || nonceLE)
+// embedded in the coinbase scriptSig immediately after BIP34 height.
+func BuildCoinbasePartsWithAux(height int64, customTag string, auxCommitment []byte, outputs []TxOutput, witnessCommitmentHex string, en2Size int) (coinb1 []byte, coinb2 []byte, err error) {
+	if len(auxCommitment) == 0 {
+		return BuildCoinbasePartsWithExtranonce(height, customTag, outputs, witnessCommitmentHex, en2Size)
+	}
+	if len(outputs) == 0 {
+		return nil, nil, errors.New("coinbase requires at least one payout output")
+	}
+	if en2Size <= 0 {
+		en2Size = Extranonce2Size
+	}
+	bip34 := EncodeBIP34Height(height)
+	// Total coinbase scriptSig MUST be <= 100 bytes per consensus:
+	// len(bip34) + len(auxCommitment) + len(tag) + Extranonce1Size + en2Size <= 100
+	maxTag := 100 - len(bip34) - len(auxCommitment) - Extranonce1Size - en2Size
+	if maxTag < 0 {
+		return nil, nil, fmt.Errorf("aux commitment + extranonce exceeds 100-byte coinbase scriptSig limit (avail=%d)", maxTag)
+	}
+	tagBytes := []byte(strings.TrimSpace(customTag))
+	if len(tagBytes) > maxTag {
+		tagBytes = tagBytes[:maxTag]
+	}
+	scriptLen := len(bip34) + len(auxCommitment) + len(tagBytes) + Extranonce1Size + en2Size
+
+	var b1 bytes.Buffer
+	_ = binary.Write(&b1, binary.LittleEndian, uint32(2))
+	b1.WriteByte(0x01)
+	b1.Write(make([]byte, 32))
+	b1.Write([]byte{0xff, 0xff, 0xff, 0xff})
+	b1.Write(EncodeVarInt(uint64(scriptLen)))
+	b1.Write(bip34)
+	b1.Write(auxCommitment)
+	b1.Write(tagBytes)
+
+	allOuts := make([]TxOutput, 0, len(outputs)+1)
+	allOuts = append(allOuts, outputs...)
+	if witnessCommitmentHex != "" {
+		wc, decErr := hex.DecodeString(witnessCommitmentHex)
+		if decErr != nil {
+			return nil, nil, fmt.Errorf("invalid witness commitment hex: %w", decErr)
+		}
+		allOuts = append(allOuts, TxOutput{ValueSats: 0, ScriptPubKey: wc})
+	}
+
+	var b2 bytes.Buffer
+	b2.Write([]byte{0xff, 0xff, 0xff, 0xff})
+	b2.Write(EncodeVarInt(uint64(len(allOuts))))
+	for _, o := range allOuts {
+		_ = binary.Write(&b2, binary.LittleEndian, uint64(o.ValueSats))
+		b2.Write(EncodeVarInt(uint64(len(o.ScriptPubKey))))
+		b2.Write(o.ScriptPubKey)
+	}
+	_ = binary.Write(&b2, binary.LittleEndian, uint32(0))
+	return b1.Bytes(), b2.Bytes(), nil
+}

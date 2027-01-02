@@ -72,6 +72,11 @@ func SmartFamilyStartDiff(ua string) (float64, bool) {
 	if IsLowHashUA(u) {
 		return 0.002, true
 	}
+	for _, k := range []string{"volcminer", "fluminer", "luckyminer", "minidoge", "l7", "l9"} {
+		if strings.Contains(u, k) {
+			return 65536, true
+		}
+	}
 	for _, k := range []string{"antminer", "whatsminer", "avalon", "canaan", "innosilicon", "s19", "s21", "s17", "m30", "m50", "m60", "goldshell"} {
 		if strings.Contains(u, k) {
 			return 16384, true

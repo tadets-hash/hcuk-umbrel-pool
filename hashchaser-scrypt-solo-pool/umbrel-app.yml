@@ -1,0 +1,40 @@
+manifestVersion: 1
+id: hashchaser-scrypt-solo-pool
+category: bitcoin
+name: hcukPOOL Scrypt Merge
+version: "1.0.0-beta.1"
+tagline: Self-hosted Litecoin + Dogecoin (+ opt-in SOQ/PEP/BELLS/JKC) AuxPoW solo merge pool
+description: >-
+  hcukPOOL Scrypt is a self-hosted Scrypt merged-mining solo pool for UmbrelOS.
+  Mine Litecoin (LTC) as the parent chain and simultaneously merge-mine Dogecoin
+  (DOGE, default) plus optional AuxPoW chains — Soqucoin (SOQ, chain ID 0x5351),
+  Pepecoin (PEP, 0x003f), Bellscoin (BELLS, 0x0010), and Junkcoin (JKC, 0x2020) —
+  or switch to Solo LTC-only or standalone Soqucoin mode at any time.
+
+  Includes pruned Litecoin Core and Dogecoin Core nodes out of the box (optional
+  coins only download when selected), a Cosmos 3D dashboard with 4 selectable
+  themes, Best Shares rolling windows, a privacy-locked Blocks & Earnings and
+  Scrypt Wallet view (read-only via Scrypt Explorer API), and read-only CYD
+  telemetry on port 4368.
+
+  Warm shout-outs to the Litecoin Core, Dogecoin Core, Soqucoin, Pepecoin,
+  Bellscoin, Junkcoin, and Scrypt Wallet teams (all upstream nodes MIT-licensed).
+  Designed, directed, and hardware-tested by @HashChaserUK · Built with Grok Bot.
+developer: HashChaserUK
+website: https://github.com/tadets-hash/hcuk-umbrel-pool
+dependencies: []
+repo: https://github.com/tadets-hash/hcuk-umbrel-pool
+support: https://github.com/tadets-hash/hcuk-umbrel-pool/issues
+port: 4360
+gallery: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
+releaseNotes: >-
+  Stage 1 (1.0.0-beta.1): LTC-parent Scrypt Stratum + AuxPoW merged-mining
+  engine (DOGE default, optional SOQ/PEP/BELLS/JKC), Solo LTC / standalone SOQ
+  modes, Scrypt VarDiff for 0.12-2.2 GH/s miners, first-run Coin Picker,
+  Settings coin Pause/Delete management, 4 selectable themes, privacy-locked
+  Scrypt Wallet tab, and CYD telemetry on :4368.
+submitter: HashChaserUK
+submission: https://github.com/tadets-hash/hcuk-umbrel-pool

@@ -5,11 +5,13 @@ import "strings"
 const (
 	CoinBTC = "btc"
 	CoinBCH = "bch"
-	CoinDGB = "dgb"
+	CoinDGB    = "dgb"
+	CoinScrypt = "scrypt"
 
 	BTCVersion = "1.0.0-beta.27"
 	BCHVersion = "1.0.0-beta.13"
-	DGBVersion = "1.0.0-beta.10"
+	DGBVersion    = "1.0.0-beta.10"
+	ScryptVersion = "1.0.0-beta.1"
 )
 
 // SiblingTarget identifies a native hcukPOOL sibling (BTC, BCH, or DGB) for
@@ -72,6 +74,8 @@ func NormalizeCoin(c string) string {
 		return CoinBCH
 	case "dgb", "digibyte", "digi-byte":
 		return CoinDGB
+	case "scrypt", "ltc", "litecoin", "scrypt-merge":
+		return CoinScrypt
 	default:
 		return CoinBTC
 	}
@@ -84,6 +88,8 @@ func VersionForCoin(coin string) string {
 		return BCHVersion
 	case CoinDGB:
 		return DGBVersion
+	case CoinScrypt:
+		return ScryptVersion
 	default:
 		return BTCVersion
 	}
@@ -105,6 +111,14 @@ var (
 		AccentHex:         "#0AC18E",
 		DefaultPort:       4340,
 		DefaultDockerHost: "hashchaser-bch-solo-pool_web_1:4340",
+	}
+	sibScrypt = SiblingTarget{
+		Coin:              CoinScrypt,
+		Ticker:            "LTC",
+		Name:              "Scrypt Merge",
+		AccentHex:         "#345D9D",
+		DefaultPort:       4360,
+		DefaultDockerHost: "hashchaser-scrypt-solo-pool_web_1:4360",
 	}
 	sibDGB = SiblingTarget{
 		Coin:              CoinDGB,
@@ -196,6 +210,45 @@ func ProfileForCoin(coin string) CoinProfile {
 			HalvingInterval:    172800,
 			StaleNormalMaxPct:  3.0,
 			StaleWarnPct:       4.5,
+		}
+	case CoinScrypt:
+		return CoinProfile{
+			Coin:               CoinScrypt,
+			Ticker:             "LTC",
+			Name:               "Scrypt Merge (LTC)",
+			AppName:            "HashChaserUK Scrypt Merge Pool",
+			AccentHex:          "#345D9D",
+			SegWit:             true,
+			MaxBlockBytes:      4_000_000,
+			DustLimitSats:      5460,
+			DAA:                "2016-block retarget (LTC) + DigiShield (Aux)",
+			TargetBlockTimeSec: 150,
+			CoinbaseMaturity:   100,
+			MiningAlgo:         "scrypt",
+			DefaultWebPort:     4360,
+			DefaultSparkPort:   4361,
+			DefaultOrbitPort:   4363,
+			DefaultSuperPort:   4365,
+			DefaultSV2Port:     4366,
+			DefaultFamilyPort:  4367,
+			DefaultCydPort:     4368,
+			SiblingCoin:        CoinBTC,
+			SiblingTicker:      "BTC",
+			SiblingName:        "Bitcoin",
+			SiblingAccentHex:   "#F7931A",
+			SiblingDefaultPort: 4330,
+			Siblings:           []SiblingTarget{sibBTC, sibBCH, sibDGB},
+			DefaultPriceGBP:    68.0,
+			NodeName:           "Litecoin Core",
+			NodeShort:          "LTC Core",
+			AddressFormats:     []string{"Native SegWit ltc1q…", "Taproot ltc1p…", "Legacy L…", "Script M…"},
+			AddressExample:     "ltc1qYourLitecoinAddress",
+			AddressFormatsTxt:  "Native SegWit (ltc1q…), Taproot (ltc1p…), Legacy (L…), and Script (M…) addresses supported",
+			ExplorerURL:        "https://explorer.scryptwallet.io",
+			BlockStyleLabel:    "Parent Chain · LTC Blue (Default)",
+			HalvingInterval:    840000,
+			StaleNormalMaxPct:  0.8,
+			StaleWarnPct:       2.0,
 		}
 	default:
 		return CoinProfile{

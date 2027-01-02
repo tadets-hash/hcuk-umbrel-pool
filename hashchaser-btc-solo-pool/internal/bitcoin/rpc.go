@@ -200,16 +200,22 @@ func (c *RPCClient) SetCoin(coin string) {
 		c.coin = "bch"
 	case "dgb":
 		c.coin = "dgb"
+	case "scrypt", "ltc":
+		c.coin = "scrypt"
 	default:
 		c.coin = "btc"
 	}
 }
 
 func (c *RPCClient) gbtRules() []string {
-	if c.coin == "bch" {
+	switch c.coin {
+	case "bch":
 		return []string{}
+	case "scrypt":
+		return []string{"mweb", "segwit"}
+	default:
+		return []string{"segwit"}
 	}
-	return []string{"segwit"}
 }
 
 func (c *RPCClient) validateTemplateForCoin(tpl *BlockTemplate) error {
