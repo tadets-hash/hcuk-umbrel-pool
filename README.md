@@ -6,6 +6,13 @@ An official-compliant **Umbrel Community App Store** repository shipping **HashC
 
 ---
 
+## Scrypt Merge Pool (`v1.0.0-beta.1`)
+
+Install **hcukPOOL Scrypt Merge** from the same Umbrel community app store to run a separate Litecoin-parent Scrypt solo and AuxPoW merged-mining pool. Web UI: `:4360`; mining ports: Spark `:4361`, Orbit `:4363`, Supernova `:4365`, SV2 `:4366`, Trusted Family & Friends `:4367`. No payout addresses are preconfigured: after installing, enter and validate your own address for each selected coin. See [the Scrypt Merge Pool guide](hashchaser-scrypt-solo-pool/README.md) for optional coins and upstream licences.
+
+Warm thanks to the **Litecoin Core**, **Dogecoin Core**, **Soqucoin**, **Pepecoin**, **Bellscoin**, **Junkcoin**, and **Scrypt Wallet** teams. All six bundled upstream nodes are MIT-licensed.
+*Designed, directed, and hardware-tested by @HashChaserUK · Built with Grok Bot*
+
 ## DigiByte Pool (`v1.0.0-beta.1`)
 
 Install **HashChaserUK DGB Pool** from the same Umbrel community app store to run a dedicated DigiByte (SHA256d algo) solo pool. Web UI: `:4350`; mining ports: Spark `:4351`, Orbit `:4353`, Supernova `:4355`, SV2 `:4356`, Trusted Pool `:4357`. Use a DigiByte payout address (`dgb1q…`, `dgb1p…`, `D…`, or `S…`).

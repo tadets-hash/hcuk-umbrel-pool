@@ -12,8 +12,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
     && curl -fsSL "https://github.com/soqucoin/soqucoin/releases/download/v${SOQ_VERSION}/soqucoin-v${SOQ_VERSION}-${ARCH}.tar.gz" -o /tmp/soq.tar.gz \
     && mkdir -p /tmp/soq && tar -xzf /tmp/soq.tar.gz -C /tmp/soq \
     && find /tmp/soq -type f \( -name soqucoind -o -name soqucoin-cli \) -exec cp {} /usr/local/bin/ \; \
-    && chmod +x /usr/local/bin/soqucoind /usr/local/bin/soqucoin-cli 2>/dev/null || true \
+    && chmod +x /usr/local/bin/soqucoind /usr/local/bin/soqucoin-cli \
     && rm -rf /tmp/soq /tmp/soq.tar.gz
+COPY licenses/soqucoind-COPYING /usr/share/licenses/soqucoind/COPYING
+
 VOLUME ["/data"]
 EXPOSE 18443 18444
 ENTRYPOINT ["soqucoind"]

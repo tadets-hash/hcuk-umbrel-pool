@@ -12,6 +12,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
     && curl -fsSL "https://github.com/pepecoinppc/pepecoin/releases/download/v${PEP_VERSION}/pepecoin-${PEP_VERSION}-${ARCH}.tar.gz" -o /tmp/pep.tar.gz \
     && tar -xzf /tmp/pep.tar.gz --strip-components=2 -C /usr/local/bin --wildcards '*/bin/pepecoind' '*/bin/pepecoin-cli' \
     && rm -f /tmp/pep.tar.gz
+COPY licenses/pepecoind-COPYING /usr/share/licenses/pepecoind/COPYING
+
 VOLUME ["/data"]
 EXPOSE 33873 33874
 ENTRYPOINT ["pepecoind"]

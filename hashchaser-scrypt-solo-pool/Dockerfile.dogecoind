@@ -11,6 +11,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
     && curl -fsSL "https://github.com/dogecoin/dogecoin/releases/download/v${DOGE_VERSION}/dogecoin-${DOGE_VERSION}-${ARCH}.tar.gz" -o /tmp/doge.tar.gz \
     && tar -xzf /tmp/doge.tar.gz --strip-components=2 -C /usr/local/bin --wildcards '*/bin/dogecoind' '*/bin/dogecoin-cli' \
     && rm -f /tmp/doge.tar.gz
+COPY licenses/dogecoind-COPYING /usr/share/licenses/dogecoind/COPYING
+
 VOLUME ["/data"]
 EXPOSE 22555 22556
 ENTRYPOINT ["dogecoind"]

@@ -12,6 +12,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
     && curl -fsSL "https://github.com/BellsChain/bellscoin/releases/download/v${BELLS_VERSION}/bells-${BELLS_VERSION}-${ARCH}.tar.gz" -o /tmp/bells.tar.gz \
     && tar -xzf /tmp/bells.tar.gz --strip-components=2 -C /usr/local/bin --wildcards '*/bin/bellsd' '*/bin/bells-cli' \
     && rm -f /tmp/bells.tar.gz
+COPY licenses/bellscoind-COPYING /usr/share/licenses/bellscoind/COPYING
+
 VOLUME ["/data"]
 EXPOSE 19918 19919
 ENTRYPOINT ["bellsd"]

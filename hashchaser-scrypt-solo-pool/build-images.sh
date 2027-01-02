@@ -4,10 +4,11 @@ set -euo pipefail
 # Does NOT push to GHCR. Run on a Docker host with buildx enabled.
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 PLATFORMS="${PLATFORMS:-linux/amd64,linux/arm64}"
-LOAD_OR_CACHE="${BUILDX_OUTPUT:---load}"
+LOAD_OR_CACHE="${BUILDX_OUTPUT:-}"
+if [ -z "$LOAD_OR_CACHE" ] && [[ "$PLATFORMS" != *","* ]]; then LOAD_OR_CACHE="--load"; fi
 
 echo "Building hcuk-scrypt-solo-pool:1.0.0-beta.1..."
-docker buildx build --platform "${PLATFORMS}" -t ghcr.io/tadets-hash/hcuk-scrypt-solo-pool:1.0.0-beta.1 -f "${ROOT_DIR}/hashchaser-btc-solo-pool/Dockerfile" "${ROOT_DIR}/hashchaser-btc-solo-pool" ${LOAD_OR_CACHE}
+docker buildx build --platform "${PLATFORMS}" -t ghcr.io/tadets-hash/hcuk-scrypt-solo-pool:1.0.0-beta.1 -f "${ROOT_DIR}/hashchaser-btc-solo-pool/Dockerfile" --build-arg DEFAULT_COIN=scrypt "${ROOT_DIR}/hashchaser-btc-solo-pool" ${LOAD_OR_CACHE}
 
 for pair in \
   "litecoind:0.21.5.8" \

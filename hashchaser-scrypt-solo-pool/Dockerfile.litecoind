@@ -11,6 +11,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
     && curl -fsSL "https://github.com/litecoin-project/litecoin/releases/download/v${LTC_VERSION}/litecoin-${LTC_VERSION}-${ARCH}.tar.gz" -o /tmp/ltc.tar.gz \
     && tar -xzf /tmp/ltc.tar.gz --strip-components=2 -C /usr/local/bin --wildcards '*/bin/litecoind' '*/bin/litecoin-cli' \
     && rm -f /tmp/ltc.tar.gz
+COPY licenses/litecoind-COPYING /usr/share/licenses/litecoind/COPYING
+
 VOLUME ["/data"]
 EXPOSE 9332 9333 28364
 ENTRYPOINT ["litecoind"]

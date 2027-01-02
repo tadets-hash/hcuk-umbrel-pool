@@ -3,7 +3,7 @@ name: Release
 on:
   push:
     branches: [main]
-    tags: ["v*", "bch-v*", "dgb-v*"]
+    tags: ["v*", "bch-v*", "dgb-v*", "scrypt-v*"]
 
 permissions:
   contents: read
@@ -271,4 +271,260 @@ jobs:
           labels: |
             org.opencontainers.image.source=https://github.com/tadets-hash/hcuk-umbrel-pool
             org.opencontainers.image.title=HashChaser DGB Solo Pool
+            org.opencontainers.image.version=${{ steps.tags.outputs.version }}
+
+  docker-scrypt:
+    name: Multi-arch Scrypt Docker image (GHCR) (${{ matrix.name }})
+    if: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref,
+      'refs/tags/scrypt-v') }}
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: scrypt-solo-pool
+            version: 1.0.0-beta.1
+            context: ./hashchaser-btc-solo-pool
+            file: ./hashchaser-btc-solo-pool/Dockerfile
+            title: HashChaser Scrypt Solo Pool
+            daemon: ""
+            args: DEFAULT_COIN=scrypt
+          - name: litecoind
+            version: 0.21.5.8
+            context: ./hashchaser-scrypt-solo-pool
+            file: ./hashchaser-scrypt-solo-pool/Dockerfile.litecoind
+            title: HashChaser Litecoin Core Node
+            daemon: litecoind
+            args: ""
+          - name: dogecoind
+            version: 1.14.9
+            context: ./hashchaser-scrypt-solo-pool
+            file: ./hashchaser-scrypt-solo-pool/Dockerfile.dogecoind
+            title: HashChaser Dogecoin Core Node
+            daemon: dogecoind
+            args: ""
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compute Scrypt image tags
+        id: tags
+        run: |
+          set -euo pipefail
+          VERSION="${{ matrix.version }}"
+          if [[ "${{ matrix.name }}" == "scrypt-solo-pool" ]]; then
+            if [[ "$GITHUB_REF" == refs/tags/scrypt-v* ]]; then
+              VERSION="${GITHUB_REF_NAME#scrypt-v}"
+            else
+              VERSION="$(grep -E '^version:' hashchaser-scrypt-solo-pool/umbrel-app.yml | head -n1 | sed -E 's/^version:[[:space:]]*"?([^"]+)"?.*/\1/')"
+            fi
+          fi
+          IMAGE="ghcr.io/tadets-hash/hcuk-${{ matrix.name }}"
+          REPO="${IMAGE#ghcr.io/}"
+          SKIP=false
+          TOKEN="$(curl -fsS "https://ghcr.io/token?scope=repository:${REPO}:pull" | sed -n 's/.*"token":"\([^"]*\)".*/\1/p' || true)"
+          CHECK=true
+          if [[ "$CHECK" == true && -n "$TOKEN" ]]; then
+            STATUS="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json' "https://ghcr.io/v2/${REPO}/manifests/${VERSION}" || true)"
+            if [[ "$STATUS" == "200" ]]; then
+              SKIP=true
+              echo "$IMAGE:$VERSION already exists; preserving it."
+            fi
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "skip=$SKIP" >> "$GITHUB_OUTPUT"
+          {
+            echo "tags<<EOF"
+            echo "$IMAGE:$VERSION"
+            if [[ "${{ matrix.name }}" == "scrypt-solo-pool" ]]; then echo "$IMAGE:beta"; fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+      - if: steps.tags.outputs.skip != 'true'
+        uses: docker/setup-qemu-action@v3
+      - if: steps.tags.outputs.skip != 'true'
+        uses: docker/setup-buildx-action@v3
+      - if: steps.tags.outputs.skip != 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - if: steps.tags.outputs.skip != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          build-args: ${{ matrix.args }}
+          tags: ${{ steps.tags.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/tadets-hash/hcuk-umbrel-pool
+            org.opencontainers.image.title=${{ matrix.title }}
+            org.opencontainers.image.version=${{ steps.tags.outputs.version }}
+  docker-scrypt-optional:
+    name: Multi-arch optional Scrypt node image (GHCR) (${{ matrix.name }})
+    if: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref,
+      'refs/tags/scrypt-v') }}
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: soqucoind
+            version: 2.7.0
+            context: ./hashchaser-scrypt-solo-pool
+            file: ./hashchaser-scrypt-solo-pool/Dockerfile.soqucoind
+            title: HashChaser Soqucoin Core Node
+            daemon: soqucoind
+            args: ""
+          - name: pepecoind
+            version: 1.1.0
+            context: ./hashchaser-scrypt-solo-pool
+            file: ./hashchaser-scrypt-solo-pool/Dockerfile.pepecoind
+            title: HashChaser Pepecoin Core Node
+            daemon: pepecoind
+            args: ""
+          - name: bellscoind
+            version: 4.0.0rc2
+            context: ./hashchaser-scrypt-solo-pool
+            file: ./hashchaser-scrypt-solo-pool/Dockerfile.bellscoind
+            title: HashChaser Bells Core Node
+            daemon: bellsd
+            args: ""
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compute Scrypt image tags
+        id: tags
+        run: |
+          set -euo pipefail
+          VERSION="${{ matrix.version }}"
+          if [[ "${{ matrix.name }}" == "scrypt-solo-pool" ]]; then
+            if [[ "$GITHUB_REF" == refs/tags/scrypt-v* ]]; then
+              VERSION="${GITHUB_REF_NAME#scrypt-v}"
+            else
+              VERSION="$(grep -E '^version:' hashchaser-scrypt-solo-pool/umbrel-app.yml | head -n1 | sed -E 's/^version:[[:space:]]*"?([^"]+)"?.*/\1/')"
+            fi
+          fi
+          IMAGE="ghcr.io/tadets-hash/hcuk-${{ matrix.name }}"
+          REPO="${IMAGE#ghcr.io/}"
+          SKIP=false
+          TOKEN="$(curl -fsS "https://ghcr.io/token?scope=repository:${REPO}:pull" | sed -n 's/.*"token":"\([^"]*\)".*/\1/p' || true)"
+          CHECK=true
+          if [[ "$CHECK" == true && -n "$TOKEN" ]]; then
+            STATUS="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json' "https://ghcr.io/v2/${REPO}/manifests/${VERSION}" || true)"
+            if [[ "$STATUS" == "200" ]]; then
+              SKIP=true
+              echo "$IMAGE:$VERSION already exists; preserving it."
+            fi
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "skip=$SKIP" >> "$GITHUB_OUTPUT"
+          {
+            echo "tags<<EOF"
+            echo "$IMAGE:$VERSION"
+            if [[ "${{ matrix.name }}" == "scrypt-solo-pool" ]]; then echo "$IMAGE:beta"; fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+      - if: steps.tags.outputs.skip != 'true'
+        uses: docker/setup-qemu-action@v3
+      - if: steps.tags.outputs.skip != 'true'
+        uses: docker/setup-buildx-action@v3
+      - if: steps.tags.outputs.skip != 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - if: steps.tags.outputs.skip != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          build-args: ${{ matrix.args }}
+          tags: ${{ steps.tags.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/tadets-hash/hcuk-umbrel-pool
+            org.opencontainers.image.title=${{ matrix.title }}
+            org.opencontainers.image.version=${{ steps.tags.outputs.version }}
+  docker-scrypt-junkcoin:
+    name: Optional Junkcoin source image (GHCR) (${{ matrix.name }})
+    if: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref,
+      'refs/tags/scrypt-v') }}
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: junkcoind
+            version: 4.0.3.1
+            context: ./hashchaser-scrypt-solo-pool
+            file: ./hashchaser-scrypt-solo-pool/Dockerfile.junkcoind
+            title: HashChaser Junkcoin Core Node
+            daemon: junkcoind
+            args: ""
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compute Scrypt image tags
+        id: tags
+        run: |
+          set -euo pipefail
+          VERSION="${{ matrix.version }}"
+          if [[ "${{ matrix.name }}" == "scrypt-solo-pool" ]]; then
+            if [[ "$GITHUB_REF" == refs/tags/scrypt-v* ]]; then
+              VERSION="${GITHUB_REF_NAME#scrypt-v}"
+            else
+              VERSION="$(grep -E '^version:' hashchaser-scrypt-solo-pool/umbrel-app.yml | head -n1 | sed -E 's/^version:[[:space:]]*"?([^"]+)"?.*/\1/')"
+            fi
+          fi
+          IMAGE="ghcr.io/tadets-hash/hcuk-${{ matrix.name }}"
+          REPO="${IMAGE#ghcr.io/}"
+          SKIP=false
+          TOKEN="$(curl -fsS "https://ghcr.io/token?scope=repository:${REPO}:pull" | sed -n 's/.*"token":"\([^"]*\)".*/\1/p' || true)"
+          CHECK=true
+          if [[ "$CHECK" == true && -n "$TOKEN" ]]; then
+            STATUS="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json' "https://ghcr.io/v2/${REPO}/manifests/${VERSION}" || true)"
+            if [[ "$STATUS" == "200" ]]; then
+              SKIP=true
+              echo "$IMAGE:$VERSION already exists; preserving it."
+            fi
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "skip=$SKIP" >> "$GITHUB_OUTPUT"
+          {
+            echo "tags<<EOF"
+            echo "$IMAGE:$VERSION"
+            if [[ "${{ matrix.name }}" == "scrypt-solo-pool" ]]; then echo "$IMAGE:beta"; fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+      - if: steps.tags.outputs.skip != 'true'
+        uses: docker/setup-qemu-action@v3
+      - if: steps.tags.outputs.skip != 'true'
+        uses: docker/setup-buildx-action@v3
+      - if: steps.tags.outputs.skip != 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - if: steps.tags.outputs.skip != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          platforms: linux/amd64
+          push: true
+          build-args: ${{ matrix.args }}
+          tags: ${{ steps.tags.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/tadets-hash/hcuk-umbrel-pool
+            org.opencontainers.image.title=${{ matrix.title }}
             org.opencontainers.image.version=${{ steps.tags.outputs.version }}

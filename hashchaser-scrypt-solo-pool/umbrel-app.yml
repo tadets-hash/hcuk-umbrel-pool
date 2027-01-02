@@ -2,6 +2,7 @@ manifestVersion: 1
 id: hashchaser-scrypt-solo-pool
 category: bitcoin
 name: hcukPOOL Scrypt Merge
+icon: https://raw.githubusercontent.com/tadets-hash/hcuk-umbrel-pool/main/assets/scrypt-pool-icon.png
 version: "1.0.0-beta.1"
 tagline: Self-hosted Litecoin + Dogecoin (+ opt-in SOQ/PEP/BELLS/JKC) AuxPoW solo merge pool
 description: >-
@@ -31,10 +32,12 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Stage 1 (1.0.0-beta.1): LTC-parent Scrypt Stratum + AuxPoW merged-mining
-  engine (DOGE default, optional SOQ/PEP/BELLS/JKC), Solo LTC / standalone SOQ
-  modes, Scrypt VarDiff for 0.12-2.2 GH/s miners, first-run Coin Picker,
-  Settings coin Pause/Delete management, 4 selectable themes, privacy-locked
-  Scrypt Wallet tab, and CYD telemetry on :4368.
+  v1.0.0-beta.1: Initial hcukPOOL Scrypt Merge pre-release. Mine Litecoin and
+  merge-mine Dogecoin with optional Soqucoin, Pepecoin, Bellscoin and Junkcoin,
+  or choose Solo LTC or standalone Soqucoin. After installing, enter your own
+  payout address for each selected coin in the first-run Coin Picker. A coin
+  will not mine until it has a valid address. Includes auto-scaled Scrypt
+  hashrate units, Settings coin Pause/Delete management, 4 selectable themes,
+  the privacy-locked Scrypt Wallet tab, and CYD telemetry on :4368.
 submitter: HashChaserUK
 submission: https://github.com/tadets-hash/hcuk-umbrel-pool
